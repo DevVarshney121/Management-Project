@@ -23,11 +23,9 @@ const MIME_TYPES = {
 };
 
 /**
- * Local Node.js Server
- * Serves the pure HTML/CSS/Bootstrap/JS frontend in /public
- * and routes /api/* requests to the exact same /api/*.js handlers used by Vercel.
+ * Request handler shared between local Node server and serverless environments.
  */
-const server = http.createServer(async (req, res) => {
+async function handleRequest(req, res) {
   const urlObj = new URL(req.url || "/", `http://${req.headers.host || "localhost"}`);
   const pathname = decodeURIComponent(urlObj.pathname);
 
@@ -82,9 +80,14 @@ const server = http.createServer(async (req, res) => {
     res.setHeader("Content-Type", mime);
     res.end(content);
   });
-});
+}
 
-server.listen(PORT, () => {
-  console.log(`\n  The Elite Stay PG — Management Project running at:`);
-  console.log(`  http://localhost:${PORT}\n`);
-});
+if (require.main === module && !process.env.VERCEL) {
+  const server = http.createServer(handleRequest);
+  server.listen(PORT, () => {
+    console.log(`\n  The Elite Stay PG — Management Project running at:`);
+    console.log(`  http://localhost:${PORT}\n`);
+  });
+}
+
+module.exports = handleRequest;
