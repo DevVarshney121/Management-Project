@@ -28,6 +28,7 @@ window.AppState = {
     paymentMode: "all",
     docStatus: "all",
     sortBy: "newest",
+    favoritesOnly: false,
   },
 };
 

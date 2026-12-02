@@ -16,6 +16,7 @@ const API_ROUTES = {
   "auth/forgot-password": require("./api/auth/forgot-password"),
   "dashboard": require("./api/dashboard"),
   "profiles": require("./api/profiles"),
+  "favorites": require("./api/favorites"),
   "upload": require("./api/upload"),
   "backups": require("./api/backups"),
   "file": require("./api/file"),

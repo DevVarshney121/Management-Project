@@ -52,6 +52,7 @@ create table if not exists public.mgmt_profiles (
   company_name text not null default '',
   company_address text not null default '',
   notes text not null default '',
+  is_favorite boolean not null default false,
   is_active boolean not null default true,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()

@@ -21,6 +21,7 @@ window.AppProfiles = {
 
     // Mathematical Calculations
     const totalCount = allProfiles.length;
+    const savedCount = allProfiles.filter((p) => Boolean(p.is_favorite)).length;
     const studentCount = allProfiles.filter((p) => p.resident_type !== "Employee").length;
     const employeeCount = allProfiles.filter((p) => p.resident_type === "Employee").length;
     const totalRent = allProfiles.reduce((sum, p) => sum + Number(p.monthly_rent || 0), 0);
@@ -54,6 +55,11 @@ window.AppProfiles = {
                 <i class="bi bi-table me-1"></i>Quick View
               </button>
             </div>
+
+            <!-- Amazon-style Saved / Bookmark Filter Button -->
+            <button type="button" id="toggleSavedFilterBtn" class="btn btn-glass-soft btn-sm fav-btn px-2 py-1 ${f.favoritesOnly ? "is-saved" : ""}" title="Show Saved / Favorite Profiles">
+              <i class="bi ${f.favoritesOnly ? "bi-bookmark-fill" : "bi-bookmark"} me-1"></i>Saved (${savedCount})
+            </button>
 
             ${
               isAdmin
@@ -317,6 +323,9 @@ window.AppProfiles = {
                   </td>
                   <td class="fw-bold text-accent mono-num">${window.AppUtils.formatCurrency(p.monthly_rent)}</td>
                   <td class="text-end text-nowrap">
+                    <button type="button" class="btn btn-glass-soft btn-sm fav-btn fav-toggle-btn px-2 py-1 ${p.is_favorite ? "is-saved" : ""}" data-id="${p.id}" title="${p.is_favorite ? "Remove from Saved" : "Save / Bookmark"}">
+                      <i class="bi ${p.is_favorite ? "bi-bookmark-fill" : "bi-bookmark"}"></i>
+                    </button>
                     <button type="button" class="btn btn-glass-soft btn-sm px-2 py-1" title="View Full Profile">
                       <i class="bi bi-eye-fill text-primary"></i>
                     </button>
@@ -400,6 +409,9 @@ window.AppProfiles = {
           <button type="button" class="btn btn-glass-soft btn-sm flex-grow-1 view-profile-btn" data-id="${p.id}" style="font-size:11px;">
             <i class="bi bi-person-vcard-fill me-1"></i>Open Full Profile
           </button>
+          <button type="button" class="btn btn-glass-soft btn-sm fav-btn fav-toggle-btn px-2 ${p.is_favorite ? "is-saved" : ""}" data-id="${p.id}" title="${p.is_favorite ? "Remove from Saved" : "Save / Bookmark"}">
+            <i class="bi ${p.is_favorite ? "bi-bookmark-fill" : "bi-bookmark"}"></i>
+          </button>
           ${
             isAdmin
               ? `
@@ -422,6 +434,7 @@ window.AppProfiles = {
     const q = f.search.trim().toLowerCase();
 
     const filtered = list.filter((p) => {
+      if (f.favoritesOnly && !p.is_favorite) return false;
       if (f.residentType !== "all" && p.resident_type !== f.residentType) return false;
       if (f.roomType !== "all" && p.room_type !== f.roomType) return false;
       if (f.paymentMode !== "all" && p.payment_mode !== f.paymentMode) return false;
@@ -529,8 +542,22 @@ window.AppProfiles = {
         paymentMode: "all",
         docStatus: "all",
         sortBy: "newest",
+        favoritesOnly: false,
       };
       rerenderListOnly();
+    });
+
+    document.getElementById("toggleSavedFilterBtn")?.addEventListener("click", () => {
+      window.AppState.filters.favoritesOnly = !window.AppState.filters.favoritesOnly;
+      rerenderListOnly();
+    });
+
+    document.querySelectorAll(".fav-toggle-btn").forEach((btn) => {
+      btn.addEventListener("click", async (e) => {
+        e.stopPropagation();
+        const id = Number(btn.getAttribute("data-id"));
+        await this.toggleFavorite(id);
+      });
     });
 
     document.getElementById("downloadMasterPdfBtn")?.addEventListener("click", () => {
@@ -561,7 +588,12 @@ window.AppProfiles = {
 
     document.querySelectorAll("[data-profile-card]").forEach((card) => {
       card.addEventListener("click", (e) => {
-        if (e.target.closest(".edit-profile-btn") || e.target.closest(".delete-profile-btn")) return;
+        if (
+          e.target.closest(".edit-profile-btn") ||
+          e.target.closest(".delete-profile-btn") ||
+          e.target.closest(".fav-toggle-btn")
+        )
+          return;
         const id = Number(card.getAttribute("data-profile-card"));
         const p = window.AppState.profiles.find((item) => item.id === id);
         if (p) this.openDetailModal(p);
@@ -600,6 +632,31 @@ window.AppProfiles = {
         }
       });
     });
+  },
+
+  async toggleFavorite(id, reopenDetail = false) {
+    const p = window.AppState.profiles.find((item) => item.id === id);
+    if (!p) return;
+    const nextVal = !Boolean(p.is_favorite);
+    p.is_favorite = nextVal;
+    this.render();
+    if (reopenDetail) this.openDetailModal(p);
+
+    try {
+      await window.apiFetch("/api/favorites", {
+        method: "POST",
+        body: JSON.stringify({ id, is_favorite: nextVal }),
+      });
+      window.AppNotifications.showToast(
+        nextVal ? "Saved to Favorites" : "Removed from Saved",
+        `${p.full_name} ${nextVal ? "bookmarked" : "removed from saved cards"}.`,
+        nextVal ? "success" : "dark"
+      );
+    } catch (err) {
+      p.is_favorite = !nextVal;
+      this.render();
+      window.AppNotifications.showToast("Bookmark Error", err.message, "danger");
+    }
   },
 
   renderDocCard(label, rawUrl, allowPdfDownload = true) {
@@ -664,7 +721,12 @@ window.AppProfiles = {
               </div>
             </div>
           </div>
-          <button type="button" class="btn btn-glass-soft btn-sm px-2" data-close-modal="1"><i class="bi bi-x-lg"></i></button>
+          <div class="d-flex align-items-center gap-1">
+            <button type="button" id="detailFavBtn" class="btn btn-glass-soft btn-sm fav-btn px-2 ${p.is_favorite ? "is-saved" : ""}" title="${p.is_favorite ? "Remove Bookmark" : "Save Card"}">
+              <i class="bi ${p.is_favorite ? "bi-bookmark-fill" : "bi-bookmark"}"></i>
+            </button>
+            <button type="button" class="btn btn-glass-soft btn-sm px-2" data-close-modal="1"><i class="bi bi-x-lg"></i></button>
+          </div>
         </div>
 
         <!-- Download Actions: PDF is Admin-Only! Image Card has all fields + Aadhaar/ID photos -->
@@ -742,6 +804,9 @@ window.AppProfiles = {
       </div>
     `);
 
+    document.getElementById("detailFavBtn")?.addEventListener("click", () => {
+      this.toggleFavorite(p.id, true);
+    });
     document.getElementById("dlProfilePdfBtn")?.addEventListener("click", () => {
       window.AppExport.downloadProfilePdf(p, window.AppState.settings?.pg_name);
     });

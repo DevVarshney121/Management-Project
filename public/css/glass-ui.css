@@ -937,3 +937,24 @@ body {
 .animate-shake {
   animation: shakeX 360ms ease;
 }
+
+/* Amazon-Style Bookmark / Save Favorite Button */
+.fav-btn {
+  transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1), color 180ms ease;
+}
+
+.fav-btn.is-saved {
+  color: #d97706 !important;
+  border-color: rgba(245, 158, 11, 0.45) !important;
+  background: rgba(254, 243, 199, 0.85) !important;
+}
+
+[data-theme="bw"] .fav-btn.is-saved {
+  color: #fbbf24 !important;
+  border-color: rgba(251, 191, 36, 0.5) !important;
+  background: rgba(245, 158, 11, 0.16) !important;
+}
+
+.fav-btn:active {
+  transform: scale(1.22);
+}
