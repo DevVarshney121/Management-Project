@@ -1,0 +1,16 @@
+{
+  "name": "elite-stay-management-project",
+  "version": "1.0.0",
+  "private": true,
+  "description": "The Elite Stay PG & Hostel Complete Management System (Pure HTML/CSS/Bootstrap/JS + Node API + Supabase)",
+  "scripts": {
+    "dev": "node server.js",
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.95.0"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}

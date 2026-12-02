@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 380">
+  <rect width="640" height="380" rx="22" fill="#eff6ff" stroke="#93c5fd" stroke-width="4"/>
+  <rect x="0" y="0" width="640" height="72" rx="22" fill="#1d4ed8"/>
+  <text x="32" y="45" fill="#ffffff" font-family="Arial, sans-serif" font-size="22" font-weight="bold">STUDENT COLLEGE ID / PHOTO (SAMPLE)</text>
+  <rect x="36" y="108" width="140" height="165" rx="16" fill="#dbeafe"/>
+  <circle cx="106" cy="166" r="32" fill="#3b82f6"/>
+  <path d="M62 246 c0-30 88-30 88 0" fill="#3b82f6"/>
+  <text x="204" y="150" fill="#0f172a" font-family="Arial, sans-serif" font-size="20" font-weight="bold">The Elite Stay Resident ID</text>
+  <text x="204" y="188" fill="#334155" font-family="Arial, sans-serif" font-size="16">Category: College Student (Sample Preview)</text>
+  <text x="204" y="224" fill="#475569" font-family="Arial, sans-serif" font-size="15">Paste simple image URL or upload real ID Photo/PDF</text>
+  <text x="204" y="260" fill="#64748b" font-family="Arial, sans-serif" font-size="14">Auto-included when viewing full profile</text>
+</svg>

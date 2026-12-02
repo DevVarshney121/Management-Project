@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 380">
+  <rect width="640" height="380" rx="22" fill="#f8fafc" stroke="#cbd5e1" stroke-width="4"/>
+  <rect x="0" y="0" width="640" height="68" rx="22" fill="#0f8a5f"/>
+  <text x="32" y="42" fill="#ffffff" font-family="Arial, sans-serif" font-size="22" font-weight="bold">PAYMENT RECEIPT (SAMPLE PREVIEW)</text>
+  <text x="36" y="120" fill="#0f172a" font-family="Arial, sans-serif" font-size="20" font-weight="bold">The Elite Stay PG &amp; Hostel</text>
+  <text x="36" y="154" fill="#475569" font-family="Arial, sans-serif" font-size="16">Status: Verified Sample Receipt (Replace with real upload/URL)</text>
+  <rect x="36" y="185" width="568" height="145" rx="14" fill="#ecfdf5" stroke="#6ee7b7" stroke-width="2"/>
+  <text x="60" y="228" fill="#065f46" font-family="Arial, sans-serif" font-size="18" font-weight="bold">Booking + Registration + Security Record</text>
+  <text x="60" y="264" fill="#047857" font-family="Arial, sans-serif" font-size="16">Upload real JPG / PNG / PDF receipt from Admin Edit Form</text>
+  <text x="60" y="298" fill="#64748b" font-family="Arial, sans-serif" font-size="14">Dummy Preview Asset • Safe for Testing</text>
+</svg>

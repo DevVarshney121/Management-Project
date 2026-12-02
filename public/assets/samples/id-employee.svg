@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 380">
+  <rect width="640" height="380" rx="22" fill="#f5f3ff" stroke="#c4b5fd" stroke-width="4"/>
+  <rect x="0" y="0" width="640" height="72" rx="22" fill="#4f46e5"/>
+  <text x="32" y="45" fill="#ffffff" font-family="Arial, sans-serif" font-size="22" font-weight="bold">EMPLOYEE COMPANY ID / PHOTO (SAMPLE)</text>
+  <rect x="36" y="108" width="140" height="165" rx="16" fill="#ede9fe"/>
+  <circle cx="106" cy="166" r="32" fill="#6366f1"/>
+  <path d="M62 246 c0-30 88-30 88 0" fill="#6366f1"/>
+  <text x="204" y="150" fill="#0f172a" font-family="Arial, sans-serif" font-size="20" font-weight="bold">Corporate Resident ID</text>
+  <text x="204" y="188" fill="#334155" font-family="Arial, sans-serif" font-size="16">Category: Working Employee (Sample Preview)</text>
+  <text x="204" y="224" fill="#475569" font-family="Arial, sans-serif" font-size="15">Paste simple image URL or upload Company ID / PDF</text>
+  <text x="204" y="260" fill="#64748b" font-family="Arial, sans-serif" font-size="14">Dummy Sample Card</text>
+</svg>

@@ -1,0 +1,85 @@
+-- ============================================================================
+-- REFERENCE SCHEMA FOR MANAGEMENT PROJECT (Applied via Supabase Migration)
+-- Tables use `mgmt_` prefix so WhatsApp Notification tables remain untouched.
+-- ============================================================================
+
+create table if not exists public.mgmt_settings (
+  id bigint generated always as identity primary key,
+  owner_id uuid not null unique references auth.users(id) on delete cascade,
+  pg_name text not null default 'The Elite Stay PG',
+  admin_password_hash text,
+  client_password_hash text,
+  owner_dob_hash text,
+  owner_phone text not null default '918006234586',
+  client_phone text not null default '',
+  whatsapp_mode text not null default 'web' check (whatsapp_mode in ('web', 'desktop')),
+  otp_hash text,
+  otp_expires_at timestamptz,
+  otp_attempts integer not null default 0,
+  updated_at timestamptz not null default now()
+);
+
+create table if not exists public.mgmt_profiles (
+  id bigint generated always as identity primary key,
+  owner_id uuid not null references auth.users(id) on delete cascade,
+  billing_month text not null check (billing_month ~ '^\d{4}-\d{2}$'),
+  form_timestamp timestamptz not null default now(),
+  email text not null default '',
+  resident_type text not null default 'Student' check (resident_type in ('Student', 'Employee')),
+  full_name text not null,
+  mobile_number text not null,
+  college_name text not null default '',
+  course_program text not null default '',
+  study_year text not null default '',
+  guardian_name text not null default '',
+  guardian_mobile text not null default '',
+  home_address text not null default '',
+  booking_date date,
+  shifting_date date,
+  room_number text not null default '',
+  room_type text not null default 'Three sharing',
+  booking_amount numeric(12,2) not null default 0,
+  registration_fee numeric(12,2) not null default 0,
+  monthly_rent numeric(12,2) not null default 0,
+  security_deposit numeric(12,2) not null default 0,
+  payment_mode text not null default 'Online',
+  payment_receipt_url text not null default '',
+  aadhaar_front_url text not null default '',
+  aadhaar_back_url text not null default '',
+  your_id_url text not null default '',
+  emp_contact_name text not null default '',
+  emp_contact_mobile text not null default '',
+  company_name text not null default '',
+  company_address text not null default '',
+  notes text not null default '',
+  is_active boolean not null default true,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create table if not exists public.mgmt_pdf_backups (
+  id bigint generated always as identity primary key,
+  owner_id uuid not null references auth.users(id) on delete cascade,
+  billing_month text not null check (billing_month ~ '^\d{4}-\d{2}$'),
+  record_count integer not null default 0,
+  total_monthly_rent numeric(12,2) not null default 0,
+  file_name text not null,
+  storage_path text not null,
+  trigger_event text not null default 'auto_sync',
+  created_at timestamptz not null default now()
+);
+
+create table if not exists public.mgmt_notifications (
+  id bigint generated always as identity primary key,
+  owner_id uuid not null references auth.users(id) on delete cascade,
+  billing_month text not null default '',
+  title text not null,
+  message text not null,
+  target_role text not null default 'both' check (target_role in ('admin', 'client', 'both')),
+  category text not null default 'report',
+  whatsapp_sent_admin boolean not null default false,
+  whatsapp_sent_client boolean not null default false,
+  is_read_admin boolean not null default false,
+  is_read_client boolean not null default false,
+  created_at timestamptz not null default now()
+);

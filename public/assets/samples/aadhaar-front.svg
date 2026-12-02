@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 380">
+  <rect width="640" height="380" rx="22" fill="#fffbeb" stroke="#fcd34d" stroke-width="4"/>
+  <rect x="0" y="18" width="640" height="18" fill="#ea580c"/>
+  <rect x="0" y="36" width="640" height="18" fill="#16a34a"/>
+  <text x="36" y="96" fill="#1e293b" font-family="Arial, sans-serif" font-size="22" font-weight="bold">AADHAAR CARD — FRONT (SAMPLE)</text>
+  <rect x="36" y="125" width="130" height="150" rx="14" fill="#e2e8f0"/>
+  <circle cx="101" cy="176" r="28" fill="#94a3b8"/>
+  <path d="M60 250 c0-26 82-26 82 0" fill="#94a3b8"/>
+  <text x="195" y="156" fill="#0f172a" font-family="Arial, sans-serif" font-size="18" font-weight="bold">Sample Resident Identity Preview</text>
+  <text x="195" y="192" fill="#475569" font-family="Arial, sans-serif" font-size="15">Aadhaar No: XXXX - XXXX - 0000 (Dummy)</text>
+  <text x="195" y="228" fill="#475569" font-family="Arial, sans-serif" font-size="15">Admin can upload real Front Photo or PDF</text>
+  <text x="195" y="264" fill="#64748b" font-family="Arial, sans-serif" font-size="13">Protected inside private Supabase Storage once uploaded</text>
+</svg>

@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#0f8a5f" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <title>The Elite Stay PG — Management Reports</title>
+
+  <link rel="manifest" href="/manifest.json" />
+  <link rel="icon" href="/assets/logo.svg" type="image/svg+xml" />
+
+  <!-- Google Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+
+  <!-- Bootstrap 5 CSS & Icons -->
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet" />
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet" />
+
+  <!-- Custom Light iOS Frosted Glass CSS -->
+  <link href="/css/glass-ui.css" rel="stylesheet" />
+</head>
+<body>
+  <!-- Live Glass Notification Toast Stack -->
+  <div id="toastStack" class="toast-stack" aria-live="polite"></div>
+
+  <div class="app-stage">
+    <main id="appShell" class="app-shell">
+      <!-- Subtle Floating Pastel Orbs behind Glass Cards -->
+      <div class="ambient-layer">
+        <div class="ambient-orb orb-1"></div>
+        <div class="ambient-orb orb-2"></div>
+        <div class="ambient-orb orb-3"></div>
+      </div>
+
+      <!-- ================================================================
+           SCREEN 1: COMMON GLASS LOGIN PAGE (Admin & Client share 1 prompt)
+           ================================================================ -->
+      <section id="loginScreen" class="position-relative z-1 flex-grow-1 d-flex flex-column justify-content-center p-4 d-none">
+        <div id="loginCard" class="glass-card p-4 text-center animate-enter">
+          <div class="mx-auto mb-3 d-flex align-items-center justify-content-center glass-card" style="width:74px;height:74px;border-radius:24px;">
+            <img src="/assets/logo.svg" alt="The Elite Stay PG" width="48" height="48" class="rounded-3" />
+          </div>
+
+          <h1 class="h5 fw-bold mb-1">The Elite Stay PG</h1>
+          <p class="small text-secondary mb-3">Management Reports &amp; Portal</p>
+
+          <div class="glass-inset px-3 py-2 mb-3 d-inline-flex align-items-center gap-2">
+            <i class="bi bi-shield-lock-fill text-success"></i>
+            <span class="small fw-semibold">Auto-lock enabled every 15 minutes</span>
+          </div>
+
+          <form id="loginForm" class="text-start">
+            <label for="loginPassword" class="form-label small fw-bold text-secondary mb-1">
+              Please enter your password
+            </label>
+            <div class="input-group mb-2">
+              <input
+                type="password"
+                id="loginPassword"
+                class="form-control glass-input"
+                placeholder="Please enter your password"
+                autocomplete="current-password"
+                required
+              />
+              <button
+                type="button"
+                id="togglePasswordBtn"
+                class="btn btn-glass-soft px-3 ms-1"
+                title="Show / Hide Password"
+              >
+                <i class="bi bi-eye"></i>
+              </button>
+            </div>
+
+            <div id="loginError" class="alert alert-danger py-2 px-3 small rounded-4 d-none mb-2"></div>
+
+            <button type="submit" id="loginSubmitBtn" class="btn btn-glass-dark w-100 py-2.5 mt-1 d-flex align-items-center justify-content-center gap-2">
+              <i class="bi bi-unlock-fill"></i>
+              <span>Unlock Portal</span>
+            </button>
+          </form>
+
+          <div class="mt-3 pt-2 border-top border-secondary-subtle d-flex justify-content-center">
+            <button type="button" id="openForgotBtn" class="btn btn-link btn-sm text-decoration-none fw-bold text-success">
+              <i class="bi bi-key-fill me-1"></i>Forgot Password?
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- ================================================================
+           SCREEN 2: AUTHENTICATED APP SHELL (Header + Modules + Dock)
+           ================================================================ -->
+      <section id="mainAppScreen" class="position-relative z-1 d-flex flex-column flex-grow-1 overflow-hidden d-none">
+        <!-- Sticky Top Glass Header -->
+        <header class="app-header d-flex align-items-center justify-content-between gap-2 flex-wrap">
+          <div class="d-flex align-items-center gap-2 min-w-0">
+            <div class="glass-card d-flex align-items-center justify-content-center p-1 flex-shrink-0" style="width:40px;height:40px;border-radius:14px;">
+              <img src="/assets/logo.svg" alt="PG Logo" width="28" height="28" />
+            </div>
+            <div class="min-w-0">
+              <div class="d-flex align-items-center gap-1 flex-wrap">
+                <span id="headerPgName" class="fw-bold text-truncate" style="font-size:0.9rem;">The Elite Stay PG</span>
+                <span id="roleBadge" class="pill-badge pill-emerald" style="font-size:10px;padding:2px 8px;">Admin</span>
+              </div>
+              <div class="d-flex align-items-center gap-2" style="font-size:11px;color:var(--ink-muted);">
+                <span><i class="bi bi-clock-history me-1"></i>Lock in <strong id="sessionTimerLabel" class="mono-num text-dark">15:00</strong></span>
+              </div>
+            </div>
+          </div>
+
+          <div class="d-flex align-items-center gap-1 flex-wrap">
+            <!-- Month Dropdown (Dec 2026 & Jan 2027 - Dec 2027) -->
+            <select id="monthSelect" class="form-select form-select-sm glass-input py-1 px-2 fw-bold" style="width:auto;font-size:12px;" aria-label="Select Report Month"></select>
+
+            <!-- Notification Bell -->
+            <button type="button" id="bellBtn" class="btn btn-glass-soft btn-sm position-relative px-2 py-1" title="Notifications">
+              <i class="bi bi-bell-fill"></i>
+              <span id="notifUnreadDot" class="position-absolute top-0 start-100 translate-middle badge rounded-pill bg-danger d-none" style="font-size:9px;">0</span>
+            </button>
+
+            <!-- Laptop Expand Toggle (Hidden on phones, shown on sm+ screens) -->
+            <button type="button" id="expandLaptopBtn" class="btn btn-glass-soft btn-sm d-none d-sm-inline-flex align-items-center gap-1 px-2 py-1" title="Switch Phone / Laptop Wide View">
+              <i class="bi bi-arrows-angle-expand"></i>
+            </button>
+
+            <!-- Refresh -->
+            <button type="button" id="refreshBtn" class="btn btn-glass-soft btn-sm px-2 py-1" title="Refresh Data">
+              <i class="bi bi-arrow-clockwise"></i>
+            </button>
+
+            <!-- Lock Now -->
+            <button type="button" id="lockAppBtn" class="btn btn-glass-soft btn-sm px-2 py-1 text-danger" title="Lock Portal">
+              <i class="bi bi-lock-fill"></i>
+            </button>
+          </div>
+        </header>
+
+        <!-- Scrollable Content Body -->
+        <div id="appBody" class="app-scroll-body">
+          <!-- TAB 1: PROFILES (PHASE 1 ACTIVE MODULE) -->
+          <div id="tab-profiles" class="tab-view animate-enter"></div>
+
+          <!-- TAB 2: PAYMENTS (COMING SOON) -->
+          <div id="tab-payments" class="tab-view d-none animate-enter"></div>
+
+          <!-- TAB 3: EXPENSES (COMING SOON) -->
+          <div id="tab-expenses" class="tab-view d-none animate-enter"></div>
+
+          <!-- TAB 4: BEDS & ROOMS (COMING SOON) -->
+          <div id="tab-beds" class="tab-view d-none animate-enter"></div>
+
+          <!-- TAB 5: MORE / UPCOMING / SETTINGS -->
+          <div id="tab-more" class="tab-view d-none animate-enter"></div>
+        </div>
+
+        <!-- Floating Dark Charcoal Glass Bottom Dock -->
+        <nav class="bottom-dock-wrap" aria-label="Primary Navigation">
+          <div class="glass-dock">
+            <button type="button" class="dock-btn active" data-tab="profiles">
+              <i class="bi bi-people-fill fs-6"></i>
+              <span>Profiles</span>
+            </button>
+            <button type="button" class="dock-btn" data-tab="payments">
+              <i class="bi bi-wallet2 fs-6"></i>
+              <span>Payments</span>
+            </button>
+            <button type="button" class="dock-btn" data-tab="expenses">
+              <i class="bi bi-receipt-cutoff fs-6"></i>
+              <span>Expenses</span>
+            </button>
+            <button type="button" class="dock-btn" data-tab="beds">
+              <i class="bi bi-door-open-fill fs-6"></i>
+              <span>Beds</span>
+            </button>
+            <button type="button" class="dock-btn" data-tab="more">
+              <i class="bi bi-grid-fill fs-6"></i>
+              <span>More</span>
+            </button>
+          </div>
+        </nav>
+      </section>
+    </main>
+  </div>
+
+  <!-- Dynamic Glass Modal Container -->
+  <div id="modalContainer" class="glass-modal-backdrop d-none" role="dialog" aria-modal="true"></div>
+
+  <!-- Libraries (Bootstrap 5 JS, Chart.js, jsPDF + AutoTable) -->
+  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.2/dist/jspdf.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/jspdf-autotable@3.8.3/dist/jspdf.plugin.autotable.min.js"></script>
+
+  <!-- Simple Modular Vanilla JS Files (Easy to Read & Update!) -->
+  <script src="/js/config.js"></script>
+  <script src="/js/api.js"></script>
+  <script src="/js/notifications.js"></script>
+  <script src="/js/charts.js"></script>
+  <script src="/js/pdf-export.js"></script>
+  <script src="/js/auth.js"></script>
+  <script src="/js/profiles.js"></script>
+  <script src="/js/app.js"></script>
+</body>
+</html>
