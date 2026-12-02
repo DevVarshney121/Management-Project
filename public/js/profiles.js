@@ -1,5 +1,7 @@
 /* ==========================================================================
-   PHASE 1: RESIDENT PROFILES MODULE (EXCEL 28-FIELD SYSTEM + CHARTS + PDF)
+   PHASE 1: RESIDENT PROFILES MODULE
+   - View Modes: "Cards & Analytics" OR "Quick Table" (hides charts/KPIs so no scrolling!)
+   - PDF Downloads & Monthly Safety Vault: Strictly Admin-Only (Limit 5 + Show More)
    ========================================================================== */
 
 window.AppProfiles = {
@@ -8,11 +10,14 @@ window.AppProfiles = {
     if (!container) return;
 
     const isAdmin = window.AppState.role === "admin";
+    const isTableMode = window.AppState.profileViewMode === "table";
     const month = window.AppState.month;
     const monthLabel = window.AppUtils.getMonthLabel(month);
     const allProfiles = window.AppState.profiles || [];
     const filtered = this.getFilteredProfiles(allProfiles);
-    const backups = (window.AppState.backups || []).filter((b) => b.billing_month === month);
+    const monthBackups = (window.AppState.backups || []).filter((b) => b.billing_month === month);
+    const visibleLimit = window.AppState.vaultShowLimit || 5;
+    const visibleBackups = monthBackups.slice(0, visibleLimit);
 
     // Mathematical Calculations
     const totalCount = allProfiles.length;
@@ -29,26 +34,33 @@ window.AppProfiles = {
     const f = window.AppState.filters;
 
     container.innerHTML = `
-      <!-- Top Action Strip -->
+      <!-- Top Action & View Mode Switch Strip -->
       <div class="glass-card p-3 mb-3">
         <div class="d-flex align-items-center justify-content-between gap-2 flex-wrap">
           <div>
-            <div class="d-flex align-items-center gap-2">
+            <div class="d-flex align-items-center gap-2 flex-wrap">
               <h2 class="h6 fw-bold mb-0">Resident Profiles</h2>
               <span class="pill-badge pill-emerald">${window.AppUtils.escapeHtml(monthLabel)}</span>
-            </div>
-            <div class="text-muted" style="font-size:11px;">
-              ${isAdmin ? "Admin Mode • Full Add, Edit, Delete & Auto PDF Backup" : "Client View Mode • Verified Monthly Report"}
             </div>
           </div>
 
           <div class="d-flex align-items-center gap-2 flex-wrap">
-            <button type="button" id="downloadMasterPdfBtn" class="btn btn-glass-soft btn-sm px-2 py-1">
-              <i class="bi bi-file-earmark-pdf-fill text-danger me-1"></i>Month PDF
-            </button>
+            <!-- Quick No-Scroll Table vs Cards & Analytics Switch -->
+            <div class="view-mode-switch">
+              <button type="button" class="view-mode-btn ${!isTableMode ? "active" : ""}" data-view-mode="cards">
+                <i class="bi bi-grid-1x2-fill me-1"></i>Analytics
+              </button>
+              <button type="button" class="view-mode-btn ${isTableMode ? "active" : ""}" data-view-mode="table">
+                <i class="bi bi-table me-1"></i>Quick View
+              </button>
+            </div>
+
             ${
               isAdmin
                 ? `
+                <button type="button" id="downloadMasterPdfBtn" class="btn btn-glass-soft btn-sm px-2 py-1">
+                  <i class="bi bi-file-earmark-pdf-fill text-danger me-1"></i>Month PDF
+                </button>
                 <button type="button" id="bulkPasteBtn" class="btn btn-glass-soft btn-sm px-2 py-1">
                   <i class="bi bi-table me-1"></i>Paste Excel
                 </button>
@@ -62,120 +74,147 @@ window.AppProfiles = {
         </div>
       </div>
 
-      <!-- Mathematical KPI Summary Cards -->
-      <div class="kpi-grid mb-3">
-        <div class="glass-card p-3">
-          <div class="text-muted fw-bold" style="font-size:11px;">TOTAL RESIDENTS</div>
-          <div class="fs-4 fw-bold mono-num mt-1">${totalCount}</div>
-          <div class="text-secondary" style="font-size:11px;">${studentCount} Students • ${employeeCount} Employees</div>
-        </div>
-        <div class="glass-card p-3">
-          <div class="text-muted fw-bold" style="font-size:11px;">MONTHLY RENT</div>
-          <div class="fs-4 fw-bold mono-num text-success mt-1">${window.AppUtils.formatCurrency(totalRent)}</div>
-          <div class="text-secondary" style="font-size:11px;">Avg ${window.AppUtils.formatCurrency(avgRent)} / resident</div>
-        </div>
-        <div class="glass-card p-3">
-          <div class="text-muted fw-bold" style="font-size:11px;">SECURITY DEPOSIT</div>
-          <div class="fs-5 fw-bold mono-num text-primary mt-1">${window.AppUtils.formatCurrency(totalSecurity)}</div>
-          <div class="text-secondary" style="font-size:11px;">Refundable deposit held</div>
-        </div>
-        <div class="glass-card p-3">
-          <div class="text-muted fw-bold" style="font-size:11px;">BOOKING + REG FEE</div>
-          <div class="fs-5 fw-bold mono-num mt-1" style="color:#b45309;">${window.AppUtils.formatCurrency(totalUpfront)}</div>
-          <div class="text-secondary" style="font-size:11px;">Collected upfront</div>
-        </div>
-      </div>
-
-      <!-- Charts & Graphs Section -->
-      <div class="charts-grid mb-3">
-        <div class="glass-card p-3">
-          <div class="d-flex align-items-center justify-content-between mb-2">
-            <span class="fw-bold small"><i class="bi bi-bar-chart-line-fill text-success me-1"></i>Dec 2026 – Dec 2027 Trend</span>
-            <span class="text-muted" style="font-size:10px;">Residents &amp; Rent</span>
-          </div>
-          <div style="height:190px;">
-            <canvas id="chartMonthlyTrend"></canvas>
-          </div>
-        </div>
-
-        <div class="glass-card p-3">
-          <div class="d-flex align-items-center justify-content-between mb-2">
-            <span class="fw-bold small"><i class="bi bi-pie-chart-fill text-primary me-1"></i>Room Sharing Split</span>
-            <span class="text-muted" style="font-size:10px;">${window.AppUtils.escapeHtml(monthLabel)}</span>
-          </div>
-          <div style="height:190px;">
-            <canvas id="chartRoomTypes"></canvas>
-          </div>
-        </div>
-
-        <div class="glass-card p-3">
-          <div class="d-flex align-items-center justify-content-between mb-2">
-            <span class="fw-bold small"><i class="bi bi-credit-card-2-front-fill text-warning me-1"></i>Payment Modes &amp; Categories</span>
-            <span class="text-muted" style="font-size:10px;">Live Breakdown</span>
-          </div>
-          <div style="height:180px;">
-            <canvas id="chartPaymentModes"></canvas>
-          </div>
-        </div>
-
-        <!-- Monthly PDF Safety Vault Card -->
-        <div class="glass-card p-3 d-flex flex-column justify-content-between">
-          <div>
-            <div class="d-flex align-items-center justify-content-between mb-2">
-              <span class="fw-bold small"><i class="bi bi-shield-fill-check text-success me-1"></i>Monthly PDF Safety Vault</span>
-              <span class="pill-badge pill-emerald" style="font-size:10px;">${backups.length} Saved</span>
+      ${
+        !isTableMode
+          ? `
+          <!-- Mathematical KPI Summary Cards (Hidden in Quick Table View) -->
+          <div class="kpi-grid mb-3">
+            <div class="glass-card p-3">
+              <div class="text-muted fw-bold" style="font-size:11px;">TOTAL RESIDENTS</div>
+              <div class="fs-4 fw-bold mono-num mt-1">${totalCount}</div>
+              <div class="text-secondary" style="font-size:11px;">${studentCount} Students • ${employeeCount} Employees</div>
             </div>
-            <p class="text-secondary mb-2" style="font-size:11px;">
-              Every time Admin adds, edits, or deletes a profile, a full PDF snapshot is saved safely in cloud storage.
-            </p>
-            <div style="max-height:110px;overflow-y:auto;">
-              ${
-                backups.length === 0
-                  ? `<div class="glass-inset p-2 text-center text-muted" style="font-size:11px;">No backup snapshot yet for ${window.AppUtils.escapeHtml(monthLabel)}.</div>`
-                  : backups
-                      .slice(0, 4)
-                      .map(
-                        (b) => `
-                  <div class="glass-inset px-2 py-1 mb-1 d-flex align-items-center justify-content-between gap-2" style="font-size:11px;">
-                    <div class="text-truncate">
-                      <strong>${b.record_count} Profiles</strong> • ${window.AppUtils.formatDateTime(b.created_at)}
+            <div class="glass-card p-3">
+              <div class="text-muted fw-bold" style="font-size:11px;">MONTHLY RENT</div>
+              <div class="fs-4 fw-bold mono-num text-accent mt-1">${window.AppUtils.formatCurrency(totalRent)}</div>
+              <div class="text-secondary" style="font-size:11px;">Avg ${window.AppUtils.formatCurrency(avgRent)} / resident</div>
+            </div>
+            <div class="glass-card p-3">
+              <div class="text-muted fw-bold" style="font-size:11px;">SECURITY DEPOSIT</div>
+              <div class="fs-5 fw-bold mono-num text-primary mt-1">${window.AppUtils.formatCurrency(totalSecurity)}</div>
+              <div class="text-secondary" style="font-size:11px;">Refundable deposit held</div>
+            </div>
+            <div class="glass-card p-3">
+              <div class="text-muted fw-bold" style="font-size:11px;">BOOKING + REG FEE</div>
+              <div class="fs-5 fw-bold mono-num mt-1" style="color:#b45309;">${window.AppUtils.formatCurrency(totalUpfront)}</div>
+              <div class="text-secondary" style="font-size:11px;">Collected upfront</div>
+            </div>
+          </div>
+
+          <!-- Charts & Graphs Section (Hidden in Quick Table View) -->
+          <div class="charts-grid mb-3">
+            <div class="glass-card p-3">
+              <div class="d-flex align-items-center justify-content-between mb-2">
+                <span class="fw-bold small"><i class="bi bi-bar-chart-line-fill text-accent me-1"></i>Dec 2026 – Dec 2027 Trend</span>
+                <span class="text-muted" style="font-size:10px;">Residents &amp; Rent</span>
+              </div>
+              <div style="height:190px;">
+                <canvas id="chartMonthlyTrend"></canvas>
+              </div>
+            </div>
+
+            <div class="glass-card p-3">
+              <div class="d-flex align-items-center justify-content-between mb-2">
+                <span class="fw-bold small"><i class="bi bi-pie-chart-fill text-primary me-1"></i>Room Sharing Split</span>
+                <span class="text-muted" style="font-size:10px;">${window.AppUtils.escapeHtml(monthLabel)}</span>
+              </div>
+              <div style="height:190px;">
+                <canvas id="chartRoomTypes"></canvas>
+              </div>
+            </div>
+
+            <div class="glass-card p-3">
+              <div class="d-flex align-items-center justify-content-between mb-2">
+                <span class="fw-bold small"><i class="bi bi-credit-card-2-front-fill text-warning me-1"></i>Payment Modes &amp; Categories</span>
+                <span class="text-muted" style="font-size:10px;">Live Breakdown</span>
+              </div>
+              <div style="height:180px;">
+                <canvas id="chartPaymentModes"></canvas>
+              </div>
+            </div>
+
+            ${
+              isAdmin
+                ? `
+                <!-- Monthly PDF Safety Vault Card (STRICTLY ADMIN-ONLY, 5 Limit + Show More) -->
+                <div class="glass-card p-3 d-flex flex-column justify-content-between">
+                  <div>
+                    <div class="d-flex align-items-center justify-content-between mb-2">
+                      <span class="fw-bold small"><i class="bi bi-shield-fill-check text-accent me-1"></i>Monthly PDF Safety Vault</span>
+                      <span class="pill-badge pill-emerald" style="font-size:10px;">${monthBackups.length} Saved</span>
                     </div>
-                    <a href="${b.download_url}" class="btn btn-sm btn-link text-success fw-bold p-0 text-decoration-none">Download</a>
+                    <p class="text-secondary mb-2" style="font-size:11px;">
+                      Every add, edit, or delete auto-saves a monthly PDF snapshot (showing latest ${Math.min(visibleLimit, monthBackups.length || 5)}).
+                    </p>
+                    <div style="max-height:145px;overflow-y:auto;">
+                      ${
+                        visibleBackups.length === 0
+                          ? `<div class="glass-inset p-2 text-center text-muted" style="font-size:11px;">No backup snapshot yet for ${window.AppUtils.escapeHtml(monthLabel)}.</div>`
+                          : visibleBackups
+                              .map(
+                                (b) => `
+                          <div class="glass-inset px-2 py-1 mb-1 d-flex align-items-center justify-content-between gap-2" style="font-size:11px;">
+                            <div class="text-truncate">
+                              <strong>${b.record_count} Profiles</strong> • ${window.AppUtils.formatDateTime(b.created_at)}
+                            </div>
+                            <a href="${b.download_url}" class="btn btn-sm btn-link text-accent fw-bold p-0 text-decoration-none">Download</a>
+                          </div>
+                        `
+                              )
+                              .join("")
+                      }
+                    </div>
+                    ${
+                      monthBackups.length > 5
+                        ? `<div class="d-flex justify-content-center gap-2 mt-2">
+                            ${
+                              visibleLimit < monthBackups.length
+                                ? `<button type="button" id="vaultShowMoreBtn" class="btn btn-glass-soft btn-sm py-1 px-3" style="font-size:11px;">
+                                    Show More (${monthBackups.length - visibleLimit} left)
+                                  </button>`
+                                : ""
+                            }
+                            ${
+                              visibleLimit > 5
+                                ? `<button type="button" id="vaultShowLessBtn" class="btn btn-glass-soft btn-sm py-1 px-3" style="font-size:11px;">
+                                    Show Less (Top 5)
+                                  </button>`
+                                : ""
+                            }
+                          </div>`
+                        : ""
+                    }
                   </div>
-                `
-                      )
-                      .join("")
-              }
-            </div>
+                  <button type="button" id="saveBackupNowBtn" class="btn btn-glass-dark btn-sm w-100 mt-2 py-2">
+                    <i class="bi bi-cloud-arrow-up-fill me-1"></i>Save Safety PDF Snapshot Now
+                  </button>
+                </div>
+              `
+                : ""
+            }
           </div>
-          ${
-            isAdmin
-              ? `<button type="button" id="saveBackupNowBtn" class="btn btn-glass-dark btn-sm w-100 mt-2 py-2">
-                  <i class="bi bi-cloud-arrow-up-fill me-1"></i>Save Safety PDF Snapshot Now
-                </button>`
-              : ""
-          }
-        </div>
-      </div>
+        `
+          : ""
+      }
 
-      <!-- Search & All Filters -->
+      <!-- Search & All Filters (Generous responsive spacing so labels never clip on mobile!) -->
       <div class="glass-card p-3 mb-3">
         <div class="row g-2">
-          <div class="col-12 col-md-4">
+          <div class="col-12 col-lg-4">
             <div class="input-group input-group-sm">
               <span class="input-group-text glass-input border-end-0"><i class="bi bi-search"></i></span>
-              <input type="text" id="filterSearch" class="form-control glass-input border-start-0" value="${window.AppUtils.escapeHtml(f.search)}" placeholder="Search name, room, mobile, college, city..." />
+              <input type="text" id="filterSearch" class="form-control glass-input border-start-0" value="${window.AppUtils.escapeHtml(f.search)}" placeholder="Search name, room, mobile, college..." />
             </div>
           </div>
-          <div class="col-6 col-md-2">
-            <select id="filterResidentType" class="form-select form-select-sm glass-input">
+          <div class="col-6 col-sm-4 col-lg-2">
+            <select id="filterResidentType" class="form-select form-select-sm glass-input w-100">
               <option value="all" ${f.residentType === "all" ? "selected" : ""}>All Types</option>
               <option value="Student" ${f.residentType === "Student" ? "selected" : ""}>Students</option>
               <option value="Employee" ${f.residentType === "Employee" ? "selected" : ""}>Employees</option>
             </select>
           </div>
-          <div class="col-6 col-md-2">
-            <select id="filterRoomType" class="form-select form-select-sm glass-input">
+          <div class="col-6 col-sm-4 col-lg-2">
+            <select id="filterRoomType" class="form-select form-select-sm glass-input w-100">
               <option value="all" ${f.roomType === "all" ? "selected" : ""}>All Rooms</option>
               <option value="Single" ${f.roomType === "Single" ? "selected" : ""}>Single</option>
               <option value="Two sharing" ${f.roomType === "Two sharing" ? "selected" : ""}>Two sharing</option>
@@ -183,16 +222,16 @@ window.AppProfiles = {
               <option value="Four sharing" ${f.roomType === "Four sharing" ? "selected" : ""}>Four sharing</option>
             </select>
           </div>
-          <div class="col-6 col-md-2">
-            <select id="filterPaymentMode" class="form-select form-select-sm glass-input">
+          <div class="col-6 col-sm-4 col-lg-2">
+            <select id="filterPaymentMode" class="form-select form-select-sm glass-input w-100">
               <option value="all" ${f.paymentMode === "all" ? "selected" : ""}>All Modes</option>
               <option value="Online" ${f.paymentMode === "Online" ? "selected" : ""}>Online</option>
               <option value="Cash" ${f.paymentMode === "Cash" ? "selected" : ""}>Cash</option>
               <option value="Online & Cash" ${f.paymentMode === "Online & Cash" ? "selected" : ""}>Online &amp; Cash</option>
             </select>
           </div>
-          <div class="col-6 col-md-2">
-            <select id="filterSortBy" class="form-select form-select-sm glass-input">
+          <div class="col-6 col-sm-4 col-lg-2">
+            <select id="filterSortBy" class="form-select form-select-sm glass-input w-100">
               <option value="newest" ${f.sortBy === "newest" ? "selected" : ""}>Newest First</option>
               <option value="name" ${f.sortBy === "name" ? "selected" : ""}>Name (A–Z)</option>
               <option value="room" ${f.sortBy === "room" ? "selected" : ""}>Room Number</option>
@@ -200,20 +239,20 @@ window.AppProfiles = {
             </select>
           </div>
         </div>
-        <div class="d-flex align-items-center justify-content-between mt-2">
+        <div class="d-flex align-items-center justify-content-between flex-wrap gap-2 mt-2">
           <div class="d-flex align-items-center gap-2">
             <select id="filterDocStatus" class="form-select form-select-sm glass-input py-1" style="width:auto;font-size:11px;">
               <option value="all" ${f.docStatus === "all" ? "selected" : ""}>Docs: All</option>
               <option value="complete" ${f.docStatus === "complete" ? "selected" : ""}>Docs: All 4 Attached</option>
               <option value="missing" ${f.docStatus === "missing" ? "selected" : ""}>Docs: Missing Any</option>
             </select>
-            <button type="button" id="resetFiltersBtn" class="btn btn-link btn-sm text-decoration-none text-secondary p-0" style="font-size:11px;">Reset Filters</button>
+            <button type="button" id="resetFiltersBtn" class="btn btn-glass-soft btn-sm py-1 px-2" style="font-size:11px;">Reset</button>
           </div>
           <span class="small fw-bold text-secondary">Showing ${filtered.length} of ${totalCount}</span>
         </div>
       </div>
 
-      <!-- Resident Profile Cards List -->
+      <!-- Resident List: Either Quick Table View OR Full Cards Grid -->
       ${
         filtered.length === 0
           ? `
@@ -230,6 +269,8 @@ window.AppProfiles = {
             }
           </div>
         `
+          : isTableMode
+          ? this.renderQuickTable(filtered, isAdmin)
           : `
           <div class="profiles-grid">
             ${filtered.map((p) => this.renderProfileCard(p, isAdmin)).join("")}
@@ -239,7 +280,68 @@ window.AppProfiles = {
     `;
 
     this.bindEvents();
-    window.AppCharts.renderProfileCharts(allProfiles, window.AppState.monthlyTrends);
+    if (!isTableMode) {
+      window.AppCharts.renderProfileCharts(allProfiles, window.AppState.monthlyTrends);
+    } else {
+      window.AppCharts.destroyAll();
+    }
+  },
+
+  renderQuickTable(list, isAdmin) {
+    return `
+      <div class="glass-card overflow-hidden">
+        <div class="quick-table-wrap">
+          <table class="quick-table">
+            <thead>
+              <tr>
+                <th>Resident</th>
+                <th>Mobile</th>
+                <th>Room</th>
+                <th>Type</th>
+                <th>Rent</th>
+                <th class="text-end">Action</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${list
+                .map(
+                  (p) => `
+                <tr data-profile-card="${p.id}">
+                  <td class="fw-bold">${window.AppUtils.escapeHtml(p.full_name)}</td>
+                  <td class="mono-num text-secondary">${window.AppUtils.escapeHtml(p.mobile_number)}</td>
+                  <td class="fw-semibold">${window.AppUtils.escapeHtml(p.room_number || "-")}</td>
+                  <td>
+                    <span class="pill-badge ${p.resident_type === "Employee" ? "pill-indigo" : "pill-emerald"}" style="font-size:10px;padding:2px 7px;">
+                      ${window.AppUtils.escapeHtml(p.room_type || p.resident_type)}
+                    </span>
+                  </td>
+                  <td class="fw-bold text-accent mono-num">${window.AppUtils.formatCurrency(p.monthly_rent)}</td>
+                  <td class="text-end text-nowrap">
+                    <button type="button" class="btn btn-glass-soft btn-sm px-2 py-1" title="View Full Profile">
+                      <i class="bi bi-eye-fill text-primary"></i>
+                    </button>
+                    ${
+                      isAdmin
+                        ? `
+                        <button type="button" class="btn btn-glass-soft btn-sm edit-profile-btn px-2 py-1" data-id="${p.id}" title="Edit">
+                          <i class="bi bi-pencil-square text-dark"></i>
+                        </button>
+                        <button type="button" class="btn btn-glass-soft btn-sm delete-profile-btn px-2 py-1" data-id="${p.id}" title="Delete">
+                          <i class="bi bi-trash3-fill text-danger"></i>
+                        </button>
+                      `
+                        : ""
+                    }
+                  </td>
+                </tr>
+              `
+                )
+                .join("")}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    `;
   },
 
   renderProfileCard(p, isAdmin) {
@@ -285,11 +387,11 @@ window.AppProfiles = {
             </div>
             <div>
               <div class="text-muted">Rent</div>
-              <div class="fw-bold text-success mono-num">${window.AppUtils.formatCurrency(p.monthly_rent)}</div>
+              <div class="fw-bold text-accent mono-num">${window.AppUtils.formatCurrency(p.monthly_rent)}</div>
             </div>
             <div>
               <div class="text-muted">Docs</div>
-              <div class="fw-bold ${docsAttached === 4 ? "text-success" : "text-warning"}">${docsAttached}/4</div>
+              <div class="fw-bold ${docsAttached === 4 ? "text-accent" : "text-warning"}">${docsAttached}/4</div>
             </div>
           </div>
         </div>
@@ -366,6 +468,23 @@ window.AppProfiles = {
     const f = window.AppState.filters;
     const rerenderListOnly = () => this.render();
 
+    document.querySelectorAll("[data-view-mode]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        window.AppState.profileViewMode = btn.dataset.viewMode;
+        this.render();
+      });
+    });
+
+    document.getElementById("vaultShowMoreBtn")?.addEventListener("click", () => {
+      window.AppState.vaultShowLimit = (window.AppState.vaultShowLimit || 5) + 5;
+      this.render();
+    });
+
+    document.getElementById("vaultShowLessBtn")?.addEventListener("click", () => {
+      window.AppState.vaultShowLimit = 5;
+      this.render();
+    });
+
     document.getElementById("filterSearch")?.addEventListener("input", (e) => {
       f.search = e.target.value;
       clearTimeout(this._searchTimer);
@@ -440,7 +559,6 @@ window.AppProfiles = {
     document.getElementById("emptyAddBtn")?.addEventListener("click", () => this.openFormModal(null));
     document.getElementById("bulkPasteBtn")?.addEventListener("click", () => this.openBulkPasteModal());
 
-    // Card click / buttons
     document.querySelectorAll("[data-profile-card]").forEach((card) => {
       card.addEventListener("click", (e) => {
         if (e.target.closest(".edit-profile-btn") || e.target.closest(".delete-profile-btn")) return;
@@ -484,10 +602,11 @@ window.AppProfiles = {
     });
   },
 
-  renderDocCard(label, rawUrl) {
+  renderDocCard(label, rawUrl, allowPdfDownload = true) {
     const previewUrl = window.AppUtils.getPreviewUrl(rawUrl);
     const isPdf = window.AppUtils.isPdfUrl(rawUrl);
     const hasDoc = Boolean(rawUrl);
+    const showDownloadBtn = hasDoc && (!isPdf || allowPdfDownload);
 
     return `
       <div class="col-6">
@@ -506,11 +625,17 @@ window.AppProfiles = {
             }
           </div>
           ${
-            hasDoc
+            hasDoc && (!isPdf || allowPdfDownload)
               ? `<div class="d-flex gap-1 mt-2">
                   <a href="${window.AppUtils.escapeHtml(rawUrl)}" target="_blank" rel="noopener noreferrer" class="btn btn-glass-soft btn-sm flex-grow-1 py-1" style="font-size:10px;">View</a>
-                  <a href="${window.AppUtils.escapeHtml(rawUrl)}${rawUrl.includes("/api/file") ? "&download=1" : ""}" download class="btn btn-glass-emerald btn-sm py-1 px-2" style="font-size:10px;" title="Download"><i class="bi bi-download"></i></a>
+                  ${
+                    showDownloadBtn
+                      ? `<a href="${window.AppUtils.escapeHtml(rawUrl)}${rawUrl.includes("/api/file") ? "&download=1" : ""}" download class="btn btn-glass-emerald btn-sm py-1 px-2" style="font-size:10px;" title="Download"><i class="bi bi-download"></i></a>`
+                      : ""
+                  }
                 </div>`
+              : hasDoc && isPdf && !allowPdfDownload
+              ? `<div class="text-center text-muted mt-2" style="font-size:10px;">PDF (Admin Only)</div>`
               : ""
           }
         </div>
@@ -542,11 +667,15 @@ window.AppProfiles = {
           <button type="button" class="btn btn-glass-soft btn-sm px-2" data-close-modal="1"><i class="bi bi-x-lg"></i></button>
         </div>
 
-        <!-- Download PDF / PNG Card Actions -->
+        <!-- Download Actions: PDF is Admin-Only! Image Card has all fields + Aadhaar/ID photos -->
         <div class="d-flex flex-wrap gap-2 mb-3">
-          <button type="button" id="dlProfilePdfBtn" class="btn btn-glass-dark btn-sm flex-grow-1 py-2">
-            <i class="bi bi-file-earmark-pdf-fill me-1"></i>Download Profile PDF
-          </button>
+          ${
+            isAdmin
+              ? `<button type="button" id="dlProfilePdfBtn" class="btn btn-glass-dark btn-sm flex-grow-1 py-2">
+                  <i class="bi bi-file-earmark-pdf-fill me-1"></i>Download Profile PDF
+                </button>`
+              : ""
+          }
           <button type="button" id="dlProfilePngBtn" class="btn btn-glass-emerald btn-sm flex-grow-1 py-2">
             <i class="bi bi-image-fill me-1"></i>Download Profile Image
           </button>
@@ -561,7 +690,7 @@ window.AppProfiles = {
 
         <!-- Personal & Contact -->
         <div class="glass-card p-3 mb-2">
-          <div class="fw-bold small text-success mb-2"><i class="bi bi-person-badge-fill me-1"></i>Personal &amp; Guardian Details</div>
+          <div class="fw-bold small text-accent mb-2"><i class="bi bi-person-badge-fill me-1"></i>Personal &amp; Guardian Details</div>
           ${fieldRow("Timestamp", window.AppUtils.formatDateTime(p.form_timestamp))}
           ${fieldRow("Email Address", p.email)}
           ${fieldRow("Mobile Number", p.mobile_number)}
@@ -602,13 +731,13 @@ window.AppProfiles = {
           ${fieldRow("Payment Mode", p.payment_mode)}
         </div>
 
-        <!-- All 4 Document IDs / Receipts (Image & PDF Preview) -->
-        <div class="fw-bold small mb-2"><i class="bi bi-folder2-open me-1 text-success"></i>Identity &amp; Payment Documents (Image / PDF)</div>
+        <!-- All 4 Document IDs / Receipts -->
+        <div class="fw-bold small mb-2"><i class="bi bi-folder2-open me-1 text-accent"></i>Identity &amp; Payment Documents</div>
         <div class="row g-2">
-          ${this.renderDocCard("Your ID (Photo / ID Card)", p.your_id_url)}
-          ${this.renderDocCard("Aadhaar Card — Front", p.aadhaar_front_url)}
-          ${this.renderDocCard("Aadhaar Card — Back", p.aadhaar_back_url)}
-          ${this.renderDocCard("Payment Receipt", p.payment_receipt_url)}
+          ${this.renderDocCard("Your ID (Photo / ID Card)", p.your_id_url, isAdmin)}
+          ${this.renderDocCard("Aadhaar Card — Front", p.aadhaar_front_url, isAdmin)}
+          ${this.renderDocCard("Aadhaar Card — Back", p.aadhaar_back_url, isAdmin)}
+          ${this.renderDocCard("Payment Receipt", p.payment_receipt_url, isAdmin)}
         </div>
       </div>
     `);
@@ -646,7 +775,7 @@ window.AppProfiles = {
             <input type="file" accept="image/*,.pdf" class="d-none upload-doc-input" data-target="${id}" />
           </label>
         </div>
-        <button type="button" class="btn btn-link btn-sm p-0 text-success text-decoration-none use-sample-btn" data-target="${id}" data-sample="${sampleKey}" style="font-size:10px;">
+        <button type="button" class="btn btn-link btn-sm p-0 text-accent text-decoration-none use-sample-btn" data-target="${id}" data-sample="${sampleKey}" style="font-size:10px;">
           Use sample preview link
         </button>
       </div>
@@ -706,7 +835,6 @@ window.AppProfiles = {
             <input type="text" id="pf_address" class="form-control form-control-sm glass-input" value="${window.AppUtils.escapeHtml(p.home_address || "")}" />
           </div>
 
-          <!-- Student Fields -->
           <div class="col-12 col-sm-4">
             <label class="form-label small fw-bold mb-1">College / University</label>
             <input type="text" id="pf_college" class="form-control form-control-sm glass-input" value="${window.AppUtils.escapeHtml(p.college_name || "")}" />
@@ -720,7 +848,6 @@ window.AppProfiles = {
             <input type="text" id="pf_year" class="form-control form-control-sm glass-input" value="${window.AppUtils.escapeHtml(p.study_year || "")}" placeholder="First Year" />
           </div>
 
-          <!-- Employee / Company Fields -->
           <div class="col-6 col-sm-3">
             <label class="form-label small fw-bold mb-1">Emp/Ref Name</label>
             <input type="text" id="pf_emp_name" class="form-control form-control-sm glass-input" value="${window.AppUtils.escapeHtml(p.emp_contact_name || "")}" />
@@ -738,7 +865,6 @@ window.AppProfiles = {
             <input type="text" id="pf_caddress" class="form-control form-control-sm glass-input" value="${window.AppUtils.escapeHtml(p.company_address || "")}" />
           </div>
 
-          <!-- Room & Dates -->
           <div class="col-6 col-sm-3">
             <label class="form-label small fw-bold mb-1">Booking Date</label>
             <input type="date" id="pf_bdate" class="form-control form-control-sm glass-input" value="${window.AppUtils.escapeHtml(p.booking_date || "")}" />
@@ -760,7 +886,6 @@ window.AppProfiles = {
             </select>
           </div>
 
-          <!-- Financials -->
           <div class="col-6 col-sm-3">
             <label class="form-label small fw-bold mb-1">Booking Amt (₹)</label>
             <input type="number" id="pf_bamt" class="form-control form-control-sm glass-input" value="${Number(p.booking_amount || 0)}" />
@@ -787,7 +912,6 @@ window.AppProfiles = {
             </select>
           </div>
 
-          <!-- Document URLs / Uploads -->
           ${docInputBlock("pf_doc_id", "Your ID (Image / PDF)", p.your_id_url, "studentId")}
           ${docInputBlock("pf_doc_af", "Aadhaar Card – Front", p.aadhaar_front_url, "aadhaarFront")}
           ${docInputBlock("pf_doc_ab", "Aadhaar Card – Back", p.aadhaar_back_url, "aadhaarBack")}
@@ -916,7 +1040,7 @@ window.AppProfiles = {
       <div class="p-3 p-sm-4">
         <div class="d-flex align-items-center justify-content-between mb-3">
           <div>
-            <h5 class="fw-bold mb-0"><i class="bi bi-table text-success me-2"></i>Paste Rows from Excel / Google Sheets</h5>
+            <h5 class="fw-bold mb-0"><i class="bi bi-table text-accent me-2"></i>Paste Rows from Excel / Google Sheets</h5>
             <div class="small text-secondary">Paste rows directly (Tab-separated columns matching your Form_Responses sheet)</div>
           </div>
           <button type="button" class="btn btn-glass-soft btn-sm px-2" data-close-modal="1"><i class="bi bi-x-lg"></i></button>
@@ -942,7 +1066,6 @@ window.AppProfiles = {
       for (const line of lines) {
         if (line.includes("\t")) {
           const cols = line.split("\t");
-          // Skip header row if pasted
           if (cols[0]?.toLowerCase() === "timestamp" || cols[3]?.toLowerCase() === "full name") continue;
           profiles.push({
             billing_month: window.AppState.month,

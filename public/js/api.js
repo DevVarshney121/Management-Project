@@ -1,5 +1,5 @@
 /* ==========================================================================
-   SHARED STATE & BACKEND API CALLER
+   SHARED STATE, THEME & SOUND PREFERENCES, AND BACKEND API CALLER
    ========================================================================== */
 
 window.AppState = {
@@ -9,6 +9,8 @@ window.AppState = {
   remainingSeconds: 0,
   month: "2026-12",
   activeTab: "profiles",
+  profileViewMode: "cards", // "cards" (Analytics + Cards) | "table" (Quick No-Scroll Table)
+  vaultShowLimit: 5, // Show 5 PDF backups at a time with "Show More"
   settings: {
     pg_name: "The Elite Stay PG",
     owner_phone: "918006234586",
@@ -30,6 +32,100 @@ window.AppState = {
 };
 
 /**
+ * Appearance Themes ("emerald" | "blue" | "bw") + Click Sound Toggle (Web Audio API)
+ */
+window.AppPreferences = {
+  audioCtx: null,
+  theme: "emerald",
+  soundEnabled: false,
+
+  init() {
+    try {
+      const savedTheme = localStorage.getItem("elite_mgmt_theme") || "emerald";
+      const savedSound = localStorage.getItem("elite_mgmt_sound") === "true";
+      this.setTheme(savedTheme, false);
+      this.soundEnabled = savedSound;
+    } catch {
+      this.setTheme("emerald", false);
+    }
+
+    // Play a soft tactile click sound whenever user taps interactive controls (when ON)
+    document.addEventListener(
+      "pointerdown",
+      (e) => {
+        if (!this.soundEnabled) return;
+        const interactive = e.target.closest(
+          "button, a, select, .dock-btn, .view-mode-btn, [data-profile-card], .theme-option-btn"
+        );
+        if (interactive) this.playClickSound();
+      },
+      { passive: true }
+    );
+  },
+
+  setTheme(themeName, persist = true) {
+    const valid = ["emerald", "blue", "bw"].includes(themeName) ? themeName : "emerald";
+    this.theme = valid;
+    document.documentElement.setAttribute("data-theme", valid);
+    if (persist) {
+      try {
+        localStorage.setItem("elite_mgmt_theme", valid);
+      } catch {
+        // ignore storage restrictions
+      }
+    }
+    if (window.AppState.authenticated && window.AppState.activeTab === "profiles" && window.AppCharts) {
+      window.AppCharts.renderProfileCharts(
+        window.AppState.profiles,
+        window.AppState.monthlyTrends
+      );
+    }
+  },
+
+  setSoundEnabled(enabled) {
+    this.soundEnabled = Boolean(enabled);
+    try {
+      localStorage.setItem("elite_mgmt_sound", String(this.soundEnabled));
+    } catch {
+      // ignore
+    }
+    if (this.soundEnabled) {
+      this.playClickSound();
+    }
+  },
+
+  playClickSound() {
+    try {
+      const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+      if (!AudioContextClass) return;
+      if (!this.audioCtx) {
+        this.audioCtx = new AudioContextClass();
+      }
+      if (this.audioCtx.state === "suspended") {
+        this.audioCtx.resume();
+      }
+      const now = this.audioCtx.currentTime;
+      const osc = this.audioCtx.createOscillator();
+      const gain = this.audioCtx.createGain();
+
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(680, now);
+      osc.frequency.exponentialRampToValueAtTime(240, now + 0.045);
+
+      gain.gain.setValueAtTime(0.08, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.05);
+
+      osc.connect(gain);
+      gain.connect(this.audioCtx.destination);
+      osc.start(now);
+      osc.stop(now + 0.055);
+    } catch {
+      // ignore audio context errors
+    }
+  },
+};
+
+/**
  * Simple helper to call backend /api/* endpoints.
  * Automatically locks the app if the 15-minute session expires (HTTP 401).
  */
@@ -45,7 +141,7 @@ window.apiFetch = async function apiFetch(url, options = {}) {
 
   if (res.status === 401 && !url.includes("/api/auth/")) {
     if (window.AppAuth) {
-      window.AppAuth.forceLock("15-minute security session expired. Please re-enter your password.");
+      window.AppAuth.forceLock("15-minute security session expired. Please enter your password.");
     }
     throw new Error("Session locked. Please log in again.");
   }

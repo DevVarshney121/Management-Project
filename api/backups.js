@@ -10,7 +10,7 @@ const { signInStatelessAdmin } = require("../lib/supabase");
 module.exports = async function handler(req, res) {
   try {
     if (req.method === "GET") {
-      const session = requireAuth(req, res);
+      const session = requireAuth(req, res, { adminOnly: true });
       if (!session) return;
 
       const query = getQuery(req);
@@ -22,7 +22,7 @@ module.exports = async function handler(req, res) {
         .select("*")
         .eq("owner_id", userId)
         .order("created_at", { ascending: false })
-        .limit(40);
+        .limit(100);
 
       if (month && /^\d{4}-\d{2}$/.test(month)) {
         q = q.eq("billing_month", month);

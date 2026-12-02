@@ -47,12 +47,14 @@ module.exports = async function handler(req, res) {
         .select("billing_month, resident_type, monthly_rent, booking_amount, registration_fee, security_deposit")
         .eq("owner_id", userId)
         .eq("is_active", true),
-      supabase
-        .from("mgmt_pdf_backups")
-        .select("*")
-        .eq("owner_id", userId)
-        .order("created_at", { ascending: false })
-        .limit(40),
+      session.role === "admin"
+        ? supabase
+            .from("mgmt_pdf_backups")
+            .select("*")
+            .eq("owner_id", userId)
+            .order("created_at", { ascending: false })
+            .limit(100)
+        : Promise.resolve({ data: [], error: null }),
       supabase
         .from("mgmt_notifications")
         .select("*")

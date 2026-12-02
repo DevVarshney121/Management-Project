@@ -1,9 +1,16 @@
 /* ==========================================================================
-   CHARTS & ANALYTICS (Chart.js — Glass-styled Management Visuals)
+   CHARTS & ANALYTICS (Chart.js — Matches Active App Theme!)
    ========================================================================== */
 
 window.AppCharts = {
   instances: {},
+
+  getThemeAccent() {
+    const theme = window.AppPreferences?.theme || "emerald";
+    if (theme === "blue") return { main: "rgba(37, 99, 235, 0.82)", line: "#1d4ed8", fill: "rgba(59, 130, 246, 0.16)", palette: ["#2563eb", "#0ea5e9", "#6366f1", "#38bdf8", "#1e40af"] };
+    if (theme === "bw") return { main: "rgba(24, 24, 27, 0.86)", line: "#52525b", fill: "rgba(113, 113, 122, 0.16)", palette: ["#18181b", "#52525b", "#71717a", "#a1a1aa", "#27272a"] };
+    return { main: "rgba(15, 138, 95, 0.8)", line: "#4f46e5", fill: "rgba(79, 70, 229, 0.16)", palette: ["#0f8a5f", "#4f46e5", "#f59e0b", "#ec4899", "#06b6d4"] };
+  },
 
   destroyAll() {
     for (const key of Object.keys(this.instances)) {
@@ -17,6 +24,8 @@ window.AppCharts = {
   renderProfileCharts(profiles, monthlyTrends) {
     if (typeof Chart === "undefined") return;
     this.destroyAll();
+
+    const colors = this.getThemeAccent();
 
     // 1. Monthly Trend Chart (Dec 2026 -> Dec 2027)
     const trendCanvas = document.getElementById("chartMonthlyTrend");
@@ -36,7 +45,7 @@ window.AppCharts = {
             {
               label: "Residents",
               data: counts,
-              backgroundColor: "rgba(15, 138, 95, 0.78)",
+              backgroundColor: colors.main,
               borderRadius: 8,
               yAxisID: "y",
             },
@@ -44,8 +53,8 @@ window.AppCharts = {
               label: "Rent (₹ in K)",
               data: rents,
               type: "line",
-              borderColor: "#4f46e5",
-              backgroundColor: "rgba(79, 70, 229, 0.16)",
+              borderColor: colors.line,
+              backgroundColor: colors.fill,
               fill: true,
               tension: 0.35,
               pointRadius: 3,
@@ -91,9 +100,7 @@ window.AppCharts = {
           datasets: [
             {
               data: values.length ? values : [1],
-              backgroundColor: values.length
-                ? ["#0f8a5f", "#4f46e5", "#f59e0b", "#ec4899", "#06b6d4"]
-                : ["#cbd5e1"],
+              backgroundColor: values.length ? colors.palette : ["#cbd5e1"],
               borderWidth: 2,
               borderColor: "#ffffff",
             },
@@ -138,13 +145,7 @@ window.AppCharts = {
                 studentsCount,
                 employeesCount,
               ],
-              backgroundColor: [
-                "rgba(15, 138, 95, 0.8)",
-                "rgba(245, 158, 11, 0.8)",
-                "rgba(79, 70, 229, 0.8)",
-                "rgba(14, 165, 233, 0.8)",
-                "rgba(236, 72, 153, 0.8)",
-              ],
+              backgroundColor: colors.palette,
               borderRadius: 10,
             },
           ],

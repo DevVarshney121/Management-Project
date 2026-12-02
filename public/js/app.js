@@ -1,5 +1,5 @@
 /* ==========================================================================
-   MAIN APPLICATION SHELL (NAVIGATION, COMING SOON MODULES, SETTINGS)
+   MAIN APPLICATION SHELL (NAVIGATION, HEADER SETTINGS, COMING SOON MODULES)
    ========================================================================== */
 
 window.AppModal = {
@@ -26,6 +26,7 @@ window.AppModal = {
 
 window.AppMain = {
   async init() {
+    window.AppPreferences.init();
     this.initMonthDropdown();
     this.bindShellEvents();
     window.AppAuth.init();
@@ -45,31 +46,31 @@ window.AppMain = {
 
     select.addEventListener("change", async (e) => {
       window.AppState.month = e.target.value;
+      window.AppState.vaultShowLimit = 5;
       await this.loadDashboard();
     });
   },
 
   bindShellEvents() {
-    // Bottom Dock Tab Switching
     document.querySelectorAll(".dock-btn").forEach((btn) => {
       btn.addEventListener("click", () => {
-        const tab = btn.dataset.tab;
-        this.switchTab(tab);
+        this.switchTab(btn.dataset.tab);
       });
     });
 
-    // Bell Notification Center
     document.getElementById("bellBtn")?.addEventListener("click", () => {
       window.AppNotifications.openCenter();
     });
 
-    // Refresh
+    document.getElementById("headerSettingsBtn")?.addEventListener("click", () => {
+      this.openSettingsModal();
+    });
+
     document.getElementById("refreshBtn")?.addEventListener("click", async () => {
       await this.loadDashboard();
       window.AppNotifications.showToast("Synced", "Latest data loaded from Supabase.", "success");
     });
 
-    // Expand Laptop / Phone Preview Toggle
     document.getElementById("expandLaptopBtn")?.addEventListener("click", () => {
       const shell = document.getElementById("appShell");
       const btn = document.getElementById("expandLaptopBtn");
@@ -78,7 +79,10 @@ window.AppMain = {
         ? `<i class="bi bi-phone"></i>`
         : `<i class="bi bi-arrows-angle-expand"></i>`;
       setTimeout(() => {
-        if (window.AppState.activeTab === "profiles") {
+        if (
+          window.AppState.activeTab === "profiles" &&
+          window.AppState.profileViewMode === "cards"
+        ) {
           window.AppCharts.renderProfileCharts(
             window.AppState.profiles,
             window.AppState.monthlyTrends
@@ -135,7 +139,7 @@ window.AppMain = {
         [
           "Monthly Paid vs Pending rent tracker for every student",
           "One-tap WhatsApp Fee Reminder & Payment Thanks messages",
-          "Client View shows clear Paid/Unpaid summary & charts",
+          "Clean Paid/Unpaid summary & charts",
           "Automatic Monthly Payment PDF Safety Backup",
         ]
       );
@@ -175,22 +179,22 @@ window.AppMain = {
     el.innerHTML = `
       <div class="glass-card p-4 text-center mt-2">
         <div class="mx-auto mb-3 glass-inset d-flex align-items-center justify-content-center" style="width:72px;height:72px;border-radius:24px;">
-          <i class="bi ${iconClass} fs-1 text-success"></i>
+          <i class="bi ${iconClass} fs-1 text-accent"></i>
         </div>
         <span class="pill-badge pill-amber mb-2">${window.AppUtils.escapeHtml(badgeText)}</span>
         <h4 class="fw-bold mb-2">${window.AppUtils.escapeHtml(title)}</h4>
         <p class="small text-secondary mb-3">
-          Right now Phase 1 (<strong>Login + Resident Profiles</strong>) is active. Once you confirm Profiles are perfect, we will unlock this module next!
+          Phase 1 (<strong>Login + Resident Profiles</strong>) is active now. Next modules will unlock step-by-step!
         </p>
         <div class="glass-inset p-3 text-start mb-3">
           ${bullets
             .map(
-              (b) => `<div class="d-flex align-items-start gap-2 mb-1 small"><i class="bi bi-check-circle-fill text-success mt-1"></i><span>${window.AppUtils.escapeHtml(b)}</span></div>`
+              (b) => `<div class="d-flex align-items-start gap-2 mb-1 small"><i class="bi bi-check-circle-fill text-accent mt-1"></i><span>${window.AppUtils.escapeHtml(b)}</span></div>`
             )
             .join("")}
         </div>
         <button type="button" class="btn btn-glass-dark btn-sm px-4 py-2 back-to-profiles-btn">
-          <i class="bi bi-arrow-left me-1"></i>Back to Active Profiles
+          <i class="bi bi-arrow-left me-1"></i>Back to Profiles
         </button>
       </div>
     `;
@@ -200,20 +204,48 @@ window.AppMain = {
     });
   },
 
-  renderMoreTab() {
-    const el = document.getElementById("tab-more");
-    if (!el) return;
+  buildSettingsHtml(isInsideModal = false) {
     const isAdmin = window.AppState.role === "admin";
     const s = window.AppState.settings || {};
+    const curTheme = window.AppPreferences.theme;
+    const soundOn = window.AppPreferences.soundEnabled;
 
-    el.innerHTML = `
+    return `
+      <!-- Theme & Sound Settings (Available to Both) -->
       <div class="glass-card p-3 mb-3">
-        <h5 class="fw-bold mb-1"><i class="bi bi-stars text-success me-2"></i>Upcoming Modules Roadmap</h5>
-        <p class="small text-secondary mb-2">New features will be unlocked one-by-one after Profiles:</p>
-        <div class="d-flex flex-wrap gap-2">
-          <span class="pill-badge pill-amber">Visitor Enquiry Form (Coming Soon)</span>
-          <span class="pill-badge pill-indigo">Feedback Form Reports (Coming Soon)</span>
-          <span class="pill-badge pill-emerald">Salary Sheet Tracker (Coming Soon)</span>
+        <div class="fw-bold small mb-2"><i class="bi bi-palette-fill text-accent me-1"></i>App Theme (3 Styles)</div>
+        <div class="row g-2 mb-3">
+          <div class="col-4">
+            <button type="button" class="theme-option-btn w-100 ${curTheme === "emerald" ? "active" : ""}" data-theme-pick="emerald">
+              <div class="theme-swatch-dot" style="background:linear-gradient(135deg,#0f8a5f,#e9e5da);"></div>
+              <div class="fw-bold" style="font-size:11px;">Emerald</div>
+              <div class="text-muted" style="font-size:9px;">Glass Ivory</div>
+            </button>
+          </div>
+          <div class="col-4">
+            <button type="button" class="theme-option-btn w-100 ${curTheme === "blue" ? "active" : ""}" data-theme-pick="blue">
+              <div class="theme-swatch-dot" style="background:linear-gradient(135deg,#2563eb,#dbeafe);"></div>
+              <div class="fw-bold" style="font-size:11px;">Ocean Blue</div>
+              <div class="text-muted" style="font-size:9px;">Ice Blue</div>
+            </button>
+          </div>
+          <div class="col-4">
+            <button type="button" class="theme-option-btn w-100 ${curTheme === "bw" ? "active" : ""}" data-theme-pick="bw">
+              <div class="theme-swatch-dot" style="background:linear-gradient(135deg,#09090b,#f4f4f5);"></div>
+              <div class="fw-bold" style="font-size:11px;">B &amp; W</div>
+              <div class="text-muted" style="font-size:9px;">Monochrome</div>
+            </button>
+          </div>
+        </div>
+
+        <div class="glass-inset p-2 px-3 d-flex align-items-center justify-content-between">
+          <div>
+            <div class="fw-bold small"><i class="bi bi-volume-up-fill text-accent me-1"></i>Button Click Sound</div>
+            <div class="text-muted" style="font-size:11px;">Play a gentle tap sound on button clicks</div>
+          </div>
+          <div class="form-check form-switch m-0">
+            <input class="form-check-input click-sound-switch" type="checkbox" role="switch" style="width:44px;height:24px;cursor:pointer;" ${soundOn ? "checked" : ""} />
+          </div>
         </div>
       </div>
 
@@ -221,92 +253,153 @@ window.AppMain = {
         isAdmin
           ? `
           <div class="glass-card p-3 mb-3">
-            <h6 class="fw-bold mb-2"><i class="bi bi-gear-fill text-primary me-1"></i>Admin Settings &amp; Dual WhatsApp Setup</h6>
-            <form id="settingsForm" class="row g-2">
+            <h6 class="fw-bold mb-2"><i class="bi bi-sliders text-accent me-1"></i>Important PG &amp; Security Settings</h6>
+            <form class="settings-admin-form row g-2">
               <div class="col-12">
                 <label class="form-label small fw-bold mb-1">Hostel / PG Name</label>
-                <input type="text" id="set_pg_name" class="form-control form-control-sm glass-input" value="${window.AppUtils.escapeHtml(s.pg_name || "The Elite Stay PG")}" />
+                <input type="text" name="pg_name" class="form-control form-control-sm glass-input" value="${window.AppUtils.escapeHtml(s.pg_name || "The Elite Stay PG")}" />
               </div>
               <div class="col-12 col-sm-6">
                 <label class="form-label small fw-bold mb-1">Admin WhatsApp &amp; OTP Number</label>
-                <input type="text" id="set_owner_phone" class="form-control form-control-sm glass-input" value="${window.AppUtils.escapeHtml(s.owner_phone || "918006234586")}" />
+                <input type="text" name="owner_phone" class="form-control form-control-sm glass-input" value="${window.AppUtils.escapeHtml(s.owner_phone || "918006234586")}" />
               </div>
               <div class="col-12 col-sm-6">
                 <label class="form-label small fw-bold mb-1">Client WhatsApp Number</label>
-                <input type="text" id="set_client_phone" class="form-control form-control-sm glass-input" value="${window.AppUtils.escapeHtml(s.client_phone || "")}" placeholder="e.g. 9198XXXXXXXX" />
+                <input type="text" name="client_phone" class="form-control form-control-sm glass-input" value="${window.AppUtils.escapeHtml(s.client_phone || "")}" placeholder="e.g. 9198XXXXXXXX" />
               </div>
               <div class="col-12">
                 <label class="form-label small fw-bold mb-1">WhatsApp Launch Mode</label>
-                <select id="set_wa_mode" class="form-select form-select-sm glass-input">
+                <select name="whatsapp_mode" class="form-select form-select-sm glass-input">
                   <option value="web" ${s.whatsapp_mode !== "desktop" ? "selected" : ""}>WhatsApp Web / Mobile App (wa.me)</option>
                   <option value="desktop" ${s.whatsapp_mode === "desktop" ? "selected" : ""}>WhatsApp Desktop App</option>
                 </select>
               </div>
               <div class="col-12 col-sm-6">
-                <label class="form-label small fw-bold mb-1">Change Admin Password (Optional)</label>
-                <input type="password" id="set_admin_pw" class="form-control form-control-sm glass-input" placeholder="Leave blank to keep current" />
+                <label class="form-label small fw-bold mb-1">New Admin Password</label>
+                <input type="password" name="new_admin_password" class="form-control form-control-sm glass-input" placeholder="Leave blank to keep" />
               </div>
               <div class="col-12 col-sm-6">
-                <label class="form-label small fw-bold mb-1">Change Client Password (Optional)</label>
-                <input type="password" id="set_client_pw" class="form-control form-control-sm glass-input" placeholder="Leave blank to keep current" />
+                <label class="form-label small fw-bold mb-1">New Client Password</label>
+                <input type="password" name="new_client_password" class="form-control form-control-sm glass-input" placeholder="Leave blank to keep" />
               </div>
               <div class="col-12 mt-2">
                 <button type="submit" class="btn btn-glass-emerald w-100 py-2">
-                  <i class="bi bi-check2-circle me-1"></i>Save Settings
+                  <i class="bi bi-check2-circle me-1"></i>Save Important Settings
                 </button>
               </div>
             </form>
           </div>
         `
-          : `
-          <div class="glass-card p-3 mb-3">
-            <h6 class="fw-bold mb-1"><i class="bi bi-eye-fill text-primary me-1"></i>Client Report Access</h6>
-            <p class="small text-secondary mb-0">
-              You are signed in to the read-only Client Portal. You can browse all Resident Profiles, Charts, PDF/Image ID previews, and download Safety PDF Reports.
-            </p>
-          </div>
-        `
+          : ""
       }
 
       <div class="glass-card p-3">
-        <div class="d-flex align-items-center justify-content-between">
+        <div class="d-flex align-items-center justify-content-between gap-2">
           <div>
-            <div class="fw-bold small">Security Session Lock</div>
-            <div class="text-muted" style="font-size:11px;">Automatically re-locks every 15 minutes</div>
+            <div class="fw-bold small">Security Lock</div>
+            <div class="text-muted" style="font-size:11px;">Lock the portal anytime or automatically after 15 mins</div>
           </div>
-          <button type="button" id="moreLockBtn" class="btn btn-glass-dark btn-sm px-3 py-2">
-            <i class="bi bi-lock-fill me-1"></i>Lock Portal Now
+          <button type="button" class="btn btn-glass-dark btn-sm px-3 py-2 trigger-lock-btn">
+            <i class="bi bi-lock-fill me-1"></i>Lock Now
           </button>
         </div>
       </div>
     `;
+  },
 
-    document.getElementById("moreLockBtn")?.addEventListener("click", () => {
-      window.AppAuth.logoutManual();
-    });
-
-    document.getElementById("settingsForm")?.addEventListener("submit", async (e) => {
-      e.preventDefault();
-      try {
-        const res = await window.apiFetch("/api/settings", {
-          method: "PATCH",
-          body: JSON.stringify({
-            pg_name: document.getElementById("set_pg_name").value.trim(),
-            owner_phone: document.getElementById("set_owner_phone").value.trim(),
-            client_phone: document.getElementById("set_client_phone").value.trim(),
-            whatsapp_mode: document.getElementById("set_wa_mode").value,
-            new_admin_password: document.getElementById("set_admin_pw").value.trim() || undefined,
-            new_client_password: document.getElementById("set_client_pw").value.trim() || undefined,
-          }),
+  bindSettingsEvents(rootEl, isModal = false) {
+    rootEl.querySelectorAll("[data-theme-pick]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        window.AppPreferences.setTheme(btn.dataset.themePick, true);
+        rootEl.querySelectorAll("[data-theme-pick]").forEach((b) => {
+          b.classList.toggle("active", b.dataset.themePick === btn.dataset.themePick);
         });
-        window.AppState.settings = res.settings;
-        document.getElementById("headerPgName").textContent = res.settings.pg_name;
-        window.AppNotifications.showToast("Settings Saved!", "Configuration updated in Supabase.", "success");
-        this.renderMoreTab();
-      } catch (err) {
-        window.AppNotifications.showToast("Settings Error", err.message, "danger");
-      }
+        window.AppNotifications.showToast("Theme Updated", `Applied ${btn.querySelector(".fw-bold")?.textContent || "new"} theme.`, "success");
+      });
     });
+
+    rootEl.querySelectorAll(".click-sound-switch").forEach((sw) => {
+      sw.addEventListener("change", () => {
+        window.AppPreferences.setSoundEnabled(sw.checked);
+        window.AppNotifications.showToast(
+          sw.checked ? "Click Sound ON" : "Click Sound OFF",
+          sw.checked ? "Button tap sound enabled." : "Button tap sound muted.",
+          "dark"
+        );
+      });
+    });
+
+    rootEl.querySelectorAll(".trigger-lock-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        window.AppAuth.logoutManual();
+      });
+    });
+
+    rootEl.querySelectorAll(".settings-admin-form").forEach((form) => {
+      form.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const fd = new FormData(form);
+        try {
+          const res = await window.apiFetch("/api/settings", {
+            method: "PATCH",
+            body: JSON.stringify({
+              pg_name: String(fd.get("pg_name") || "").trim(),
+              owner_phone: String(fd.get("owner_phone") || "").trim(),
+              client_phone: String(fd.get("client_phone") || "").trim(),
+              whatsapp_mode: String(fd.get("whatsapp_mode") || "web"),
+              new_admin_password: String(fd.get("new_admin_password") || "").trim() || undefined,
+              new_client_password: String(fd.get("new_client_password") || "").trim() || undefined,
+            }),
+          });
+          window.AppState.settings = res.settings;
+          document.getElementById("headerPgName").textContent = res.settings.pg_name;
+          window.AppNotifications.showToast("Settings Saved!", "Configuration updated in Supabase.", "success");
+          if (isModal) window.AppModal.close();
+          else this.renderMoreTab();
+        } catch (err) {
+          window.AppNotifications.showToast("Settings Error", err.message, "danger");
+        }
+      });
+    });
+  },
+
+  openSettingsModal() {
+    window.AppModal.open(`
+      <div class="p-3 p-sm-4">
+        <div class="d-flex align-items-center justify-content-between mb-3">
+          <div>
+            <h5 class="fw-bold mb-0"><i class="bi bi-gear-fill text-accent me-2"></i>Portal Settings</h5>
+            <div class="small text-secondary">Themes, Sound Effects &amp; Configuration</div>
+          </div>
+          <button type="button" class="btn btn-glass-soft btn-sm px-2" data-close-modal="1">
+            <i class="bi bi-x-lg"></i>
+          </button>
+        </div>
+        <div id="settingsModalBody">
+          ${this.buildSettingsHtml(true)}
+        </div>
+      </div>
+    `);
+    this.bindSettingsEvents(document.getElementById("settingsModalBody"), true);
+  },
+
+  renderMoreTab() {
+    const el = document.getElementById("tab-more");
+    if (!el) return;
+
+    el.innerHTML = `
+      <div class="glass-card p-3 mb-3">
+        <h5 class="fw-bold mb-1"><i class="bi bi-stars text-accent me-2"></i>Upcoming Modules Roadmap</h5>
+        <p class="small text-secondary mb-2">New features will be unlocked one-by-one after Profiles:</p>
+        <div class="d-flex flex-wrap gap-2">
+          <span class="pill-badge pill-amber">Visitor Enquiry Form (Coming Soon)</span>
+          <span class="pill-badge pill-indigo">Feedback Form Reports (Coming Soon)</span>
+          <span class="pill-badge pill-emerald">Salary Sheet Tracker (Coming Soon)</span>
+        </div>
+      </div>
+      ${this.buildSettingsHtml(false)}
+    `;
+    this.bindSettingsEvents(el, false);
   },
 };
 

@@ -91,9 +91,7 @@ window.AppAuth = {
 
       window.AppNotifications.showToast(
         "Portal Unlocked",
-        res.role === "admin"
-          ? "Logged in with full management access (15 min timer)."
-          : "Logged in to Client Report View (15 min timer).",
+        "Welcome back to The Elite Stay PG Management Portal.",
         "success"
       );
     } catch (err) {
@@ -112,22 +110,15 @@ window.AppAuth = {
 
   startAutoLockTimer() {
     this.stopAutoLockTimer();
-    const updateLabel = () => {
+    const checkExpiry = () => {
       const remainingMs = Math.max(0, (window.AppState.expiresAt || 0) - Date.now());
-      const totalSec = Math.ceil(remainingMs / 1000);
-      const mins = String(Math.floor(totalSec / 60)).padStart(2, "0");
-      const secs = String(totalSec % 60).padStart(2, "0");
-
-      const el = document.getElementById("sessionTimerLabel");
-      if (el) el.textContent = `${mins}:${secs}`;
-
       if (remainingMs <= 0) {
-        this.forceLock("15-minute security session finished. Please re-enter your password.");
+        this.forceLock("15-minute security session finished. Please enter your password.");
       }
     };
 
-    updateLabel();
-    this.timerInterval = setInterval(updateLabel, 1000);
+    checkExpiry();
+    this.timerInterval = setInterval(checkExpiry, 1000);
   },
 
   stopAutoLockTimer() {
@@ -171,13 +162,6 @@ window.AppAuth = {
   showAppScreen() {
     document.getElementById("loginScreen").classList.add("d-none");
     document.getElementById("mainAppScreen").classList.remove("d-none");
-
-    const badge = document.getElementById("roleBadge");
-    if (badge) {
-      const isAdmin = window.AppState.role === "admin";
-      badge.className = `pill-badge ${isAdmin ? "pill-emerald" : "pill-indigo"}`;
-      badge.textContent = isAdmin ? "Admin" : "Client View";
-    }
   },
 
   openForgotModal() {
