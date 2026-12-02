@@ -1,0 +1,623 @@
+/* ==========================================================================
+   1-CLICK FULL BACKUP & RESTORE CENTER (ADMIN-ONLY)
+   - Full Recovery .ZIP (JSON + Excel CSV + Original ID/Aadhaar Photos + Monthly PDFs)
+   - 1-Click Restore from .ZIP or .JSON into any new website/database
+   - Free Google Sheets Live Auto-Sync Webhook
+   ========================================================================== */
+
+window.AppBackupCenter = {
+  GOOGLE_APPS_SCRIPT_CODE: `function doPost(e) {
+  try {
+    var payload = JSON.parse(e.postData.contents || "{}");
+    var profiles = payload.profiles || [];
+    var ss = SpreadsheetApp.getActiveSpreadsheet();
+    var sheet = ss.getSheetByName("Backup_Profiles") || ss.insertSheet("Backup_Profiles");
+    sheet.clearContents();
+    var headers = [
+      "Billing Month","Timestamp","Email Address","Student or Employee","Full Name",
+      "Mobile Number","College/University Name","Course / Program","Which Year",
+      "Father / Guardian Name","Parent / Guardian Mobile Number","Home Address",
+      "Booking Date","Shifting Date","Room Number","Room Type",
+      "Booking Amount","Registration Fee","Monthly Rent","Security Deposit",
+      "Payment Mode","Payment Receipt","Aadhaar Card - Front","Aadhaar Card - Back",
+      "Your ID","Emp / Ref Name","Emp / Ref Mobile","Company Name","Company Address",
+      "Bookmarked","Last Synced At"
+    ];
+    var rows = [headers];
+    var syncedAt = payload.syncedAt || new Date().toISOString();
+    for (var i = 0; i < profiles.length; i++) {
+      var p = profiles[i];
+      rows.push([
+        p.billing_month || "", p.form_timestamp || "", p.email || "", p.resident_type || "",
+        p.full_name || "", p.mobile_number || "", p.college_name || "", p.course_program || "",
+        p.study_year || "", p.guardian_name || "", p.guardian_mobile || "", p.home_address || "",
+        p.booking_date || "", p.shifting_date || "", p.room_number || "", p.room_type || "",
+        Number(p.booking_amount || 0), Number(p.registration_fee || 0),
+        Number(p.monthly_rent || 0), Number(p.security_deposit || 0),
+        p.payment_mode || "", p.payment_receipt_url || "", p.aadhaar_front_url || "",
+        p.aadhaar_back_url || "", p.your_id_url || "", p.emp_contact_name || "",
+        p.emp_contact_mobile || "", p.company_name || "", p.company_address || "",
+        p.is_favorite ? "YES" : "NO", syncedAt
+      ]);
+    }
+    sheet.getRange(1, 1, rows.length, headers.length).setValues(rows);
+    sheet.getRange(1, 1, 1, headers.length).setFontWeight("bold").setBackground("#0f8a5f").setFontColor("#ffffff");
+    return ContentService.createTextOutput(JSON.stringify({ ok: true, rows: profiles.length }))
+      .setMimeType(ContentService.MimeType.JSON);
+  } catch (err) {
+    return ContentService.createTextOutput(JSON.stringify({ ok: false, error: String(err) }))
+      .setMimeType(ContentService.MimeType.JSON);
+  }
+}`,
+
+  csvCell(val) {
+    const str = String(val ?? "");
+    return `"${str.replace(/"/g, '""')}"`;
+  },
+
+  buildExcelCsv(profiles) {
+    const headers = [
+      "Billing Month",
+      "Timestamp",
+      "Email Address",
+      "Are you a Student or Employee",
+      "Full Name",
+      "Mobile Number",
+      "College/University Name",
+      "Course / Program",
+      "Which Year",
+      "Father / Guardian Name",
+      "Parent / Guardian Mobile Number",
+      "Home Address",
+      "Booking Date",
+      "Shifting Date",
+      "Room Number",
+      "Room Type",
+      "Booking Amount",
+      "Registration Fee",
+      "Monthly Rent",
+      "Security Deposit",
+      "Payment Mode",
+      "Payment Receipt",
+      "Aadhaar Card - Front",
+      "Aadhaar Card - Back",
+      "Your ID",
+      "Emp / Ref Full Name",
+      "Emp / Ref Mobile Number",
+      "Company Name",
+      "Company Address",
+      "Bookmarked",
+    ];
+
+    const lines = [headers.map((h) => this.csvCell(h)).join(",")];
+    for (const p of profiles) {
+      lines.push(
+        [
+          p.billing_month,
+          p.form_timestamp,
+          p.email,
+          p.resident_type,
+          p.full_name,
+          p.mobile_number,
+          p.college_name,
+          p.course_program,
+          p.study_year,
+          p.guardian_name,
+          p.guardian_mobile,
+          p.home_address,
+          p.booking_date,
+          p.shifting_date,
+          p.room_number,
+          p.room_type,
+          p.booking_amount,
+          p.registration_fee,
+          p.monthly_rent,
+          p.security_deposit,
+          p.payment_mode,
+          p.payment_receipt_url,
+          p.aadhaar_front_url,
+          p.aadhaar_back_url,
+          p.your_id_url,
+          p.emp_contact_name,
+          p.emp_contact_mobile,
+          p.company_name,
+          p.company_address,
+          p.is_favorite ? "YES" : "NO",
+        ]
+          .map((v) => this.csvCell(v))
+          .join(",")
+      );
+    }
+    return "\uFEFF" + lines.join("\r\n");
+  },
+
+  triggerBlobDownload(blob, filename) {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 4000);
+  },
+
+  guessExt(mime, rawUrl) {
+    const m = String(mime || "").toLowerCase();
+    if (m.includes("pdf")) return ".pdf";
+    if (m.includes("png")) return ".png";
+    if (m.includes("webp")) return ".webp";
+    if (m.includes("svg")) return ".svg";
+    if (m.includes("jpeg") || m.includes("jpg")) return ".jpg";
+    const clean = String(rawUrl || "").split("?")[0];
+    const dot = clean.lastIndexOf(".");
+    if (dot !== -1 && clean.length - dot <= 5) return clean.slice(dot);
+    return ".bin";
+  },
+
+  async fetchLocalDocBlob(rawUrl) {
+    const u = String(rawUrl || "").trim();
+    if (!u) return null;
+    // Only fetch internal portal URLs (/api/file or /assets/) to avoid CORS errors on external links
+    if (!u.startsWith("/")) return null;
+    try {
+      const res = await fetch(u, { credentials: "same-origin" });
+      if (!res.ok) return null;
+      const blob = await res.blob();
+      return { blob, mime: res.headers.get("content-type") || blob.type };
+    } catch {
+      return null;
+    }
+  },
+
+  async downloadExcelCsv() {
+    if (window.AppState.role !== "admin") return;
+    try {
+      const dump = await window.apiFetch("/api/backup-full");
+      const csv = this.buildExcelCsv(dump.profiles || []);
+      const stamp = new Date().toISOString().slice(0, 10);
+      this.triggerBlobDownload(
+        new Blob([csv], { type: "text/csv;charset=utf-8;" }),
+        `EliteStay-All-Residents-${stamp}.csv`
+      );
+      window.AppNotifications.showToast("Excel CSV Saved", `Exported ${dump.profiles.length} residents across all months.`, "success");
+    } catch (err) {
+      window.AppNotifications.showToast("Export Error", err.message, "danger");
+    }
+  },
+
+  async downloadJsonBackup() {
+    if (window.AppState.role !== "admin") return;
+    try {
+      const dump = await window.apiFetch("/api/backup-full");
+      const stamp = new Date().toISOString().slice(0, 10);
+      this.triggerBlobDownload(
+        new Blob([JSON.stringify(dump, null, 2)], { type: "application/json" }),
+        `EliteStay-Database-Restore-${stamp}.json`
+      );
+      window.AppNotifications.showToast("JSON Backup Saved", "Ready for 1-click restore anytime.", "success");
+    } catch (err) {
+      window.AppNotifications.showToast("Backup Error", err.message, "danger");
+    }
+  },
+
+  async downloadFullZip(statusEl) {
+    if (window.AppState.role !== "admin") return;
+    if (typeof JSZip === "undefined") {
+      window.AppNotifications.showToast("Error", "JSZip library could not load.", "danger");
+      return;
+    }
+
+    const setStatus = (msg) => {
+      if (statusEl) {
+        statusEl.textContent = msg;
+        statusEl.classList.remove("d-none");
+      }
+    };
+
+    try {
+      setStatus("Fetching full database snapshot across all months...");
+      const dump = await window.apiFetch("/api/backup-full");
+      const profiles = dump.profiles || [];
+      const zip = new JSZip();
+
+      // 1. Add Excel CSV
+      zip.file("residents-excel.csv", this.buildExcelCsv(profiles));
+
+      // 2. Pack all Resident Uploaded Docs / IDs / Receipts offline into documents/
+      const docFields = [
+        ["your_id_url", "Your_ID"],
+        ["aadhaar_front_url", "Aadhaar_Front"],
+        ["aadhaar_back_url", "Aadhaar_Back"],
+        ["payment_receipt_url", "Payment_Receipt"],
+      ];
+
+      const enrichedProfiles = JSON.parse(JSON.stringify(profiles));
+      let fetchedCount = 0;
+
+      for (let i = 0; i < enrichedProfiles.length; i++) {
+        const p = enrichedProfiles[i];
+        const safeName = String(p.full_name || `Resident_${p.id}`).replace(/[^a-zA-Z0-9_-]/g, "_");
+        const safeRoom = String(p.room_number || "NoRoom").replace(/[^a-zA-Z0-9_-]/g, "_");
+        const folder = `documents/${p.billing_month || "other"}/${safeRoom}_${safeName}`;
+        p._zipDocs = {};
+
+        setStatus(`Packing offline documents (${i + 1}/${enrichedProfiles.length}): ${p.full_name}...`);
+
+        for (const [field, label] of docFields) {
+          const url = p[field];
+          if (!url) continue;
+          const fileData = await this.fetchLocalDocBlob(url);
+          if (fileData) {
+            const ext = this.guessExt(fileData.mime, url);
+            const zipPath = `${folder}/${label}${ext}`;
+            zip.file(zipPath, fileData.blob);
+            p._zipDocs[field] = { zipPath, mimeType: fileData.mime || "application/octet-stream" };
+            fetchedCount += 1;
+          }
+        }
+      }
+
+      // 3. Add Monthly Master PDFs per active month
+      const monthsMap = {};
+      for (const p of profiles) {
+        const m = p.billing_month || "2026-12";
+        if (!monthsMap[m]) monthsMap[m] = [];
+        monthsMap[m].push(p);
+      }
+
+      for (const m of Object.keys(monthsMap)) {
+        setStatus(`Generating Master PDF for ${window.AppUtils.getMonthLabel(m)}...`);
+        const { doc } = window.AppExport.buildMonthlyMasterPdf(
+          m,
+          monthsMap[m],
+          dump.settings?.pg_name || window.AppState.settings?.pg_name
+        );
+        const pdfBlob = doc.output("blob");
+        zip.file(`monthly-pdfs/EliteStay-Profiles-${m}.pdf`, pdfBlob);
+      }
+
+      // 4. Add machine-readable database-restore.json (with _zipDocs references)
+      const fullRestorePayload = {
+        ...dump,
+        profiles: enrichedProfiles,
+      };
+      zip.file("database-restore.json", JSON.stringify(fullRestorePayload, null, 2));
+
+      // 5. Add plain guide
+      zip.file(
+        "README-RESTORE.txt",
+        [
+          "THE ELITE STAY PG — FULL RECOVERY BACKUP",
+          `Exported At: ${new Date().toLocaleString("en-IN")}`,
+          `Total Resident Profiles: ${profiles.length}`,
+          `Offline Document Files Packed: ${fetchedCount}`,
+          "",
+          "HOW TO RESTORE ON A NEW WEBSITE OR DATABASE:",
+          "1. Open the portal -> Settings -> Backup & Restore Center -> Restore tab.",
+          "2. Select this exact .ZIP file (or database-restore.json).",
+          "3. Click 'Restore Data Now' — all profiles, months, and offline IDs/Receipts",
+          "   will be uploaded and restored automatically!",
+          "",
+          "You can also open 'residents-excel.csv' in Microsoft Excel / Google Sheets,",
+          "or open 'monthly-pdfs/' and 'documents/' directly without any internet.",
+        ].join("\n")
+      );
+
+      setStatus("Compressing final .ZIP archive...");
+      const zipBlob = await zip.generateAsync({ type: "blob" });
+      const stamp = new Date().toISOString().slice(0, 10);
+      this.triggerBlobDownload(zipBlob, `EliteStay-Full-Backup-${stamp}.zip`);
+
+      setStatus(`Completed! Saved ${profiles.length} profiles & ${fetchedCount} offline documents.`);
+      window.AppNotifications.showToast("Full ZIP Downloaded!", `Saved ${profiles.length} profiles + ${fetchedCount} docs + PDFs.`, "success");
+    } catch (err) {
+      setStatus(`Backup error: ${err.message}`);
+      window.AppNotifications.showToast("ZIP Backup Failed", err.message, "danger");
+    }
+  },
+
+  openModal() {
+    if (window.AppState.role !== "admin") {
+      window.AppNotifications.showToast("Admin Only", "Backup & Restore Center is strictly Admin-only.", "warning");
+      return;
+    }
+
+    const s = window.AppState.settings || {};
+
+    window.AppModal.open(`
+      <div class="p-3 p-sm-4">
+        <div class="d-flex align-items-center justify-content-between mb-3">
+          <div>
+            <h5 class="fw-bold mb-0"><i class="bi bi-cloud-check-fill text-accent me-2"></i>Full Backup &amp; Restore Center</h5>
+            <div class="small text-secondary">Never lose data — Export ZIP/Excel, 1-Click Restore, &amp; Google Sheet Sync</div>
+          </div>
+          <button type="button" class="btn btn-glass-soft btn-sm px-2" data-close-modal="1"><i class="bi bi-x-lg"></i></button>
+        </div>
+
+        <ul class="nav nav-pills nav-fill glass-inset p-1 mb-3" role="tablist">
+          <li class="nav-item">
+            <button class="nav-link active rounded-4 fw-bold small py-2" data-bs-toggle="pill" data-bs-target="#bkDownloadPane" type="button">
+              <i class="bi bi-download me-1"></i>Backup
+            </button>
+          </li>
+          <li class="nav-item">
+            <button class="nav-link rounded-4 fw-bold small py-2" data-bs-toggle="pill" data-bs-target="#bkRestorePane" type="button">
+              <i class="bi bi-arrow-counterclockwise me-1"></i>Restore
+            </button>
+          </li>
+          <li class="nav-item">
+            <button class="nav-link rounded-4 fw-bold small py-2" data-bs-toggle="pill" data-bs-target="#bkGooglePane" type="button">
+              <i class="bi bi-file-earmark-spreadsheet me-1"></i>Google Sync
+            </button>
+          </li>
+        </ul>
+
+        <div class="tab-content">
+          <!-- TAB 1: FULL BACKUP EXPORT -->
+          <div class="tab-pane fade show active" id="bkDownloadPane">
+            <div class="glass-card p-3 mb-2">
+              <h6 class="fw-bold mb-1"><i class="bi bi-file-earmark-zip-fill text-accent me-1"></i>Complete Recovery Archive (.ZIP)</h6>
+              <p class="small text-secondary mb-2">
+                Downloads one single <strong>.ZIP</strong> file containing:
+              </p>
+              <ul class="small text-secondary mb-3 ps-3">
+                <li><strong>database-restore.json</strong> (1-Click restore into any new website/database)</li>
+                <li><strong>residents-excel.csv</strong> (Opens directly in Microsoft Excel &amp; Google Sheets)</li>
+                <li><strong>documents/</strong> (Original uploaded Aadhaar, ID &amp; Receipt photos/PDFs)</li>
+                <li><strong>monthly-pdfs/</strong> (Printable Master PDFs for every month)</li>
+              </ul>
+              <div id="zipStatusBox" class="alert alert-info py-2 px-3 small rounded-4 d-none mb-2"></div>
+              <button type="button" id="btnDownloadFullZip" class="btn btn-glass-emerald w-100 py-2">
+                <i class="bi bi-file-earmark-zip-fill me-1"></i>Download Complete Recovery .ZIP
+              </button>
+            </div>
+
+            <div class="row g-2">
+              <div class="col-6">
+                <button type="button" id="btnDownloadCsv" class="btn btn-glass-soft w-100 py-2 small">
+                  <i class="bi bi-filetype-csv text-success me-1"></i>Excel (.CSV)
+                </button>
+              </div>
+              <div class="col-6">
+                <button type="button" id="btnDownloadJson" class="btn btn-glass-soft w-100 py-2 small">
+                  <i class="bi bi-filetype-json text-primary me-1"></i>Restore (.JSON)
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- TAB 2: 1-CLICK RESTORE -->
+          <div class="tab-pane fade" id="bkRestorePane">
+            <div class="glass-card p-3">
+              <h6 class="fw-bold mb-1"><i class="bi bi-upload text-accent me-1"></i>1-Click Restore from Backup (.ZIP or .JSON)</h6>
+              <p class="small text-secondary mb-2">
+                Select your saved <code>EliteStay-Full-Backup-*.zip</code> or <code>.json</code> file to restore profiles &amp; offline ID photos automatically.
+              </p>
+
+              <input type="file" id="restoreFileInput" accept=".zip,.json" class="form-control form-control-sm glass-input mb-2" />
+              <div id="restorePreviewBox" class="glass-inset p-2 small mb-2 d-none"></div>
+
+              <div class="mb-2">
+                <label class="form-label small fw-bold mb-1">Restore Mode</label>
+                <select id="restoreModeSelect" class="form-select form-select-sm glass-input">
+                  <option value="merge">Merge Safely (Add missing records, keep existing)</option>
+                  <option value="replace">Replace All Profiles (Reset &amp; restore exact backup)</option>
+                </select>
+              </div>
+
+              <button type="button" id="btnRunRestore" class="btn btn-glass-dark w-100 py-2" disabled>
+                <i class="bi bi-cloud-arrow-up-fill me-1"></i>Restore Data Now
+              </button>
+            </div>
+          </div>
+
+          <!-- TAB 3: GOOGLE SHEETS AUTO-SYNC -->
+          <div class="tab-pane fade" id="bkGooglePane">
+            <div class="glass-card p-3 mb-2">
+              <h6 class="fw-bold mb-1"><i class="bi bi-google text-accent me-1"></i>Google Sheet Live Backup (100% Free)</h6>
+              <p class="small text-secondary mb-2">
+                Once connected, every Add, Edit, or Delete automatically syncs a live backup copy to your own Google Sheet!
+              </p>
+
+              <label class="form-label small fw-bold mb-1">Google Apps Script Web App URL</label>
+              <input type="url" id="googleWebhookInput" class="form-control form-control-sm glass-input mb-2" value="${window.AppUtils.escapeHtml(s.google_backup_webhook || "")}" placeholder="https://script.google.com/macros/s/.../exec" />
+
+              <button type="button" id="btnSyncGoogleNow" class="btn btn-glass-emerald w-100 py-2 mb-2">
+                <i class="bi bi-arrow-repeat me-1"></i>Save URL &amp; Sync All Profiles Now
+              </button>
+              <div id="googleSyncMsg" class="small text-center d-none"></div>
+            </div>
+
+            <div class="glass-inset p-3 small">
+              <div class="d-flex align-items-center justify-content-between mb-2">
+                <span class="fw-bold">4-Step Setup Guide (2 Minutes)</span>
+                <button type="button" id="btnCopyGasCode" class="btn btn-glass-soft btn-sm py-1 px-2" style="font-size:11px;">
+                  <i class="bi bi-clipboard me-1"></i>Copy Script Code
+                </button>
+              </div>
+              <ol class="mb-0 ps-3 text-secondary" style="font-size:11px;">
+                <li>Open <strong>sheets.new</strong> → create a Google Sheet named <em>EliteStay Backup</em>.</li>
+                <li>Click <strong>Extensions → Apps Script</strong>, clear existing code, paste copied code &amp; Save.</li>
+                <li>Click <strong>Deploy → New deployment → Web app</strong> (Execute as: <em>Me</em>, Access: <em>Anyone</em>).</li>
+                <li>Copy the <strong>Web app URL</strong>, paste above, and click <strong>Save URL &amp; Sync</strong>!</li>
+              </ol>
+            </div>
+          </div>
+        </div>
+      </div>
+    `);
+
+    this.bindModalEvents();
+  },
+
+  bindModalEvents() {
+    document.getElementById("btnDownloadFullZip")?.addEventListener("click", async (e) => {
+      const btn = e.currentTarget;
+      const statusBox = document.getElementById("zipStatusBox");
+      btn.disabled = true;
+      await this.downloadFullZip(statusBox);
+      btn.disabled = false;
+    });
+
+    document.getElementById("btnDownloadCsv")?.addEventListener("click", () => this.downloadExcelCsv());
+    document.getElementById("btnDownloadJson")?.addEventListener("click", () => this.downloadJsonBackup());
+
+    // Restore File Parser
+    let parsedBackup = null;
+    let loadedZipObj = null;
+
+    document.getElementById("restoreFileInput")?.addEventListener("change", async (e) => {
+      const file = e.target.files?.[0];
+      const preview = document.getElementById("restorePreviewBox");
+      const restoreBtn = document.getElementById("btnRunRestore");
+      parsedBackup = null;
+      loadedZipObj = null;
+      restoreBtn.disabled = true;
+
+      if (!file) return;
+      try {
+        if (file.name.toLowerCase().endsWith(".zip")) {
+          if (typeof JSZip === "undefined") throw new Error("JSZip not loaded.");
+          loadedZipObj = await JSZip.loadAsync(file);
+          const jsonFile = loadedZipObj.file("database-restore.json");
+          if (!jsonFile) throw new Error("database-restore.json not found inside this ZIP.");
+          const jsonText = await jsonFile.async("string");
+          parsedBackup = JSON.parse(jsonText);
+        } else {
+          const text = await file.text();
+          parsedBackup = JSON.parse(text);
+        }
+
+        const count = (parsedBackup.profiles || []).length;
+        const offlineDocs = Object.keys(loadedZipObj?.files || {}).filter((k) =>
+          k.startsWith("documents/") && !loadedZipObj.files[k].dir
+        ).length;
+
+        preview.innerHTML = `
+          <div class="fw-bold text-accent"><i class="bi bi-check-circle-fill me-1"></i>Backup Validated!</div>
+          <div>Profiles found: <strong>${count}</strong> • Offline docs in ZIP: <strong>${offlineDocs}</strong></div>
+          <div class="text-muted">Exported: ${window.AppUtils.formatDateTime(parsedBackup.exportedAt)}</div>
+        `;
+        preview.classList.remove("d-none");
+        restoreBtn.disabled = false;
+      } catch (err) {
+        preview.innerHTML = `<span class="text-danger fw-bold">${window.AppUtils.escapeHtml(err.message)}</span>`;
+        preview.classList.remove("d-none");
+      }
+    });
+
+    document.getElementById("btnRunRestore")?.addEventListener("click", async (e) => {
+      if (!parsedBackup) return;
+      const mode = document.getElementById("restoreModeSelect").value;
+      if (
+        mode === "replace" &&
+        !window.confirm("Replace All will delete current profiles and restore only the backup. Continue?")
+      ) {
+        return;
+      }
+
+      const btn = e.currentTarget;
+      const preview = document.getElementById("restorePreviewBox");
+      btn.disabled = true;
+      btn.innerHTML = `<span class="spinner-border spinner-border-sm me-1"></span>Restoring...`;
+
+      try {
+        const profilesToRestore = JSON.parse(JSON.stringify(parsedBackup.profiles || []));
+
+        // If ZIP includes offline document files, re-upload them to the current Supabase Storage
+        if (loadedZipObj) {
+          for (let i = 0; i < profilesToRestore.length; i++) {
+            const p = profilesToRestore[i];
+            if (!p._zipDocs) continue;
+            for (const field of Object.keys(p._zipDocs)) {
+              const info = p._zipDocs[field];
+              const zEntry = loadedZipObj.file(info.zipPath);
+              if (!zEntry) continue;
+              preview.innerHTML = `Re-uploading saved documents (${i + 1}/${profilesToRestore.length})...`;
+              const base64 = await zEntry.async("base64");
+              const upRes = await window.apiFetch("/api/upload", {
+                method: "POST",
+                body: JSON.stringify({
+                  filename: info.zipPath.split("/").pop(),
+                  mimeType: info.mimeType || "image/png",
+                  folder: "resident-docs",
+                  base64Data: base64,
+                }),
+              });
+              if (upRes?.url) p[field] = upRes.url;
+            }
+            delete p._zipDocs;
+          }
+        }
+
+        const res = await window.apiFetch("/api/restore-full", {
+          method: "POST",
+          body: JSON.stringify({
+            mode,
+            settings: parsedBackup.settings || null,
+            profiles: profilesToRestore,
+          }),
+        });
+
+        await window.AppMain.loadDashboard();
+        await window.AppExport.syncMonthlyPdfBackup(
+          window.AppState.month,
+          window.AppState.profiles,
+          window.AppState.settings?.pg_name,
+          "auto_restore"
+        );
+        window.AppModal.close();
+        window.AppProfiles.render();
+        window.AppNotifications.showToast(
+          "Restore Complete!",
+          `Restored ${res.inserted} profile(s) (${res.skipped} skipped).`,
+          "success"
+        );
+      } catch (err) {
+        window.AppNotifications.showToast("Restore Failed", err.message, "danger");
+        btn.disabled = false;
+        btn.innerHTML = `<i class="bi bi-cloud-arrow-up-fill me-1"></i>Restore Data Now`;
+      }
+    });
+
+    // Google Sync Handlers
+    document.getElementById("btnCopyGasCode")?.addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(this.GOOGLE_APPS_SCRIPT_CODE);
+        window.AppNotifications.showToast("Copied!", "Google Apps Script copied to clipboard.", "success");
+      } catch {
+        window.AppNotifications.showToast("Copy Failed", "Please copy from google-apps-script/Code.gs file.", "warning");
+      }
+    });
+
+    document.getElementById("btnSyncGoogleNow")?.addEventListener("click", async (e) => {
+      const btn = e.currentTarget;
+      const msg = document.getElementById("googleSyncMsg");
+      const webhookUrl = document.getElementById("googleWebhookInput").value.trim();
+
+      btn.disabled = true;
+      btn.innerHTML = `<span class="spinner-border spinner-border-sm me-1"></span>Syncing...`;
+      msg.classList.add("d-none");
+
+      try {
+        const res = await window.apiFetch("/api/google-sync", {
+          method: "POST",
+          body: JSON.stringify({ webhookUrl }),
+        });
+        window.AppState.settings.google_backup_webhook = webhookUrl;
+        msg.className = "small text-center text-accent fw-bold";
+        msg.textContent = res.message;
+        msg.classList.remove("d-none");
+        window.AppNotifications.showToast("Google Sheet Synced!", res.message, "success");
+      } catch (err) {
+        msg.className = "small text-center text-danger fw-bold";
+        msg.textContent = err.message;
+        msg.classList.remove("d-none");
+      } finally {
+        btn.disabled = false;
+        btn.innerHTML = `<i class="bi bi-arrow-repeat me-1"></i>Save URL &amp; Sync All Profiles Now`;
+      }
+    });
+  },
+};

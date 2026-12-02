@@ -13,6 +13,7 @@ create table if not exists public.mgmt_settings (
   owner_phone text not null default '918006234586',
   client_phone text not null default '',
   whatsapp_mode text not null default 'web' check (whatsapp_mode in ('web', 'desktop')),
+  google_backup_webhook text not null default '',
   otp_hash text,
   otp_expires_at timestamptz,
   otp_attempts integer not null default 0,

@@ -16,7 +16,7 @@ module.exports = async function handler(req, res) {
       const { supabase, userId } = await signInStatelessAdmin();
       const { data, error } = await supabase
         .from("mgmt_settings")
-        .select("id, pg_name, owner_phone, client_phone, whatsapp_mode, updated_at")
+        .select("id, pg_name, owner_phone, client_phone, whatsapp_mode, google_backup_webhook, updated_at")
         .eq("owner_id", userId)
         .maybeSingle();
 
@@ -53,6 +53,13 @@ module.exports = async function handler(req, res) {
       if (body.whatsapp_mode === "web" || body.whatsapp_mode === "desktop") {
         updates.whatsapp_mode = body.whatsapp_mode;
       }
+      if (body.google_backup_webhook !== undefined) {
+        const hook = String(body.google_backup_webhook || "").trim();
+        if (hook && !/^https:\/\/script\.google\.com\//i.test(hook) && !/^https:\/\//i.test(hook)) {
+          return sendJson(res, 400, { error: "Google Backup Webhook must start with https://" });
+        }
+        updates.google_backup_webhook = hook;
+      }
 
       if (body.new_admin_password) {
         const pw = String(body.new_admin_password).trim();
@@ -82,7 +89,7 @@ module.exports = async function handler(req, res) {
         .from("mgmt_settings")
         .update(updates)
         .eq("owner_id", userId)
-        .select("id, pg_name, owner_phone, client_phone, whatsapp_mode, updated_at")
+        .select("id, pg_name, owner_phone, client_phone, whatsapp_mode, google_backup_webhook, updated_at")
         .single();
 
       if (error) return sendJson(res, 500, { error: error.message });

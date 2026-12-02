@@ -1,6 +1,7 @@
 const { getQuery, readJsonBody, sendJson } = require("../lib/http");
 const { requireAuth } = require("../lib/auth");
 const { sendCloudWhatsAppMessage, signInStatelessAdmin } = require("../lib/supabase");
+const { syncProfilesToGoogleSheet } = require("../lib/googleSync");
 
 function num(val) {
   const parsed = Number(val);
@@ -171,6 +172,7 @@ module.exports = async function handler(req, res) {
         message,
         category: "profile",
       });
+      await syncProfilesToGoogleSheet(supabase, userId);
 
       return sendJson(res, 201, {
         ok: true,
@@ -213,6 +215,7 @@ module.exports = async function handler(req, res) {
         message: `Details for ${data.full_name} (Room ${data.room_number || "-"}) in ${data.billing_month} were updated. Report synced.`,
         category: "profile",
       });
+      await syncProfilesToGoogleSheet(supabase, userId);
 
       return sendJson(res, 200, { ok: true, profile: data });
     }
@@ -251,6 +254,7 @@ module.exports = async function handler(req, res) {
           category: "profile",
         });
       }
+      await syncProfilesToGoogleSheet(supabase, userId);
 
       return sendJson(res, 200, { ok: true, deletedId: id });
     }

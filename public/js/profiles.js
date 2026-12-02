@@ -191,9 +191,14 @@ window.AppProfiles = {
                         : ""
                     }
                   </div>
-                  <button type="button" id="saveBackupNowBtn" class="btn btn-glass-dark btn-sm w-100 mt-2 py-2">
-                    <i class="bi bi-cloud-arrow-up-fill me-1"></i>Save Safety PDF Snapshot Now
-                  </button>
+                  <div class="d-grid gap-2 mt-2">
+                    <button type="button" id="saveBackupNowBtn" class="btn btn-glass-dark btn-sm py-2">
+                      <i class="bi bi-cloud-arrow-up-fill me-1"></i>Save Safety PDF Snapshot Now
+                    </button>
+                    <button type="button" id="openBackupCenterBtn" class="btn btn-glass-emerald btn-sm py-2">
+                      <i class="bi bi-file-earmark-zip-fill me-1"></i>Full Backup (.ZIP) &amp; Restore Center
+                    </button>
+                  </div>
                 </div>
               `
                 : ""
@@ -580,6 +585,10 @@ window.AppProfiles = {
       );
       window.AppNotifications.showToast("Backup Saved!", "Monthly PDF Snapshot stored safely in Supabase.", "success");
       this.render();
+    });
+
+    document.getElementById("openBackupCenterBtn")?.addEventListener("click", () => {
+      window.AppBackupCenter.openModal();
     });
 
     document.getElementById("addProfileBtn")?.addEventListener("click", () => this.openFormModal(null));

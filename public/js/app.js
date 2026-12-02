@@ -253,6 +253,18 @@ window.AppMain = {
         isAdmin
           ? `
           <div class="glass-card p-3 mb-3">
+            <div class="d-flex align-items-center justify-content-between gap-2 flex-wrap">
+              <div>
+                <div class="fw-bold small"><i class="bi bi-cloud-check-fill text-accent me-1"></i>Full Backup &amp; Recovery Center</div>
+                <div class="text-muted" style="font-size:11px;">Download ZIP (JSON + Excel + Photos + PDFs), Restore, or Google Sheet Sync</div>
+              </div>
+              <button type="button" class="btn btn-glass-emerald btn-sm px-3 py-2 open-backup-center-settings-btn">
+                <i class="bi bi-file-earmark-zip-fill me-1"></i>Open Backup Center
+              </button>
+            </div>
+          </div>
+
+          <div class="glass-card p-3 mb-3">
             <h6 class="fw-bold mb-2"><i class="bi bi-sliders text-accent me-1"></i>Important PG &amp; Security Settings</h6>
             <form class="settings-admin-form row g-2">
               <div class="col-12">
@@ -326,6 +338,12 @@ window.AppMain = {
           sw.checked ? "Button tap sound enabled." : "Button tap sound muted.",
           "dark"
         );
+      });
+    });
+
+    rootEl.querySelectorAll(".open-backup-center-settings-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        window.AppBackupCenter.openModal();
       });
     });
 
