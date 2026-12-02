@@ -26,7 +26,7 @@
 ---
 
 ## 3. Deploy Live on Vercel
-1. Go to [Vercel](https://vercel.com) → **Add New Project** → Import **`DevVarshney121/Management-Reports`**.
+1. Go to [Vercel](https://vercel.com) → **Add New Project** → Import **`DevVarshney121/Management-Project`**.
 2. Framework Preset: **`Other`** (leave Build Command empty, Output Directory: `public` or default).
 3. Add these Environment Variables in **Vercel → Settings → Environment Variables** (copy values from `.env.local`):
    - `ADMIN_PASSWORD` (`admin123`)
