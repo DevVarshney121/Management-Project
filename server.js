@@ -7,7 +7,22 @@ loadLocalEnv();
 
 const PORT = Number(process.env.PORT || 3000);
 const PUBLIC_DIR = path.join(__dirname, "public");
-const API_DIR = path.join(__dirname, "api");
+
+// Static route map ensures Vercel bundles all API routes and /lib helpers cleanly
+const API_ROUTES = {
+  "auth/login": require("./api/auth/login"),
+  "auth/session": require("./api/auth/session"),
+  "auth/logout": require("./api/auth/logout"),
+  "auth/forgot-password": require("./api/auth/forgot-password"),
+  "dashboard": require("./api/dashboard"),
+  "profiles": require("./api/profiles"),
+  "upload": require("./api/upload"),
+  "backups": require("./api/backups"),
+  "file": require("./api/file"),
+  "notifications": require("./api/notifications"),
+  "settings": require("./api/settings"),
+  "health": require("./api/health"),
+};
 
 const MIME_TYPES = {
   ".html": "text/html; charset=utf-8",
@@ -32,9 +47,9 @@ async function handleRequest(req, res) {
   // 1. Handle /api/* endpoints
   if (pathname.startsWith("/api/")) {
     const cleanRel = pathname.replace(/^\/api\//, "").replace(/\/+$/, "");
-    const targetFile = path.resolve(API_DIR, `${cleanRel}.js`);
+    const handler = API_ROUTES[cleanRel];
 
-    if (!targetFile.startsWith(API_DIR) || !fs.existsSync(targetFile)) {
+    if (!handler) {
       res.statusCode = 404;
       res.setHeader("Content-Type", "application/json; charset=utf-8");
       res.end(JSON.stringify({ error: `API route not found: ${pathname}` }));
@@ -42,7 +57,6 @@ async function handleRequest(req, res) {
     }
 
     try {
-      const handler = require(targetFile);
       await handler(req, res);
     } catch (err) {
       res.statusCode = 500;
