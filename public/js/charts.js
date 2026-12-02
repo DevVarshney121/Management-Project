@@ -7,9 +7,31 @@ window.AppCharts = {
 
   getThemeAccent() {
     const theme = window.AppPreferences?.theme || "emerald";
-    if (theme === "blue") return { main: "rgba(37, 99, 235, 0.82)", line: "#1d4ed8", fill: "rgba(59, 130, 246, 0.16)", palette: ["#2563eb", "#0ea5e9", "#6366f1", "#38bdf8", "#1e40af"] };
-    if (theme === "bw") return { main: "rgba(24, 24, 27, 0.86)", line: "#52525b", fill: "rgba(113, 113, 122, 0.16)", palette: ["#18181b", "#52525b", "#71717a", "#a1a1aa", "#27272a"] };
-    return { main: "rgba(15, 138, 95, 0.8)", line: "#4f46e5", fill: "rgba(79, 70, 229, 0.16)", palette: ["#0f8a5f", "#4f46e5", "#f59e0b", "#ec4899", "#06b6d4"] };
+    if (theme === "blue") {
+      return {
+        dark: false,
+        main: "rgba(37, 99, 235, 0.82)",
+        line: "#1d4ed8",
+        fill: "rgba(59, 130, 246, 0.16)",
+        palette: ["#2563eb", "#0ea5e9", "#6366f1", "#38bdf8", "#1e40af"],
+      };
+    }
+    if (theme === "bw") {
+      return {
+        dark: true,
+        main: "rgba(59, 130, 246, 0.88)",
+        line: "#fbbf24",
+        fill: "rgba(59, 130, 246, 0.22)",
+        palette: ["#3b82f6", "#38bdf8", "#f59e0b", "#6366f1", "#22d3ee"],
+      };
+    }
+    return {
+      dark: false,
+      main: "rgba(15, 138, 95, 0.8)",
+      line: "#4f46e5",
+      fill: "rgba(79, 70, 229, 0.16)",
+      palette: ["#0f8a5f", "#4f46e5", "#f59e0b", "#ec4899", "#06b6d4"],
+    };
   },
 
   destroyAll() {
@@ -26,6 +48,8 @@ window.AppCharts = {
     this.destroyAll();
 
     const colors = this.getThemeAccent();
+    const tickColor = colors.dark ? "#cbd5e1" : "#475569";
+    const gridColor = colors.dark ? "rgba(148, 163, 184, 0.12)" : "rgba(15, 23, 42, 0.06)";
 
     // 1. Monthly Trend Chart (Dec 2026 -> Dec 2027)
     const trendCanvas = document.getElementById("chartMonthlyTrend");
@@ -66,16 +90,16 @@ window.AppCharts = {
           responsive: true,
           maintainAspectRatio: false,
           plugins: {
-            legend: { position: "bottom", labels: { boxWidth: 10, font: { size: 11 } } },
+            legend: { position: "bottom", labels: { boxWidth: 10, font: { size: 11 }, color: tickColor } },
           },
           scales: {
-            x: { grid: { display: false }, ticks: { font: { size: 10 } } },
-            y: { beginAtZero: true, ticks: { precision: 0, font: { size: 10 } } },
+            x: { grid: { display: false }, ticks: { font: { size: 10 }, color: tickColor } },
+            y: { beginAtZero: true, grid: { color: gridColor }, ticks: { precision: 0, font: { size: 10 }, color: tickColor } },
             y1: {
               position: "right",
               beginAtZero: true,
               grid: { drawOnChartArea: false },
-              ticks: { font: { size: 10 }, callback: (v) => `₹${v}k` },
+              ticks: { font: { size: 10 }, color: tickColor, callback: (v) => `₹${v}k` },
             },
           },
         },
@@ -102,7 +126,7 @@ window.AppCharts = {
               data: values.length ? values : [1],
               backgroundColor: values.length ? colors.palette : ["#cbd5e1"],
               borderWidth: 2,
-              borderColor: "#ffffff",
+              borderColor: colors.dark ? "#0f172a" : "#ffffff",
             },
           ],
         },
@@ -111,7 +135,7 @@ window.AppCharts = {
           maintainAspectRatio: false,
           cutout: "62%",
           plugins: {
-            legend: { position: "bottom", labels: { boxWidth: 10, font: { size: 11 } } },
+            legend: { position: "bottom", labels: { boxWidth: 10, font: { size: 11 }, color: tickColor } },
           },
         },
       });
@@ -155,8 +179,8 @@ window.AppCharts = {
           maintainAspectRatio: false,
           plugins: { legend: { display: false } },
           scales: {
-            x: { grid: { display: false }, ticks: { font: { size: 10 } } },
-            y: { beginAtZero: true, ticks: { precision: 0, font: { size: 10 } } },
+            x: { grid: { display: false }, ticks: { font: { size: 10 }, color: tickColor } },
+            y: { beginAtZero: true, grid: { color: gridColor }, ticks: { precision: 0, font: { size: 10 }, color: tickColor } },
           },
         },
       });

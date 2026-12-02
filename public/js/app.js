@@ -231,9 +231,9 @@ window.AppMain = {
           </div>
           <div class="col-4">
             <button type="button" class="theme-option-btn w-100 ${curTheme === "bw" ? "active" : ""}" data-theme-pick="bw">
-              <div class="theme-swatch-dot" style="background:linear-gradient(135deg,#09090b,#f4f4f5);"></div>
-              <div class="fw-bold" style="font-size:11px;">B &amp; W</div>
-              <div class="text-muted" style="font-size:9px;">Monochrome</div>
+              <div class="theme-swatch-dot" style="background:linear-gradient(135deg,#050914 50%,#2563eb 50%);"></div>
+              <div class="fw-bold" style="font-size:11px;">Black &amp; Blue</div>
+              <div class="text-muted" style="font-size:9px;">Midnight Glass</div>
             </button>
           </div>
         </div>
