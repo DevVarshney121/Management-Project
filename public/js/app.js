@@ -386,20 +386,125 @@ window.AppMain = {
   renderMoreTab() {
     const el = document.getElementById("tab-more");
     if (!el) return;
+    const monthLabel = window.AppUtils.getMonthLabel(window.AppState.month);
 
     el.innerHTML = `
       <div class="glass-card p-3 mb-3">
-        <h5 class="fw-bold mb-1"><i class="bi bi-stars text-accent me-2"></i>Upcoming Modules Roadmap</h5>
-        <p class="small text-secondary mb-2">New features will be unlocked one-by-one after Profiles:</p>
-        <div class="d-flex flex-wrap gap-2">
-          <span class="pill-badge pill-amber">Visitor Enquiry Form (Coming Soon)</span>
-          <span class="pill-badge pill-indigo">Feedback Form Reports (Coming Soon)</span>
-          <span class="pill-badge pill-emerald">Salary Sheet Tracker (Coming Soon)</span>
+        <div class="d-flex align-items-center justify-content-between gap-2 flex-wrap">
+          <div>
+            <h5 class="fw-bold mb-1"><i class="bi bi-grid-1x2-fill text-accent me-2"></i>More Modules</h5>
+            <p class="small text-secondary mb-0">
+              Access Beds Details, Visitor Enquiries, Feedback &amp; additional reports for ${window.AppUtils.escapeHtml(monthLabel)}.
+            </p>
+          </div>
+          <span class="pill-badge pill-amber">Coming Soon</span>
         </div>
       </div>
-      ${this.buildSettingsHtml(false)}
+
+      <div class="row g-3">
+        <!-- Beds Details Card (Like Reference Screenshot) -->
+        <div class="col-12 col-md-6">
+          <div class="glass-card glass-card-hover p-3 h-100 d-flex flex-column justify-content-between" style="cursor:pointer;" data-more-tab="beds">
+            <div>
+              <div class="d-flex align-items-start justify-content-between mb-3">
+                <div class="glass-inset d-flex align-items-center justify-content-center" style="width:46px;height:46px;border-radius:14px;">
+                  <i class="bi bi-building-fill fs-5 text-primary"></i>
+                </div>
+                <span class="pill-badge pill-indigo">0% Occupied • Soon</span>
+              </div>
+              <h5 class="fw-bold mb-1">Beds Details</h5>
+              <p class="small text-secondary mb-3">
+                View total beds, occupied/empty beds, floor-wise, room-wise &amp; seater-wise occupancy.
+              </p>
+            </div>
+            <div class="d-flex align-items-center gap-3 small fw-bold text-primary pt-2 border-top border-secondary-subtle">
+              <span>Total: 0</span>
+              <span>Occupied: 0</span>
+              <span>Empty: 0</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Visitor Enquiries Card (Like Reference Screenshot) -->
+        <div class="col-12 col-md-6">
+          <div class="glass-card glass-card-hover p-3 h-100 d-flex flex-column justify-content-between" style="cursor:pointer;" data-more-coming="Visitor Enquiries">
+            <div>
+              <div class="d-flex align-items-start justify-content-between mb-3">
+                <div class="glass-inset d-flex align-items-center justify-content-center" style="width:46px;height:46px;border-radius:14px;">
+                  <i class="bi bi-people-fill fs-5 text-accent"></i>
+                </div>
+                <span class="pill-badge pill-emerald">0 Visitors • Soon</span>
+              </div>
+              <h5 class="fw-bold mb-1">Visitor Enquiries</h5>
+              <p class="small text-secondary mb-3">
+                Track all visitors, room required status, referral sources, charts and enquiry records.
+              </p>
+            </div>
+            <div class="d-flex align-items-center gap-3 small fw-bold text-accent pt-2 border-top border-secondary-subtle">
+              <span>Room Required: 0</span>
+              <span>No Room: 0</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Feedback Form Reports Card -->
+        <div class="col-12 col-md-6">
+          <div class="glass-card glass-card-hover p-3 h-100 d-flex flex-column justify-content-between" style="cursor:pointer;" data-more-coming="Feedback Reports">
+            <div>
+              <div class="d-flex align-items-start justify-content-between mb-3">
+                <div class="glass-inset d-flex align-items-center justify-content-center" style="width:46px;height:46px;border-radius:14px;">
+                  <i class="bi bi-chat-heart-fill fs-5" style="color:#b45309;"></i>
+                </div>
+                <span class="pill-badge pill-amber">Coming Soon</span>
+              </div>
+              <h5 class="fw-bold mb-1">Feedback Reports</h5>
+              <p class="small text-secondary mb-3">
+                Collect resident reviews, food &amp; cleanliness ratings, and monthly satisfaction analytics.
+              </p>
+            </div>
+            <div class="d-flex align-items-center gap-3 small fw-bold pt-2 border-top border-secondary-subtle" style="color:#b45309;">
+              <span>Responses: 0</span>
+              <span>Avg Rating: -</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Salary & Staff Sheet Card -->
+        <div class="col-12 col-md-6">
+          <div class="glass-card glass-card-hover p-3 h-100 d-flex flex-column justify-content-between" style="cursor:pointer;" data-more-coming="Staff Salary Sheet">
+            <div>
+              <div class="d-flex align-items-start justify-content-between mb-3">
+                <div class="glass-inset d-flex align-items-center justify-content-center" style="width:46px;height:46px;border-radius:14px;">
+                  <i class="bi bi-person-workspace fs-5 text-dark"></i>
+                </div>
+                <span class="pill-badge pill-amber">Coming Soon</span>
+              </div>
+              <h5 class="fw-bold mb-1">Staff Salary Sheet</h5>
+              <p class="small text-secondary mb-3">
+                Manage PG staff attendance, advance payments, and monthly salary reports.
+              </p>
+            </div>
+            <div class="d-flex align-items-center gap-3 small fw-bold text-secondary pt-2 border-top border-secondary-subtle">
+              <span>Staff: 0</span>
+              <span>Paid: ₹0</span>
+            </div>
+          </div>
+        </div>
+      </div>
     `;
-    this.bindSettingsEvents(el, false);
+
+    el.querySelectorAll("[data-more-tab]").forEach((card) => {
+      card.addEventListener("click", () => this.switchTab(card.dataset.moreTab));
+    });
+    el.querySelectorAll("[data-more-coming]").forEach((card) => {
+      card.addEventListener("click", () => {
+        window.AppNotifications.showToast(
+          card.dataset.moreComing,
+          "This upcoming module will be added next after Profiles!",
+          "dark"
+        );
+      });
+    });
   },
 };
 
