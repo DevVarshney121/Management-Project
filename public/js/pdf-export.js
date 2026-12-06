@@ -658,6 +658,402 @@ window.AppExport = {
     return { doc, totalAmount };
   },
 
+  /**
+   * 1) COMPLETE DETAILED EXPENSE REPORT PDF (Includes ALL Dashboard Sections:
+   *    Period & Week 1-4 Summary, Fixed Monthly vs Daily Running Split, Category % Share,
+   *    Owner/Staff Share, Month Comparison, Complete Entry Ledger & Uploaded Bills URLs)
+   */
+  buildDetailedExpenseReportPdf(entries, meta = {}) {
+    const { jsPDF } = window.jspdf;
+    const doc = new jsPDF({ orientation: "landscape", unit: "mm", format: "a4" });
+    const list = entries || [];
+    const month = meta.month || "2026-12";
+    const pgName = meta.pgName || "The Elite Stay PG & Hostel";
+    const periodLabel = meta.periodLabel || window.AppUtils.getMonthLabel(month);
+    const allMonth = meta.allMonthExpenses || list;
+    const { totalAmount, categoryTotals, submitterTotals } = this.summarizeExpenses(list);
+    const fullMonthTotal = allMonth.reduce((s, e) => s + Number(e.total_amount || 0), 0);
+
+    // Header Banner
+    doc.setFillColor(11, 44, 94);
+    doc.roundedRect(12, 10, 273, 24, 4, 4, "F");
+    doc.setFillColor(251, 191, 36);
+    doc.roundedRect(102, 18, 106, 9, 3, 3, "F");
+    doc.setTextColor(255, 255, 255);
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(13);
+    doc.text(`${pgName} — Complete Detailed Expense Report`, 18, 18);
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(8.5);
+    doc.text(`Entries: ${list.length} | Generated: ${new Date().toLocaleString("en-IN")}`, 18, 28);
+    doc.setTextColor(15, 23, 42);
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(9);
+    doc.text(periodLabel, 155, 24, { align: "center", maxWidth: 102 });
+
+    // Week 1-4 & Fixed vs Daily calculations
+    const weekStats = [1, 2, 3, 4].map((w) => {
+      const items = allMonth.filter((e) => Number(e.week_number || 1) === w);
+      return { week: w, total: items.reduce((s, e) => s + Number(e.total_amount || 0), 0), count: items.length };
+    });
+
+    let monthlyFixed = 0;
+    let dailyRunning = 0;
+    let uploadedBillsCount = 0;
+    const billsDirectory = [];
+    for (const e of list) {
+      const freq = String(e.expense_frequency || "");
+      const amt = Number(e.total_amount || 0);
+      if (/monthly/i.test(freq)) monthlyFixed += amt;
+      else if (/daily|weekly/i.test(freq)) dailyRunning += amt;
+
+      const bf = e.bill_files && typeof e.bill_files === "object" ? e.bill_files : {};
+      for (const [bName, bUrl] of Object.entries(bf)) {
+        if (String(bUrl || "").trim()) {
+          uploadedBillsCount += 1;
+          billsDirectory.push([window.AppUtils.formatDate(e.expense_date), `W${e.week_number}`, e.submitted_by || "-", bName, String(bUrl).trim()]);
+        }
+      }
+      if (e.receipt_url && !Object.values(bf).includes(e.receipt_url)) {
+        uploadedBillsCount += 1;
+        billsDirectory.push([window.AppUtils.formatDate(e.expense_date), `W${e.week_number}`, e.submitted_by || "-", `${freq} Receipt`, String(e.receipt_url).trim()]);
+      }
+    }
+
+    const monthlyPct = totalAmount > 0 ? Math.round((monthlyFixed / totalAmount) * 100) : 0;
+    const dailyPct = totalAmount > 0 ? Math.max(0, 100 - monthlyPct) : 0;
+
+    // Section 1: Summary & Weekly Breakdown
+    doc.setTextColor(11, 44, 94);
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(10);
+    doc.text("1. Period Overview, Fixed vs Daily Split & Week 1–4 Totals", 12, 41);
+
+    doc.autoTable({
+      startY: 44,
+      head: [[
+        "Selected Period Total", "Full Month Total", "Week 1 (1–7)", "Week 2 (8–14)",
+        "Week 3 (15–21)", "Week 4 (22–End)", "Monthly Fixed", "Daily Running", "Bills Attached",
+      ]],
+      body: [[
+        window.AppUtils.formatRs(totalAmount),
+        window.AppUtils.formatRs(fullMonthTotal),
+        `${window.AppUtils.formatRs(weekStats[0].total)} (${weekStats[0].count})`,
+        `${window.AppUtils.formatRs(weekStats[1].total)} (${weekStats[1].count})`,
+        `${window.AppUtils.formatRs(weekStats[2].total)} (${weekStats[2].count})`,
+        `${window.AppUtils.formatRs(weekStats[3].total)} (${weekStats[3].count})`,
+        `${window.AppUtils.formatRs(monthlyFixed)} (${monthlyPct}%)`,
+        `${window.AppUtils.formatRs(dailyRunning)} (${dailyPct}%)`,
+        `${uploadedBillsCount} File(s)`,
+      ]],
+      styles: { fontSize: 7.4, cellPadding: 2.2, halign: "center" },
+      headStyles: { fillColor: [11, 44, 94], textColor: 255, fontStyle: "bold" },
+      margin: { left: 12, right: 12 },
+    });
+
+    // Section 2: Category Share + Owner Share Tables
+    let nextY = (doc.lastAutoTable?.finalY || 62) + 7;
+    doc.setTextColor(11, 44, 94);
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(10);
+    doc.text("2. Category-wise Spend & Percentage Share", 12, nextY);
+
+    const catRows = Object.entries(categoryTotals)
+      .sort((a, b) => b[1] - a[1])
+      .map(([cat, amt], idx) => [
+        idx + 1,
+        cat,
+        list.filter((e) => Number((e.category_amounts || {})[cat] || 0) > 0).length,
+        window.AppUtils.formatRs(amt),
+        totalAmount > 0 ? `${Math.round((amt / totalAmount) * 100)}%` : "0%",
+      ]);
+
+    doc.autoTable({
+      startY: nextY + 3,
+      head: [["#", "Category Name", "Entries", "Total Amount (Rs.)", "% Share"]],
+      body: catRows.length ? catRows : [["-", "No monetary categories in this period", 0, "Rs. 0", "0%"]],
+      styles: { fontSize: 7.5, cellPadding: 2 },
+      headStyles: { fillColor: [15, 138, 95], textColor: 255, fontStyle: "bold" },
+      alternateRowStyles: { fillColor: [248, 250, 252] },
+      margin: { left: 12, right: 12 },
+    });
+
+    nextY = (doc.lastAutoTable?.finalY || nextY + 25) + 7;
+    if (nextY > 170) { doc.addPage(); nextY = 16; }
+    doc.setTextColor(11, 44, 94);
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(10);
+    doc.text("3. Owners / Staff Contribution Share", 12, nextY);
+
+    const ownerRows = Object.entries(submitterTotals)
+      .sort((a, b) => b[1] - a[1])
+      .map(([who, amt], idx) => [
+        idx + 1,
+        who,
+        list.filter((e) => (e.submitted_by || "Staff") === who).length,
+        window.AppUtils.formatRs(amt),
+        totalAmount > 0 ? `${Math.round((amt / totalAmount) * 100)}%` : "0%",
+      ]);
+
+    doc.autoTable({
+      startY: nextY + 3,
+      head: [["#", "Owner / Staff Name", "Entries Count", "Total Spend (Rs.)", "% Share"]],
+      body: ownerRows.length ? ownerRows : [["-", "No owner spend recorded", 0, "Rs. 0", "0%"]],
+      styles: { fontSize: 7.5, cellPadding: 2 },
+      headStyles: { fillColor: [37, 99, 235], textColor: 255, fontStyle: "bold" },
+      alternateRowStyles: { fillColor: [248, 250, 252] },
+      margin: { left: 12, right: 12 },
+    });
+
+    // Optional Two-Month Comparison / Trends Table if provided
+    if (meta.compareSummary && meta.compareSummary.labelA && meta.compareSummary.labelB) {
+      const cs = meta.compareSummary;
+      nextY = (doc.lastAutoTable?.finalY || nextY + 25) + 7;
+      if (nextY > 165) { doc.addPage(); nextY = 16; }
+      doc.setTextColor(11, 44, 94);
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(10);
+      doc.text(`4. Two-Month Comparison (${cs.labelA} vs ${cs.labelB})`, 12, nextY);
+
+      doc.autoTable({
+        startY: nextY + 3,
+        head: [["Metric", cs.labelA, cs.labelB, "Net Difference"]],
+        body: [
+          ["Total Monthly Spend", window.AppUtils.formatRs(cs.totalA), window.AppUtils.formatRs(cs.totalB), cs.diffLabel],
+          ...(cs.weekRows || []),
+        ],
+        styles: { fontSize: 7.4, cellPadding: 2 },
+        headStyles: { fillColor: [30, 41, 59], textColor: 255, fontStyle: "bold" },
+        margin: { left: 12, right: 12 },
+      });
+    }
+
+    // Complete Entry-by-Entry Ledger
+    doc.addPage();
+    doc.setTextColor(11, 44, 94);
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(10.5);
+    doc.text("Complete Entry-by-Entry Detailed Ledger", 12, 16);
+
+    const ledgerRows = list.map((e, idx) => {
+      const itemsText = Object.entries(e.category_amounts || {})
+        .filter(([, v]) => Number(v) > 0)
+        .map(([k, v]) => `${k}: Rs.${Number(v).toLocaleString("en-IN")}`)
+        .join(", ");
+      const billsText = Object.keys(e.bill_files || {})
+        .filter((k) => e.bill_files[k])
+        .map((k) => `[Bill: ${k}]`)
+        .join(", ");
+      return [
+        idx + 1,
+        window.AppUtils.formatDate(e.expense_date),
+        `W${e.week_number}`,
+        e.submitted_by || "-",
+        e.email || "-",
+        e.expense_frequency || "-",
+        [itemsText, billsText].filter(Boolean).join(" | ") || "-",
+        e.notes || "-",
+        Number(e.total_amount || 0) === 0 && Object.keys(e.bill_files || {}).length > 0
+          ? `${Object.keys(e.bill_files).length} Bill(s)`
+          : window.AppUtils.formatRs(e.total_amount),
+      ];
+    });
+
+    doc.autoTable({
+      startY: 20,
+      head: [["#", "Date", "Wk", "Owner / Staff", "Email", "Type", "Items / Uploaded Bills", "Notes", "Total"]],
+      body: ledgerRows.length ? ledgerRows : [["-", "-", "-", "No entries", "-", "-", "-", "-", "Rs. 0"]],
+      styles: { fontSize: 7, cellPadding: 2, overflow: "linebreak" },
+      headStyles: { fillColor: [11, 44, 94], textColor: 255, fontStyle: "bold" },
+      alternateRowStyles: { fillColor: [248, 250, 252] },
+      margin: { left: 12, right: 12 },
+    });
+
+    // Attached Bills & Receipts Directory (URL preservation so zero data loss!)
+    if (billsDirectory.length > 0) {
+      let bY = (doc.lastAutoTable?.finalY || 90) + 8;
+      if (bY > 170) { doc.addPage(); bY = 16; }
+      doc.setTextColor(11, 44, 94);
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(10);
+      doc.text("Attached Bills & Receipts Directory (Backup Links)", 12, bY);
+
+      doc.autoTable({
+        startY: bY + 3,
+        head: [["Date", "Wk", "Uploaded By", "Bill / Receipt Type", "Direct Storage / Drive URL"]],
+        body: billsDirectory,
+        styles: { fontSize: 6.8, cellPadding: 2, overflow: "linebreak" },
+        headStyles: { fillColor: [180, 83, 9], textColor: 255, fontStyle: "bold" },
+        margin: { left: 12, right: 12 },
+      });
+    }
+
+    return { doc, totalAmount };
+  },
+
+  downloadDetailedExpenseReportPdf(entries, meta = {}) {
+    if (window.AppState.role !== "admin") {
+      window.AppNotifications.showToast("Admin Only", "Only Admin can download Detailed Expense PDF.", "warning");
+      return;
+    }
+    const { doc } = this.buildDetailedExpenseReportPdf(entries, meta);
+    const fileTag = String(meta.fileTag || meta.month || "report").replace(/[^a-zA-Z0-9_-]/g, "_");
+    doc.save(`EliteStay-Detailed-Expense-Report-${fileTag}.pdf`);
+    window.AppNotifications.showToast("Detailed PDF Saved", "Complete All-Sections Expense PDF downloaded.", "success");
+  },
+
+  /**
+   * 2) COLUMN-WISE EXCEL SHEET PDF (A3 Landscape Excel Grid)
+   * Saves every entry column-by-column in spreadsheet table format with formula totals row
+   * so data can always be read/restored cleanly from Excel PDF even if website/DB is lost.
+   */
+  buildExpenseExcelPdf(entries, meta = {}) {
+    const { jsPDF } = window.jspdf;
+    const doc = new jsPDF({ orientation: "landscape", unit: "mm", format: "a3" });
+    const list = entries || [];
+    const month = meta.month || "2026-12";
+    const pgName = meta.pgName || "The Elite Stay PG";
+    const periodLabel = meta.periodLabel || window.AppUtils.getMonthLabel(month);
+    const { totalAmount } = this.summarizeExpenses(list);
+
+    // Collect full union of category columns in order of appearance + configured schema
+    const colSet = new Set();
+    const groups = window.AppExpenses?.getCategoryGroups?.() || {};
+    for (const grpKey of ["Daily Expense", "Monthly Expense"]) {
+      for (const c of groups[grpKey] || []) colSet.add(c);
+    }
+    for (const e of list) {
+      for (const c of Object.keys(e.category_amounts || {})) {
+        if (Number(e.category_amounts[c] || 0) > 0) colSet.add(c);
+      }
+    }
+    const allCatCols = Array.from(colSet);
+    const activeCatCols = allCatCols.filter((c) =>
+      list.some((e) => Number((e.category_amounts || {})[c] || 0) > 0)
+    );
+    const sheetCats = activeCatCols.length > 0 ? activeCatCols : allCatCols.slice(0, 12);
+
+    // Chunk categories up to 12 per wide A3 sheet page so columns remain spacious and readable
+    const chunkSize = 12;
+    const chunks = [];
+    for (let i = 0; i < Math.max(1, sheetCats.length); i += chunkSize) {
+      chunks.push(sheetCats.slice(i, i + chunkSize));
+    }
+
+    chunks.forEach((catSlice, pageIdx) => {
+      if (pageIdx > 0) doc.addPage();
+
+      // Excel Header Strip (Dark Excel Green)
+      doc.setFillColor(20, 83, 45);
+      doc.roundedRect(12, 10, 396, 18, 3, 3, "F");
+      doc.setTextColor(255, 255, 255);
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(13);
+      doc.text(
+        `${pgName} — Column-Wise Expense Excel Sheet (${periodLabel})${chunks.length > 1 ? ` [Sheet Part ${pageIdx + 1}/${chunks.length}]` : ""}`,
+        18,
+        18
+      );
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(8.5);
+      doc.text(
+        `Workbook: Expense_Sheet_${month} | Total Entries: ${list.length} | Grand Total: ${window.AppUtils.formatRs(totalAmount)} | Generated: ${new Date().toLocaleString("en-IN")}`,
+        18,
+        24.5
+      );
+
+      const isLastChunk = pageIdx === chunks.length - 1;
+      const headRow = [
+        "S.No.",
+        "Date & Timestamp",
+        "Wk",
+        "Email Address",
+        "Type",
+        "Submitted By",
+        ...catSlice,
+        ...(isLastChunk ? ["Bills / Receipt URLs", "Notes", "Row Total (Rs.)"] : ["Row Total (Rs.)"]),
+      ];
+
+      const colTotals = {};
+      for (const c of catSlice) colTotals[c] = 0;
+
+      const bodyRows = list.map((e, rIdx) => {
+        const cats = e.category_amounts || {};
+        const catVals = catSlice.map((c) => {
+          const v = Number(cats[c] || 0);
+          colTotals[c] += v;
+          return v > 0 ? v.toLocaleString("en-IN") : "";
+        });
+
+        const billsStr = [
+          ...Object.entries(e.bill_files || {})
+            .filter(([, u]) => u)
+            .map(([k, u]) => `${k}: ${u}`),
+          ...(e.receipt_url && !Object.values(e.bill_files || {}).includes(e.receipt_url) ? [e.receipt_url] : []),
+        ].join(" | ");
+
+        const rowTotalCell =
+          Number(e.total_amount || 0) === 0 && Object.keys(e.bill_files || {}).length > 0
+            ? `${Object.keys(e.bill_files).length} Bill(s)`
+            : Number(e.total_amount || 0).toLocaleString("en-IN");
+
+        return [
+          rIdx + 1,
+          window.AppUtils.formatDateTime(e.expense_timestamp || e.expense_date),
+          `W${e.week_number}`,
+          e.email || "-",
+          e.expense_frequency || "-",
+          e.submitted_by || "-",
+          ...catVals,
+          ...(isLastChunk ? [billsStr || "-", e.notes || "-", rowTotalCell] : [rowTotalCell]),
+        ];
+      });
+
+      // Excel Formula Total Row at bottom
+      const totalRow = [
+        "TOTAL",
+        `${list.length} Rows`,
+        "-",
+        "-",
+        "ALL",
+        "-",
+        ...catSlice.map((c) => (colTotals[c] > 0 ? colTotals[c].toLocaleString("en-IN") : "0")),
+        ...(isLastChunk ? ["-", "-", window.AppUtils.formatRs(totalAmount)] : [window.AppUtils.formatRs(totalAmount)]),
+      ];
+
+      doc.autoTable({
+        startY: 32,
+        head: [headRow],
+        body: [...(bodyRows.length ? bodyRows : [["-", "No records", "-", "-", "-", "-", ...catSlice.map(() => "-"), ...(isLastChunk ? ["-", "-", "0"] : ["0"])]]), totalRow],
+        theme: "grid",
+        styles: { fontSize: 6.8, cellPadding: 1.8, overflow: "linebreak", lineColor: [203, 213, 225], lineWidth: 0.2 },
+        headStyles: { fillColor: [22, 101, 52], textColor: 255, fontStyle: "bold" },
+        alternateRowStyles: { fillColor: [240, 253, 244] },
+        didParseCell(data) {
+          if (data.section === "body" && data.row.index === bodyRows.length) {
+            data.cell.styles.fillColor = [254, 243, 199];
+            data.cell.styles.fontStyle = "bold";
+            data.cell.styles.textColor = [15, 23, 42];
+          }
+        },
+        margin: { left: 12, right: 12 },
+      });
+    });
+
+    return { doc, totalAmount };
+  },
+
+  downloadExpenseExcelPdf(entries, meta = {}) {
+    if (window.AppState.role !== "admin") {
+      window.AppNotifications.showToast("Admin Only", "Only Admin can download Excel Sheet PDF.", "warning");
+      return;
+    }
+    const { doc } = this.buildExpenseExcelPdf(entries, meta);
+    const fileTag = String(meta.fileTag || meta.month || "sheet").replace(/[^a-zA-Z0-9_-]/g, "_");
+    doc.save(`EliteStay-Expense-ExcelSheet-${fileTag}.pdf`);
+    window.AppNotifications.showToast("Excel Sheet PDF Saved", "Column-wise Excel PDF downloaded.", "success");
+  },
+
   downloadExpenseReportPdf(entries, meta = {}) {
     if (window.AppState.role !== "admin") {
       window.AppNotifications.showToast("Admin Only", "Only Admin can download PDF reports.", "warning");
@@ -669,33 +1065,61 @@ window.AppExport = {
     window.AppNotifications.showToast("Expense PDF Saved", "Owner Expense PDF downloaded.", "success");
   },
 
+  /**
+   * Auto-saves BOTH Normal Report PDF AND Column-Wise Excel Sheet PDF into Supabase Storage
+   * so Admin always has dual cloud PDF recovery snapshots (Excel format + Normal format).
+   */
   async syncMonthlyExpensePdfBackup(month, allMonthExpenses, pgName, triggerEvent = "auto_sync") {
     if (window.AppState.role !== "admin") return null;
     try {
-      const { doc, totalAmount } = this.buildExpenseReportPdf(allMonthExpenses, {
+      const mLabel = `${window.AppUtils.getMonthLabel(month)} (Full Month)`;
+      const { doc: normalDoc, totalAmount } = this.buildExpenseReportPdf(allMonthExpenses, {
         month,
         pgName,
-        periodLabel: `${window.AppUtils.getMonthLabel(month)} (Full Month)`,
+        periodLabel: mLabel,
       });
-      const dataUri = doc.output("datauristring");
-      const res = await window.apiFetch("/api/backups", {
-        method: "POST",
-        body: JSON.stringify({
-          module: "expenses",
-          billingMonth: month,
-          recordCount: allMonthExpenses.length,
-          totalMonthlyRent: totalAmount,
-          triggerEvent,
-          base64Pdf: dataUri,
+      const { doc: excelDoc } = this.buildExpenseExcelPdf(allMonthExpenses, {
+        month,
+        pgName,
+        periodLabel: mLabel,
+      });
+
+      const [resNormal, resExcel] = await Promise.all([
+        window.apiFetch("/api/backups", {
+          method: "POST",
+          body: JSON.stringify({
+            module: "expenses",
+            reportType: "normal",
+            billingMonth: month,
+            recordCount: allMonthExpenses.length,
+            totalMonthlyRent: totalAmount,
+            triggerEvent: `${triggerEvent}_normal`,
+            base64Pdf: normalDoc.output("datauristring"),
+          }),
         }),
-      });
-      if (res?.backup) {
+        window.apiFetch("/api/backups", {
+          method: "POST",
+          body: JSON.stringify({
+            module: "expenses",
+            reportType: "excel",
+            billingMonth: month,
+            recordCount: allMonthExpenses.length,
+            totalMonthlyRent: totalAmount,
+            triggerEvent: `${triggerEvent}_excel`,
+            base64Pdf: excelDoc.output("datauristring"),
+          }),
+        }),
+      ]);
+
+      const added = [resExcel?.backup, resNormal?.backup].filter(Boolean);
+      if (added.length > 0) {
+        const addedIds = new Set(added.map((x) => x.id));
         window.AppState.backups = [
-          res.backup,
-          ...(window.AppState.backups || []).filter((b) => b.id !== res.backup.id),
+          ...added,
+          ...(window.AppState.backups || []).filter((b) => !addedIds.has(b.id)),
         ];
       }
-      return res.backup;
+      return resNormal?.backup || resExcel?.backup || null;
     } catch (err) {
       console.warn("Expense PDF backup skipped:", err.message);
       return null;

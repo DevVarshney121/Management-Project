@@ -62,7 +62,15 @@ module.exports = async function handler(req, res) {
       const { supabase, userId } = await signInStatelessAdmin();
       const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
       const mod = body?.module === "expenses" ? "expenses" : "profiles";
-      const prefix = mod === "expenses" ? "EliteStay-Expenses" : "EliteStay-Profiles";
+      const reportType = String(body?.reportType || "").trim();
+      const prefix =
+        mod === "expenses"
+          ? reportType === "excel"
+            ? "EliteStay-Expenses-ExcelSheet"
+            : reportType === "detailed"
+            ? "EliteStay-Expenses-Detailed"
+            : "EliteStay-Expenses"
+          : "EliteStay-Profiles";
       const fileName = `${prefix}-${billingMonth}-${stamp}.pdf`;
       const storagePath = `${userId}/backups/${mod}/${billingMonth}/${fileName}`;
 

@@ -314,6 +314,40 @@ window.AppBackupCenter = {
         zip.file(`monthly-pdfs/EliteStay-Profiles-${m}.pdf`, pdfBlob);
       }
 
+      // 3b. Add Expense Normal, Detailed & Column-Wise Excel Sheet PDFs per active expense month
+      const expMonthsMap = {};
+      for (const ex of expenses) {
+        const em = ex.billing_month || "2026-12";
+        if (!expMonthsMap[em]) expMonthsMap[em] = [];
+        expMonthsMap[em].push(ex);
+      }
+      for (const em of Object.keys(expMonthsMap)) {
+        setStatus(`Generating Expense Normal & Excel PDFs for ${window.AppUtils.getMonthLabel(em)}...`);
+        const pgLabel = dump.settings?.pg_name || window.AppState.settings?.pg_name;
+        const mLabel = `${window.AppUtils.getMonthLabel(em)} (Full Month)`;
+        const normDoc = window.AppExport.buildExpenseReportPdf(expMonthsMap[em], {
+          month: em,
+          pgName: pgLabel,
+          periodLabel: mLabel,
+        }).doc;
+        zip.file(`monthly-pdfs/EliteStay-Expenses-${em}.pdf`, normDoc.output("blob"));
+
+        const detDoc = window.AppExport.buildDetailedExpenseReportPdf(expMonthsMap[em], {
+          month: em,
+          pgName: pgLabel,
+          periodLabel: mLabel,
+          allMonthExpenses: expMonthsMap[em],
+        }).doc;
+        zip.file(`monthly-pdfs/EliteStay-Expenses-Detailed-${em}.pdf`, detDoc.output("blob"));
+
+        const xlDoc = window.AppExport.buildExpenseExcelPdf(expMonthsMap[em], {
+          month: em,
+          pgName: pgLabel,
+          periodLabel: mLabel,
+        }).doc;
+        zip.file(`monthly-pdfs/EliteStay-Expenses-ExcelSheet-${em}.pdf`, xlDoc.output("blob"));
+      }
+
       // 4. Add machine-readable database-restore.json (with _zipDocs references)
       const fullRestorePayload = {
         ...dump,

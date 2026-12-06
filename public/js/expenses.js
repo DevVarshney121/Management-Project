@@ -293,14 +293,17 @@ window.AppExpenses = {
                 <button type="button" id="dlExpensePngBtn" class="btn btn-glass-dark btn-sm px-2 py-1" title="Admin Only: Download Owner Report Image">
                   <i class="bi bi-image-fill me-1"></i>Report PNG
                 </button>
-                <button type="button" id="dlExpensePdfBtn" class="btn btn-glass-soft btn-sm px-2 py-1" title="Admin Only: Download Report PDF">
+                <button type="button" id="dlExpensePdfBtn" class="btn btn-glass-soft btn-sm px-2 py-1" title="Admin Only: Download Normal Report PDF">
                   <i class="bi bi-file-earmark-pdf-fill text-danger me-1"></i>Report PDF
+                </button>
+                <button type="button" id="dlExpenseDetailedPdfBtn" class="btn btn-glass-soft btn-sm px-2 py-1" title="Admin Only: Complete All-Sections Detailed Report PDF">
+                  <i class="bi bi-journal-richtext text-primary me-1"></i>Detailed PDF
+                </button>
+                <button type="button" id="dlExpenseExcelPdfBtn" class="btn btn-glass-soft btn-sm px-2 py-1" title="Admin Only: Column-Wise Excel Sheet PDF Backup">
+                  <i class="bi bi-file-earmark-spreadsheet-fill text-success me-1"></i>Excel Sheet PDF
                 </button>
                 <button type="button" id="manageExpSchemaBtn" class="btn btn-glass-soft btn-sm px-2 py-1" title="Add/Remove Columns & Manage Owners">
                   <i class="bi bi-sliders me-1"></i>Columns &amp; Owners
-                </button>
-                <button type="button" id="pasteExpenseExcelBtn" class="btn btn-glass-soft btn-sm px-2 py-1">
-                  <i class="bi bi-table me-1"></i>Paste Excel
                 </button>
                 <button type="button" id="addExpenseBtn" class="btn btn-glass-emerald btn-sm px-3 py-1">
                   <i class="bi bi-plus-lg me-1"></i>Add Expense
@@ -458,23 +461,25 @@ window.AppExpenses = {
                       <span class="pill-badge pill-emerald" style="font-size:10px;">${expBackups.length} Saved</span>
                     </div>
                     <p class="text-secondary mb-2" style="font-size:11px;">
-                      Auto-saves monthly Expense Report PDF snapshot in cloud storage (showing latest ${Math.min(visibleLimit, expBackups.length || 5)}).
+                      Auto-saves <strong>Normal PDF + Excel Sheet PDF</strong> snapshots in cloud storage (showing latest ${Math.min(visibleLimit, expBackups.length || 5)}).
                     </p>
                     <div style="max-height:130px;overflow-y:auto;">
                       ${
                         visibleBackups.length === 0
                           ? `<div class="glass-inset p-2 text-center text-muted" style="font-size:11px;">No expense PDF backup yet for ${window.AppUtils.escapeHtml(monthLabel)}.</div>`
                           : visibleBackups
-                              .map(
-                                (b) => `
+                              .map((b) => {
+                                const isExcel = /excel/i.test(String(b.file_name || "") + " " + String(b.trigger_event || ""));
+                                return `
                           <div class="glass-inset px-2 py-1 mb-1 d-flex align-items-center justify-content-between gap-2" style="font-size:11px;">
                             <div class="text-truncate">
+                              <span class="badge ${isExcel ? "bg-success" : "bg-primary"} me-1" style="font-size:9px;">${isExcel ? "Excel PDF" : "Normal PDF"}</span>
                               <strong>${b.record_count} Entries</strong> • ${window.AppUtils.formatDateTime(b.created_at)}
                             </div>
                             <a href="${b.download_url}" class="btn btn-sm btn-link text-accent fw-bold p-0 text-decoration-none">Download</a>
                           </div>
-                        `
-                              )
+                        `;
+                              })
                               .join("")
                       }
                     </div>
@@ -1638,6 +1643,32 @@ window.AppExpenses = {
     const getExportPayload = () => {
       const filtered = this.getFilteredExpenses(window.AppState.expenses || []);
       const meta = this.getPeriodMeta();
+
+      const mA = window.AppState.compareMonthA || window.AppState.month;
+      const mB = window.AppState.compareMonthB || (mA === "2026-12" ? "2027-01" : "2026-12");
+      let compareSummary = null;
+      if (this.monthCompareCache[mA] && this.monthCompareCache[mB]) {
+        const sA = this.computeMonthStats(this.monthCompareCache[mA]);
+        const sB = this.computeMonthStats(this.monthCompareCache[mB]);
+        const diff = sB.totalAmount - sA.totalAmount;
+        compareSummary = {
+          labelA: window.AppUtils.getMonthLabel(mA),
+          labelB: window.AppUtils.getMonthLabel(mB),
+          totalA: sA.totalAmount,
+          totalB: sB.totalAmount,
+          diffLabel: `${diff >= 0 ? "+" : "-"}${window.AppUtils.formatRs(Math.abs(diff))}`,
+          weekRows: [0, 1, 2, 3].map((i) => {
+            const wd = sB.weeks[i].total - sA.weeks[i].total;
+            return [
+              `Week ${i + 1}`,
+              window.AppUtils.formatRs(sA.weeks[i].total),
+              window.AppUtils.formatRs(sB.weeks[i].total),
+              `${wd >= 0 ? "+" : "-"}${window.AppUtils.formatRs(Math.abs(wd))}`,
+            ];
+          }),
+        };
+      }
+
       return {
         filtered,
         meta: {
@@ -1645,6 +1676,9 @@ window.AppExpenses = {
           pgName: window.AppState.settings?.pg_name,
           periodLabel: meta.label,
           fileTag: meta.tag,
+          allMonthExpenses: window.AppState.expenses || [],
+          expenseTrends: window.AppState.expenseTrends || [],
+          compareSummary,
         },
       };
     };
@@ -1659,6 +1693,16 @@ window.AppExpenses = {
       window.AppExport.downloadExpenseReportPdf(filtered, meta);
     });
 
+    document.getElementById("dlExpenseDetailedPdfBtn")?.addEventListener("click", () => {
+      const { filtered, meta } = getExportPayload();
+      window.AppExport.downloadDetailedExpenseReportPdf(filtered, meta);
+    });
+
+    document.getElementById("dlExpenseExcelPdfBtn")?.addEventListener("click", () => {
+      const { filtered, meta } = getExportPayload();
+      window.AppExport.downloadExpenseExcelPdf(filtered, meta);
+    });
+
     document.getElementById("saveExpBackupNowBtn")?.addEventListener("click", async (e) => {
       const btn = e.currentTarget;
       btn.disabled = true;
@@ -1669,14 +1713,13 @@ window.AppExpenses = {
         window.AppState.settings?.pg_name,
         "manual"
       );
-      window.AppNotifications.showToast("Backup Saved!", "Monthly Expense PDF Snapshot saved.", "success");
+      window.AppNotifications.showToast("Backups Saved!", "Normal PDF & Excel Sheet PDF saved to cloud.", "success");
       rerender();
     });
 
     document.getElementById("manageExpSchemaBtn")?.addEventListener("click", () => this.openSchemaManagerModal());
     document.getElementById("addExpenseBtn")?.addEventListener("click", () => this.openFormModal(null));
     document.getElementById("emptyAddExpenseBtn")?.addEventListener("click", () => this.openFormModal(null));
-    document.getElementById("pasteExpenseExcelBtn")?.addEventListener("click", () => this.openPasteModal());
 
     document.querySelectorAll(".exp-fav-btn").forEach((btn) => {
       btn.addEventListener("click", async (e) => {
@@ -2499,223 +2542,6 @@ window.AppExpenses = {
         window.AppNotifications.showToast("Save Error", err.message, "danger");
         btn.disabled = false;
         btn.innerHTML = `<i class="bi bi-check2-circle me-1"></i>Try Again`;
-      }
-    });
-  },
-
-  openPasteModal() {
-    window.AppModal.open(`
-      <div class="p-3 p-sm-4">
-        <div class="d-flex align-items-start justify-content-between mb-3 gap-2">
-          <div>
-            <h5 class="fw-bold mb-0"><i class="bi bi-table text-accent me-2"></i>Paste Rows from Expense Sheet</h5>
-            <div class="small text-secondary">Handles Daily/Monthly amounts, All Bills file links, repeated columns &amp; any number of owners automatically!</div>
-          </div>
-          <button type="button" class="btn btn-glass-soft btn-sm px-2" data-close-modal="1"><i class="bi bi-x-lg"></i></button>
-        </div>
-
-        <div class="glass-inset p-2 px-3 mb-2 d-flex align-items-center justify-content-between gap-2 flex-wrap">
-          <span class="small fw-semibold">Need to add via Google Form first?</span>
-          <a href="${this.GOOGLE_FORM_URL}" target="_blank" class="btn btn-glass-soft btn-sm py-1 px-2" style="font-size:11px;">
-            Open Google Form <i class="bi bi-box-arrow-up-right ms-1"></i>
-          </a>
-        </div>
-
-        <textarea id="bulkExpenseText" rows="7" class="form-control glass-input mb-2 mono-num" style="font-size:11px;" placeholder="Copy from Google Sheets (with or without Row 1 header) and paste here..."></textarea>
-        <div class="small text-muted mb-3">
-          Tip: If you add or remove columns in Google Sheets, copy <strong>Row 1 Headers + Data Rows</strong> together. For <strong>All Bills &amp; Receipts</strong> rows, uploaded file URLs are automatically saved in the Bills Gallery!
-        </div>
-        <button type="button" id="importExpenseRowsBtn" class="btn btn-glass-emerald w-100 py-2">
-          <i class="bi bi-cloud-upload-fill me-1"></i>Import Expense &amp; Bill Rows
-        </button>
-      </div>
-    `);
-
-    document.getElementById("importExpenseRowsBtn")?.addEventListener("click", async () => {
-      const raw = document.getElementById("bulkExpenseText").value.trim();
-      if (!raw) return;
-
-      const lines = raw.split(/\r?\n/).filter((l) => l.trim());
-      if (lines.length === 0) return;
-
-      const firstCols = lines[0].split("\t").map((c) => c.trim());
-      const hasHeader = firstCols.some((c) =>
-        /timestamp|email address|expense frequency|your name|petrol|property rent|electricity bill/i.test(c)
-      );
-
-      const rows = [];
-
-      if (hasHeader) {
-        const headers = firstCols;
-        for (let r = 1; r < lines.length; r++) {
-          const cols = lines[r].split("\t");
-          if (cols.every((c) => !c.trim())) continue;
-
-          let tsRaw = "";
-          let emailVal = "";
-          let freqRaw = "Daily Expense";
-          const nameCandidates = [];
-          const receiptCandidates = [];
-          const catAmounts = {};
-          const billFiles = {};
-
-          for (let c = 0; c < headers.length; c++) {
-            const h = String(headers[c] || "").trim();
-            const valRaw = String(cols[c] || "").trim();
-            if (!h || !valRaw) continue;
-
-            const hl = h.toLowerCase();
-            if (hl.includes("timestamp") || hl === "date") {
-              tsRaw = valRaw;
-            } else if (hl.includes("email")) {
-              emailVal = valRaw;
-            } else if (hl.includes("frequency") || hl === "type") {
-              freqRaw = valRaw;
-            } else if (hl.includes("your name") || hl.includes("submitted by") || hl === "name" || hl === "owner") {
-              nameCandidates.push(valRaw);
-            } else if (/^https?:\/\//i.test(valRaw)) {
-              // File URL (Bill upload column or general receipt column)
-              if (/electricity|water|internet|wi-fi|wifi|gas|lpg|bill/i.test(hl) && !hl.includes("food service")) {
-                billFiles[h] = valRaw;
-              }
-              receiptCandidates.push(valRaw);
-            } else {
-              const num = Number(valRaw.replace(/[^\d.]/g, ""));
-              if (Number.isFinite(num) && num > 0) {
-                catAmounts[h] = (catAmounts[h] || 0) + num;
-              }
-            }
-          }
-
-          const freq = this.normalizeFrequency(freqRaw);
-          if (Object.keys(catAmounts).length === 0 && Object.keys(billFiles).length === 0 && receiptCandidates.length === 0) {
-            continue;
-          }
-
-          const parsedDate = new Date(tsRaw);
-          const validDate = !Number.isNaN(parsedDate.getTime()) ? parsedDate : new Date();
-          const yyyy = validDate.getFullYear();
-          const mm = String(validDate.getMonth() + 1).padStart(2, "0");
-          const dd = String(validDate.getDate()).padStart(2, "0");
-
-          rows.push({
-            billing_month: `${yyyy}-${mm}`,
-            expense_timestamp: validDate.toISOString(),
-            expense_date: `${yyyy}-${mm}-${dd}`,
-            email: emailVal,
-            expense_frequency: freq,
-            submitted_by: nameCandidates.find(Boolean) || "Staff",
-            category_amounts: catAmounts,
-            bill_files: billFiles,
-            receipt_url: receiptCandidates.find(Boolean) || "",
-          });
-        }
-      } else {
-        const colMap = {
-          monthly: [
-            [4, "Property Rent"], [5, "Electricity Bill"], [6, "Water Bill"], [7, "Internet / Wi-Fi"],
-            [8, "Worker Salary"], [9, "Monthly Ration"], [10, "LPG / Gas"], [11, "Cleaning Material"],
-            [12, "Furniture / Equipment"], [13, "CCTV / Security System"], [14, "License / Government Fees"],
-            [15, "Food Service Expense"], [16, "Miscellaneous / Other"],
-          ],
-          weekly: [
-            [19, "Vegetables"], [20, "Grocery"], [21, "Cleaning Material"],
-            [22, "Transportation / Delivery"], [23, "Other Expense"],
-          ],
-          daily: [
-            [26, "Petrol"], [27, "Milk"], [28, "Fresh Vegetables"], [29, "Small Repair / Hardware"],
-            [30, "Daily Labour"], [31, "Cleaning / Consumables"], [32, "Other Expense"],
-          ],
-          bills: [
-            [35, "Electricity Bill"], [36, "Water Bill"], [37, "Internet / Wi-Fi Bill"],
-            [38, "Gas / LPG Bill"], [39, "Other Bill"],
-          ],
-        };
-
-        for (const line of lines) {
-          const cols = line.split("\t");
-          const tsRaw = cols[0] || "";
-          const parsedDate = new Date(tsRaw);
-          const validDate = !Number.isNaN(parsedDate.getTime()) ? parsedDate : new Date();
-          const yyyy = validDate.getFullYear();
-          const mm = String(validDate.getMonth() + 1).padStart(2, "0");
-          const dd = String(validDate.getDate()).padStart(2, "0");
-
-          const freqRaw = String(cols[2] || "Daily Expense").trim();
-          const normalizedFreq = this.normalizeFrequency(freqRaw);
-          let branchCols = colMap.daily;
-          let nameIdx = 25;
-          let receiptIdx = 33;
-
-          if (normalizedFreq === "Monthly Expense") {
-            branchCols = colMap.monthly;
-            nameIdx = 3;
-            receiptIdx = 17;
-          } else if (normalizedFreq === "All Bills & Receipts") {
-            branchCols = colMap.bills;
-            nameIdx = 34;
-            receiptIdx = 17;
-          } else if (/weekly/i.test(freqRaw)) {
-            branchCols = colMap.weekly;
-            nameIdx = 18;
-            receiptIdx = 24;
-          }
-
-          const catAmounts = {};
-          const billFiles = {};
-          for (const [idx, label] of branchCols) {
-            const rawCell = String(cols[idx] || "").trim();
-            if (!rawCell) continue;
-            if (/^https?:\/\//i.test(rawCell)) {
-              billFiles[label] = rawCell;
-            } else {
-              const val = Number(rawCell.replace(/[^\d.]/g, ""));
-              if (Number.isFinite(val) && val > 0) {
-                catAmounts[label] = (catAmounts[label] || 0) + val;
-              }
-            }
-          }
-
-          const name = String(cols[nameIdx] || cols[3] || cols[18] || cols[25] || cols[34] || "Staff").trim();
-          if (Object.keys(catAmounts).length === 0 && Object.keys(billFiles).length === 0) continue;
-
-          rows.push({
-            billing_month: `${yyyy}-${mm}`,
-            expense_timestamp: validDate.toISOString(),
-            expense_date: `${yyyy}-${mm}-${dd}`,
-            email: String(cols[1] || "").trim(),
-            expense_frequency: normalizedFreq,
-            submitted_by: name,
-            category_amounts: catAmounts,
-            bill_files: billFiles,
-            receipt_url: String(cols[receiptIdx] || cols[17] || cols[24] || cols[33] || Object.values(billFiles)[0] || "").trim(),
-          });
-        }
-      }
-
-      if (rows.length === 0) {
-        window.AppNotifications.showToast("Nothing to Import", "No valid expense or bill rows found.", "warning");
-        return;
-      }
-
-      try {
-        const res = await window.apiFetch("/api/expenses", {
-          method: "POST",
-          body: JSON.stringify({ billing_month: window.AppState.month, expenses: rows }),
-        });
-        this.monthCompareCache = {};
-        await window.AppMain.loadDashboard();
-        await window.AppExport.syncMonthlyExpensePdfBackup(
-          window.AppState.month,
-          window.AppState.expenses || [],
-          window.AppState.settings?.pg_name,
-          "auto_add"
-        );
-        window.AppModal.close();
-        this.render();
-        window.AppNotifications.showToast("Imported!", `${res.inserted} rows imported & synced.`, "success");
-      } catch (err) {
-        window.AppNotifications.showToast("Import Failed", err.message, "danger");
       }
     });
   },
