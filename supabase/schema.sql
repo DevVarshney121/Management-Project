@@ -21,6 +21,10 @@ create table if not exists public.mgmt_settings (
   payment_columns jsonb default null,
   payment_due_day integer not null default 5,
   payment_penalty_per_day numeric(10,2) not null default 100,
+  ai_provider text not null default 'auto',
+  ai_api_key text not null default '',
+  ai_model text not null default 'gemini-2.5-flash',
+  ai_storage_retention text not null default 'immediate',
   otp_hash text,
   otp_expires_at timestamptz,
   otp_attempts integer not null default 0,
@@ -145,4 +149,18 @@ create table if not exists public.mgmt_payments (
   is_favorite boolean not null default false,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
+);
+
+create table if not exists public.mgmt_ai_files (
+  id bigint generated always as identity primary key,
+  owner_id uuid not null references auth.users(id) on delete cascade,
+  billing_month text not null default '',
+  title text not null,
+  file_name text not null,
+  file_type text not null check (file_type in ('pdf', 'png')),
+  storage_path text not null,
+  size_bytes bigint not null default 0,
+  status text not null default 'active' check (status in ('active', 'trashed')),
+  deleted_at timestamptz,
+  created_at timestamptz not null default now()
 );

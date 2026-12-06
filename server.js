@@ -28,6 +28,8 @@ const API_ROUTES = {
   "file": require("./api/file"),
   "notifications": require("./api/notifications"),
   "settings": require("./api/settings"),
+  "ai": require("./api/ai"),
+  "storage": require("./api/storage"),
   "health": require("./api/health"),
 };
 

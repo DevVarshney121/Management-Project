@@ -168,6 +168,10 @@ window.AppMain = {
           "Real-time occupancy percentage charts",
         ]
       );
+    } else if (tab === "ai") {
+      if (window.AppAiChat?.render) {
+        window.AppAiChat.render();
+      }
     } else if (tab === "more") {
       this.renderMoreTab();
     }
@@ -253,6 +257,27 @@ window.AppMain = {
       ${
         isAdmin
           ? `
+          <!-- Dedicated Card: Supabase Free Storage & Database Usage -->
+          <div id="settingsStorageCard" class="glass-card p-3 mb-3">
+            <div class="d-flex align-items-center justify-content-between gap-2 flex-wrap mb-2">
+              <div>
+                <div class="fw-bold small"><i class="bi bi-hdd-stack-fill text-accent me-1"></i>Supabase Free Storage &amp; Database</div>
+                <div class="text-muted" style="font-size:11px;">Live free-tier quota tracker (1 GB File Storage &amp; 500 MB Database)</div>
+              </div>
+              <div class="d-flex align-items-center gap-1">
+                <button type="button" class="btn btn-glass-soft btn-sm px-2 py-1 refresh-storage-settings-btn" style="font-size:11px;" title="Refresh live Supabase storage">
+                  <i class="bi bi-arrow-clockwise me-1"></i>Refresh
+                </button>
+                <button type="button" class="btn btn-glass-dark btn-sm px-2 py-1 open-ai-files-from-settings-btn" style="font-size:11px;">
+                  <i class="bi bi-folder2-open me-1"></i>AI Files
+                </button>
+              </div>
+            </div>
+            <div class="settings-storage-body glass-inset p-2 small text-secondary">
+              <span class="spinner-border spinner-border-sm me-1"></span>Checking Supabase free storage quota...
+            </div>
+          </div>
+
           <div class="glass-card p-3 mb-3">
             <div class="d-flex align-items-center justify-content-between gap-2 flex-wrap">
               <div>
@@ -266,7 +291,7 @@ window.AppMain = {
           </div>
 
           <div class="glass-card p-3 mb-3">
-            <h6 class="fw-bold mb-2"><i class="bi bi-sliders text-accent me-1"></i>Important PG &amp; Security Settings</h6>
+            <h6 class="fw-bold mb-2"><i class="bi bi-sliders text-accent me-1"></i>Important PG, AI &amp; Security Settings</h6>
             <form class="settings-admin-form row g-2">
               <div class="col-12">
                 <label class="form-label small fw-bold mb-1">Hostel / PG Name</label>
@@ -280,12 +305,36 @@ window.AppMain = {
                 <label class="form-label small fw-bold mb-1">Client WhatsApp Number</label>
                 <input type="text" name="client_phone" class="form-control form-control-sm glass-input" value="${window.AppUtils.escapeHtml(s.client_phone || "")}" placeholder="e.g. 9198XXXXXXXX" />
               </div>
-              <div class="col-12">
+              <div class="col-12 col-sm-6">
                 <label class="form-label small fw-bold mb-1">WhatsApp Launch Mode</label>
                 <select name="whatsapp_mode" class="form-select form-select-sm glass-input">
                   <option value="web" ${s.whatsapp_mode !== "desktop" ? "selected" : ""}>WhatsApp Web / Mobile App (wa.me)</option>
                   <option value="desktop" ${s.whatsapp_mode === "desktop" ? "selected" : ""}>WhatsApp Desktop App</option>
                 </select>
+              </div>
+              <div class="col-12 col-sm-6">
+                <label class="form-label small fw-bold mb-1">AI Storage Delete Policy</label>
+                <select name="ai_storage_retention" class="form-select form-select-sm glass-input">
+                  <option value="immediate" ${s.ai_storage_retention !== "trash_7d" ? "selected" : ""}>Immediate Delete (Frees Space Instantly)</option>
+                  <option value="trash_7d" ${s.ai_storage_retention === "trash_7d" ? "selected" : ""}>Soft Trash (Keep in Trash until Purged)</option>
+                </select>
+              </div>
+              <div class="col-12 col-sm-6">
+                <label class="form-label small fw-bold mb-1">
+                  EliteMind AI Provider
+                  <span class="badge ${s.ai_configured ? "bg-success" : "bg-secondary"} ms-1" style="font-size:9px;">${s.ai_configured ? "Connected" : "Built-in DB"}</span>
+                </label>
+                <select name="ai_provider" class="form-select form-select-sm glass-input">
+                  <option value="auto" ${!s.ai_provider || s.ai_provider === "auto" ? "selected" : ""}>Auto Detect (Gemini / Groq / OpenAI)</option>
+                  <option value="gemini" ${s.ai_provider === "gemini" ? "selected" : ""}>Google Gemini (Free Tier)</option>
+                  <option value="groq" ${s.ai_provider === "groq" ? "selected" : ""}>Groq Cloud (Free Tier)</option>
+                  <option value="openai" ${s.ai_provider === "openai" ? "selected" : ""}>OpenAI</option>
+                  <option value="builtin" ${s.ai_provider === "builtin" ? "selected" : ""}>Built-in Analytics Only</option>
+                </select>
+              </div>
+              <div class="col-12 col-sm-6">
+                <label class="form-label small fw-bold mb-1">AI API Key (Optional Free Key)</label>
+                <input type="password" name="ai_api_key" class="form-control form-control-sm glass-input" placeholder="${s.ai_configured ? "Saved securely (leave blank to keep)" : "Paste Gemini AIza... or Groq gsk_... key"}" />
               </div>
               <div class="col-12 col-sm-6">
                 <label class="form-label small fw-bold mb-1">New Admin Password</label>
@@ -354,6 +403,69 @@ window.AppMain = {
       });
     });
 
+    const renderStorageBox = async () => {
+      const box = rootEl.querySelector(".settings-storage-body");
+      if (!box || window.AppState.role !== "admin") return;
+      box.innerHTML = `<span class="spinner-border spinner-border-sm me-1"></span>Checking live Supabase free storage...`;
+      try {
+        const res = await window.apiFetch("/api/storage");
+        const fs = res.storageStats?.fileStorage;
+        const db = res.storageStats?.databaseStorage;
+        if (!fs || !db) throw new Error("Storage metrics unavailable");
+        const fileBarColor = fs.usedPercent > 80 ? "bg-danger" : fs.usedPercent > 50 ? "bg-warning" : "bg-success";
+        const dbBarColor = db.usedPercent > 80 ? "bg-danger" : db.usedPercent > 50 ? "bg-warning" : "bg-primary";
+        const folderHtml = (fs.folders || [])
+          .map(
+            (f) =>
+              `<span class="pill-badge pill-indigo" style="font-size:10px;padding:2px 7px;">${window.AppUtils.escapeHtml(f.folder)}: ${f.files} (${(Number(f.bytes || 0) / (1024 * 1024)).toFixed(2)} MB)</span>`
+          )
+          .join("");
+        box.innerHTML = `
+          <div class="mb-2">
+            <div class="d-flex justify-content-between align-items-center mb-1">
+              <span class="fw-bold text-dark" style="font-size:11px;">File Storage (Free Plan: 1,024 MB / 1 GB)</span>
+              <span class="mono-num fw-bold text-accent" style="font-size:11px;">${fs.freeMb} MB Free Bacha Hai</span>
+            </div>
+            <div class="progress rounded-pill mb-1" style="height:8px;background:rgba(15,23,42,0.08);">
+              <div class="progress-bar ${fileBarColor}" style="width:${Math.max(2, fs.usedPercent)}%"></div>
+            </div>
+            <div class="text-muted" style="font-size:10px;">
+              Used: <strong>${fs.usedMb} MB</strong> (${fs.usedPercent}%) • Files: <strong>${fs.totalFiles}</strong> • Remaining: <strong>${fs.freeMb} MB</strong>
+            </div>
+            ${folderHtml ? `<div class="d-flex flex-wrap gap-1 mt-1">${folderHtml}</div>` : ""}
+          </div>
+          <div class="pt-2 border-top border-secondary-subtle">
+            <div class="d-flex justify-content-between align-items-center mb-1">
+              <span class="fw-bold text-dark" style="font-size:11px;">Postgres Database (Free Plan: 500 MB)</span>
+              <span class="mono-num fw-bold text-primary" style="font-size:11px;">${db.freeMb} MB Free Bacha Hai</span>
+            </div>
+            <div class="progress rounded-pill mb-1" style="height:8px;background:rgba(15,23,42,0.08);">
+              <div class="progress-bar ${dbBarColor}" style="width:${Math.max(2, db.usedPercent)}%"></div>
+            </div>
+            <div class="text-muted" style="font-size:10px;">
+              Used: <strong>${db.usedMb} MB</strong> (${db.usedPercent}%) • Remaining: <strong>${db.freeMb} MB</strong>
+            </div>
+          </div>
+        `;
+      } catch (err) {
+        box.innerHTML = `<span class="text-danger">${window.AppUtils.escapeHtml(err.message)}</span>`;
+      }
+    };
+
+    if (window.AppState.role === "admin") {
+      renderStorageBox();
+      rootEl.querySelectorAll(".refresh-storage-settings-btn").forEach((b) => {
+        b.addEventListener("click", () => renderStorageBox());
+      });
+      rootEl.querySelectorAll(".open-ai-files-from-settings-btn").forEach((b) => {
+        b.addEventListener("click", () => {
+          if (isModal) window.AppModal.close();
+          this.switchTab("ai");
+          setTimeout(() => document.getElementById("aiStorageDrawerCard")?.scrollIntoView({ behavior: "smooth" }), 120);
+        });
+      });
+    }
+
     rootEl.querySelectorAll(".settings-admin-form").forEach((form) => {
       form.addEventListener("submit", async (e) => {
         e.preventDefault();
@@ -366,13 +478,16 @@ window.AppMain = {
               owner_phone: String(fd.get("owner_phone") || "").trim(),
               client_phone: String(fd.get("client_phone") || "").trim(),
               whatsapp_mode: String(fd.get("whatsapp_mode") || "web"),
+              ai_storage_retention: String(fd.get("ai_storage_retention") || "immediate"),
+              ai_provider: String(fd.get("ai_provider") || "auto"),
+              ai_api_key: String(fd.get("ai_api_key") || "").trim() || undefined,
               new_admin_password: String(fd.get("new_admin_password") || "").trim() || undefined,
               new_client_password: String(fd.get("new_client_password") || "").trim() || undefined,
             }),
           });
           window.AppState.settings = res.settings;
           document.getElementById("headerPgName").textContent = res.settings.pg_name;
-          window.AppNotifications.showToast("Settings Saved!", "Configuration updated in Supabase.", "success");
+          window.AppNotifications.showToast("Settings Saved!", "Configuration & AI settings updated in Supabase.", "success");
           if (isModal) window.AppModal.close();
           else this.renderMoreTab();
         } catch (err) {

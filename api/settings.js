@@ -17,7 +17,7 @@ module.exports = async function handler(req, res) {
       const { supabase, userId } = await signInStatelessAdmin();
       const { data, error } = await supabase
         .from("mgmt_settings")
-        .select("id, pg_name, owner_phone, client_phone, whatsapp_mode, google_backup_webhook, brevo_api_key, mail_from_email, expense_columns, expense_owners, payment_columns, payment_due_day, payment_penalty_per_day, updated_at")
+        .select("id, pg_name, owner_phone, client_phone, whatsapp_mode, google_backup_webhook, brevo_api_key, mail_from_email, expense_columns, expense_owners, payment_columns, payment_due_day, payment_penalty_per_day, ai_provider, ai_api_key, ai_model, ai_storage_retention, updated_at")
         .eq("owner_id", userId)
         .maybeSingle();
 
@@ -150,6 +150,28 @@ module.exports = async function handler(req, res) {
         if (Number.isFinite(p) && p >= 0) updates.payment_penalty_per_day = Math.round(p * 100) / 100;
       }
 
+      if (body.ai_provider !== undefined) {
+        const p = String(body.ai_provider || "auto").toLowerCase().trim();
+        if (["auto", "gemini", "groq", "openai", "builtin"].includes(p)) {
+          updates.ai_provider = p;
+        }
+      }
+      if (body.ai_api_key !== undefined) {
+        const k = String(body.ai_api_key || "").trim();
+        if (k === "__CLEAR__") updates.ai_api_key = "";
+        else if (k) updates.ai_api_key = k;
+      }
+      if (body.ai_model !== undefined) {
+        const m = String(body.ai_model || "").trim().replace(/[^a-zA-Z0-9._:/-]/g, "").slice(0, 64);
+        if (m) updates.ai_model = m;
+      }
+      if (body.ai_storage_retention !== undefined) {
+        const ret = String(body.ai_storage_retention || "immediate").trim();
+        if (["immediate", "trash_7d"].includes(ret)) {
+          updates.ai_storage_retention = ret;
+        }
+      }
+
       if (body.new_admin_password) {
         const pw = String(body.new_admin_password).trim();
         if (pw.length < 4) {
@@ -178,7 +200,7 @@ module.exports = async function handler(req, res) {
         .from("mgmt_settings")
         .update(updates)
         .eq("owner_id", userId)
-        .select("id, pg_name, owner_phone, client_phone, whatsapp_mode, google_backup_webhook, brevo_api_key, mail_from_email, expense_columns, expense_owners, payment_columns, payment_due_day, payment_penalty_per_day, updated_at")
+        .select("id, pg_name, owner_phone, client_phone, whatsapp_mode, google_backup_webhook, brevo_api_key, mail_from_email, expense_columns, expense_owners, payment_columns, payment_due_day, payment_penalty_per_day, ai_provider, ai_api_key, ai_model, ai_storage_retention, updated_at")
         .single();
 
       if (error) return sendJson(res, 500, { error: error.message });

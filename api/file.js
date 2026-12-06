@@ -34,10 +34,11 @@ module.exports = async function handler(req, res) {
       return sendJson(res, 403, { error: "Access denied for requested file path." });
     }
 
-    // Monthly PDF backups and ?download=1 PDFs are strictly Admin-only
+    // Monthly PDF backups and AI-generated financial files are strictly Admin-only
     const isBackupFile = filePath.startsWith(`${session.userId}/backups/`);
-    if (isBackupFile && session.role !== "admin") {
-      return sendJson(res, 403, { error: "Only Admin can download PDF reports and backups." });
+    const isAiFile = filePath.startsWith(`${session.userId}/ai-generated/`);
+    if ((isBackupFile || isAiFile) && session.role !== "admin") {
+      return sendJson(res, 403, { error: "Only Admin can download PDF reports, AI exports, and backups." });
     }
 
     const { supabase } = await signInStatelessAdmin();
