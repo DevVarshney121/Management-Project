@@ -1607,10 +1607,28 @@ window.AppPayments = {
 
             const isEmailPreviewOnly = wantsEmail && !wantsWa && res.emailProvider === "preview_mailto";
             const isEmailErrorOnly = wantsEmail && !wantsWa && res.emailProvider !== "preview_mailto" && Number(res.emailSentCount || 0) === 0 && Number(res.emailSkippedDummyCount || 0) === 0;
+            const firstFailure = (res.results || []).find((x) => String(x.emailStatus || "").startsWith("failed:"));
+            const primaryErrText = String(res.emailPrimaryError || (firstFailure ? String(firstFailure.emailStatus).slice(7) : "") || "");
+            const isBrevoIpBlocked = /unrecognized ip|authorized ip|ip address/i.test(primaryErrText);
+
             box.innerHTML = `
               <div class="alert ${isEmailPreviewOnly ? "alert-warning" : isEmailErrorOnly ? "alert-danger" : "alert-success"} py-2 small rounded-4 mb-2">
                 <i class="bi ${isEmailPreviewOnly ? "bi-exclamation-triangle-fill" : isEmailErrorOnly ? "bi-x-octagon-fill" : "bi-check-circle-fill"} me-1"></i>
                 ${isEmailPreviewOnly ? `<strong>Email Provider Not Connected Yet — Sent Live: 0</strong>` : summaryParts.join(" • ") || `Processed ${res.count} alert(s)`}
+                ${
+                  res.emailFallbackUsed === "apps_script" && Number(res.emailSentCount || 0) > 0
+                    ? `<div class="mt-1 fw-semibold text-primary" style="font-size:11px;">Auto-delivered via Google Apps Script Backup!</div>`
+                    : ""
+                }
+                ${
+                  isBrevoIpBlocked
+                    ? `<div class="mt-1 text-danger" style="font-size:11px;">
+                        <strong>Brevo IP Lock Active:</strong> Brevo ne Vercel server IP block kiya hai. Fix karne ke liye Brevo mein <strong>Settings → Security → Authorized IPs → Disable IP Blocking</strong> kar dein (ya sender Gmail inbox mein <em>"Validate your IP address"</em> link click karein).
+                      </div>`
+                    : primaryErrText && isEmailErrorOnly
+                    ? `<div class="mt-1" style="font-size:11px;">Error: ${window.AppUtils.escapeHtml(primaryErrText)}</div>`
+                    : ""
+                }
                 ${
                   wantsEmail && res.emailProvider === "preview_mailto"
                     ? `<div class="mt-1" style="font-size:11px;">
@@ -1621,12 +1639,12 @@ window.AppPayments = {
                           </button>
                         </div>
                       </div>`
-                    : wantsEmail && res.emailProvider === "apps_script" && Number(res.emailSentCount || 0) > 0
+                    : wantsEmail && res.emailProvider === "apps_script" && Number(res.emailSentCount || 0) > 0 && !isBrevoIpBlocked
                     ? `<div class="mt-1 text-secondary" style="font-size:11px;">
-                        Sent from your Gmail via Apps Script. Agar student ko <strong>Primary Inbox</strong> mein na dikhe toh unka <strong>Spam / Updates</strong> folder check karein, ya 100% Inbox delivery ke liye <strong>Free Brevo (300/day)</strong> connect karein:
+                        Sent from your Gmail via Apps Script. Agar student ko <strong>Primary Inbox</strong> mein na dikhe toh unka <strong>Spam / Updates</strong> folder check karein, ya Brevo connect karein:
                         <div class="mt-1">
                           <button type="button" id="remOpenSetupBtn" class="btn btn-glass-dark btn-sm py-1 px-2" style="font-size:11px;">
-                            <i class="bi bi-shield-check me-1"></i>Switch to Brevo (Primary Inbox • 300/day Free)
+                            <i class="bi bi-shield-check me-1"></i>Email Setup (Brevo / Apps Script)
                           </button>
                         </div>
                       </div>`
@@ -1647,7 +1665,7 @@ window.AppPayments = {
                         : r.emailStatus === "invalid_email"
                         ? `<span class="badge bg-danger">No Email</span>`
                         : failReason
-                        ? `<span class="badge bg-danger" title="${window.AppUtils.escapeHtml(failReason)}">Failed: ${window.AppUtils.escapeHtml(failReason.slice(0, 24))}</span>`
+                        ? `<span class="badge bg-danger" title="${window.AppUtils.escapeHtml(failReason)}">Failed</span>`
                         : r.mailtoUrl && wantsEmail
                         ? `<a href="${window.AppUtils.escapeHtml(r.mailtoUrl)}" class="btn btn-glass-soft btn-sm px-2 py-1" style="font-size:11px;"><i class="bi bi-envelope me-1"></i>Mail App</a>`
                         : "";

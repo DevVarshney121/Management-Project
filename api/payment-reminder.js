@@ -375,6 +375,8 @@ module.exports = async function handler(req, res) {
       count: results.length,
       emailProvider: emailDispatch.status.provider,
       emailProviderLabel: emailDispatch.status.label,
+      emailFallbackUsed: emailDispatch.fallbackUsed || null,
+      emailPrimaryError: emailDispatch.primaryError || "",
       emailSentCount: emailDispatch.sentCount,
       emailQuotaLeft: emailDispatch.quotaLeft ?? null,
       emailSkippedDummyCount,

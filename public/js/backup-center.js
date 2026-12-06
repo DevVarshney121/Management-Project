@@ -628,7 +628,7 @@ window.AppBackupCenter = {
                 </span>
               </div>
               <p class="small text-secondary mb-2" style="font-size:11px;">
-                Personal Gmail (Apps Script) kabhi-kabhi students ke <strong>Spam / Updates</strong> mein chala jata hai. <strong>Brevo Free (300/day)</strong> direct Primary Inbox mein bhejta hai!
+                Personal Gmail (Apps Script) kabhi-kabhi students ke <strong>Spam / Updates</strong> mein chala jata hai. <strong>Brevo Free (300/day)</strong> direct Primary Inbox mein bhejta hai! (Agar <em>unrecognized IP</em> error aaye toh Brevo → <strong>Settings → Security → Authorized IPs → Deactivate Blocking</strong> OFF karein.)
               </p>
               <div class="row g-2 mb-2">
                 <div class="col-12 col-sm-6">
