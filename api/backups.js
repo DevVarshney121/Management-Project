@@ -125,6 +125,41 @@ module.exports = async function handler(req, res) {
       });
     }
 
+    if (req.method === "DELETE") {
+      const session = requireAuth(req, res, { adminOnly: true });
+      if (!session) return;
+
+      const query = getQuery(req);
+      const id = Number(query.get("id"));
+      if (!id) {
+        return sendJson(res, 400, { error: "Missing backup ID." });
+      }
+
+      const { supabase, userId } = await signInStatelessAdmin();
+      const { data: existing, error: fetchErr } = await supabase
+        .from("mgmt_pdf_backups")
+        .select("id, storage_path")
+        .eq("id", id)
+        .eq("owner_id", userId)
+        .maybeSingle();
+
+      if (fetchErr) return sendJson(res, 500, { error: fetchErr.message });
+      if (!existing) return sendJson(res, 404, { error: "Backup not found." });
+
+      if (existing.storage_path) {
+        await supabase.storage.from("mgmt-files").remove([existing.storage_path]);
+      }
+
+      const { error: delErr } = await supabase
+        .from("mgmt_pdf_backups")
+        .delete()
+        .eq("id", id)
+        .eq("owner_id", userId);
+
+      if (delErr) return sendJson(res, 500, { error: delErr.message });
+      return sendJson(res, 200, { ok: true, deletedId: id });
+    }
+
     return sendJson(res, 405, { error: "Method not allowed." });
   } catch (err) {
     return sendJson(res, 500, { error: err?.message || "Backup API failed." });
