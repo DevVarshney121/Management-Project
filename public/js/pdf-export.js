@@ -594,7 +594,7 @@ window.AppExport = {
       margin: { left: 12, right: 12 },
     });
 
-    const subSorted = Object.entries(submitterTotals).sort((a, b) => b[1] - a[1]).slice(0, 6);
+    const subSorted = Object.entries(submitterTotals).sort((a, b) => b[1] - a[1]).slice(0, 12);
     const boxH = Math.max(30, 14 + subSorted.length * 4.8);
     let y = (doc.lastAutoTable?.finalY || 90) + 8;
     if (y + boxH > 196) {
@@ -703,6 +703,10 @@ window.AppExport = {
    * with strict cell clipping, wrapped headers, and dynamic widths so columns NEVER overlap.
    */
   downloadExpenseReportImage(entries, meta = {}) {
+    if (window.AppState.role !== "admin") {
+      window.AppNotifications.showToast("Admin Only", "Only Admin can download Owner Report PNG.", "warning");
+      return;
+    }
     const list = entries || [];
     const pgName = meta.pgName || "The Elite Stay";
     const periodLabel = meta.periodLabel || window.AppUtils.getMonthLabel(meta.month || "2026-12");
@@ -728,8 +732,8 @@ window.AppExport = {
     const tableHeaderH = 88;
     const tableBodyH = Math.max(1, list.length) * rowHeight;
 
-    const catEntries = Object.entries(categoryTotals).sort((a, b) => b[1] - a[1]).slice(0, 16);
-    const subEntries = Object.entries(submitterTotals).sort((a, b) => b[1] - a[1]).slice(0, 8);
+    const catEntries = Object.entries(categoryTotals).sort((a, b) => b[1] - a[1]).slice(0, 20);
+    const subEntries = Object.entries(submitterTotals).sort((a, b) => b[1] - a[1]).slice(0, 20);
     const catPerRow = Math.min(4, Math.max(2, catEntries.length || 2));
     const catGridRows = Math.max(1, Math.ceil(catEntries.length / catPerRow));
     const footerContentH = Math.max(catGridRows * 74 + 34, subEntries.length * 46 + 24, 140);

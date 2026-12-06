@@ -14,6 +14,8 @@ create table if not exists public.mgmt_settings (
   client_phone text not null default '',
   whatsapp_mode text not null default 'web' check (whatsapp_mode in ('web', 'desktop')),
   google_backup_webhook text not null default '',
+  expense_columns jsonb default null,
+  expense_owners jsonb default null,
   otp_hash text,
   otp_expires_at timestamptz,
   otp_attempts integer not null default 0,
@@ -81,7 +83,7 @@ create table if not exists public.mgmt_expenses (
   week_number integer not null default 1 check (week_number between 1 and 4),
   email text not null default '',
   expense_frequency text not null default 'Daily Expense'
-    check (expense_frequency in ('Daily Expense', 'Weekly Expense', 'Monthly Expense', 'Utility / Bill')),
+    check (expense_frequency in ('Daily Expense', 'Monthly Expense', 'All Bills & Receipts', 'Weekly Expense', 'Utility / Bill')),
   submitted_by text not null default '',
   category_amounts jsonb not null default '{}'::jsonb,
   total_amount numeric(12,2) not null default 0,

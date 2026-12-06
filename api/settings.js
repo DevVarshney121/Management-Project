@@ -16,7 +16,7 @@ module.exports = async function handler(req, res) {
       const { supabase, userId } = await signInStatelessAdmin();
       const { data, error } = await supabase
         .from("mgmt_settings")
-        .select("id, pg_name, owner_phone, client_phone, whatsapp_mode, google_backup_webhook, updated_at")
+        .select("id, pg_name, owner_phone, client_phone, whatsapp_mode, google_backup_webhook, expense_columns, expense_owners, updated_at")
         .eq("owner_id", userId)
         .maybeSingle();
 
@@ -61,6 +61,45 @@ module.exports = async function handler(req, res) {
         updates.google_backup_webhook = hook;
       }
 
+      if (body.expense_columns !== undefined) {
+        if (body.expense_columns === null) {
+          updates.expense_columns = null;
+        } else if (typeof body.expense_columns === "object" && !Array.isArray(body.expense_columns)) {
+          const cleanCols = {};
+          for (const [grp, arr] of Object.entries(body.expense_columns)) {
+            if (!Array.isArray(arr)) continue;
+            const seen = new Set();
+            cleanCols[String(grp).trim()] = arr
+              .map((c) => String(c || "").trim())
+              .filter((c) => {
+                if (!c || seen.has(c.toLowerCase())) return false;
+                seen.add(c.toLowerCase());
+                return true;
+              });
+          }
+          updates.expense_columns = cleanCols;
+        }
+      }
+
+      if (body.expense_owners !== undefined) {
+        if (body.expense_owners === null) {
+          updates.expense_owners = null;
+        } else if (Array.isArray(body.expense_owners)) {
+          const seen = new Set();
+          updates.expense_owners = body.expense_owners
+            .map((o) => ({
+              name: String(o?.name || "").trim(),
+              email: String(o?.email || "").trim(),
+            }))
+            .filter((o) => {
+              if (!o.name || seen.has(o.name.toLowerCase())) return false;
+              seen.add(o.name.toLowerCase());
+              return true;
+            })
+            .slice(0, 40);
+        }
+      }
+
       if (body.new_admin_password) {
         const pw = String(body.new_admin_password).trim();
         if (pw.length < 4) {
@@ -89,7 +128,7 @@ module.exports = async function handler(req, res) {
         .from("mgmt_settings")
         .update(updates)
         .eq("owner_id", userId)
-        .select("id, pg_name, owner_phone, client_phone, whatsapp_mode, google_backup_webhook, updated_at")
+        .select("id, pg_name, owner_phone, client_phone, whatsapp_mode, google_backup_webhook, expense_columns, expense_owners, updated_at")
         .single();
 
       if (error) return sendJson(res, 500, { error: error.message });

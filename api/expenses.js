@@ -5,10 +5,16 @@ const { syncProfilesToGoogleSheet } = require("../lib/googleSync");
 
 const ALLOWED_FREQ = new Set([
   "Daily Expense",
-  "Weekly Expense",
   "Monthly Expense",
-  "Utility / Bill",
+  "All Bills & Receipts",
 ]);
+
+function normalizeFrequency(raw) {
+  const s = String(raw || "").trim();
+  if (/monthly/i.test(s)) return "Monthly Expense";
+  if (/bill|utility|receipt/i.test(s)) return "All Bills & Receipts";
+  return ALLOWED_FREQ.has(s) ? s : "Daily Expense";
+}
 
 function cleanDate(val, fallbackMonth) {
   const s = String(val || "").trim();
@@ -62,9 +68,7 @@ function mapExpensePayload(item, userId, fallbackMonth) {
   const targetMonth = /^\d{4}-\d{2}$/.test(billingMonth) ? billingMonth : fallbackMonth;
   const expenseDate = cleanDate(item?.expense_date || validTs.toISOString(), targetMonth);
   const weekNumber = getWeekFromDate(expenseDate, item?.week_number);
-  const freq = ALLOWED_FREQ.has(item?.expense_frequency)
-    ? item.expense_frequency
-    : "Daily Expense";
+  const freq = normalizeFrequency(item?.expense_frequency);
 
   const { category_amounts, total_amount } = cleanCategoryAmounts(item?.category_amounts);
   const submittedBy = String(item?.submitted_by || "").trim() || "Admin";

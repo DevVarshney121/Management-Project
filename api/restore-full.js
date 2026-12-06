@@ -55,6 +55,12 @@ module.exports = async function handler(req, res) {
       if (incomingSettings.google_backup_webhook !== undefined) {
         settingsUpdate.google_backup_webhook = String(incomingSettings.google_backup_webhook || "").trim();
       }
+      if (incomingSettings.expense_columns !== undefined) {
+        settingsUpdate.expense_columns = incomingSettings.expense_columns;
+      }
+      if (incomingSettings.expense_owners !== undefined) {
+        settingsUpdate.expense_owners = incomingSettings.expense_owners;
+      }
       await supabase.from("mgmt_settings").update(settingsUpdate).eq("owner_id", userId);
     }
 
