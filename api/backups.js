@@ -61,8 +61,10 @@ module.exports = async function handler(req, res) {
 
       const { supabase, userId } = await signInStatelessAdmin();
       const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
-      const fileName = `EliteStay-Profiles-${billingMonth}-${stamp}.pdf`;
-      const storagePath = `${userId}/backups/${billingMonth}/${fileName}`;
+      const mod = body?.module === "expenses" ? "expenses" : "profiles";
+      const prefix = mod === "expenses" ? "EliteStay-Expenses" : "EliteStay-Profiles";
+      const fileName = `${prefix}-${billingMonth}-${stamp}.pdf`;
+      const storagePath = `${userId}/backups/${mod}/${billingMonth}/${fileName}`;
 
       const { error: uploadErr } = await supabase.storage
         .from("mgmt-files")
@@ -79,6 +81,7 @@ module.exports = async function handler(req, res) {
         .from("mgmt_pdf_backups")
         .insert({
           owner_id: userId,
+          module: mod,
           billing_month: billingMonth,
           record_count: Number(body?.recordCount || 0),
           total_monthly_rent: Number(body?.totalMonthlyRent || 0),

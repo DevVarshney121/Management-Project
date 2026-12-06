@@ -28,7 +28,7 @@ module.exports = async function handler(req, res) {
 
     const { supabase, userId } = await signInStatelessAdmin();
 
-    const [settingsRes, profilesRes, trendRes, backupsRes, notifRes] = await Promise.all([
+    const [settingsRes, profilesRes, trendRes, expensesRes, expenseTrendRes, backupsRes, notifRes] = await Promise.all([
       supabase
         .from("mgmt_settings")
         .select("id, pg_name, owner_phone, client_phone, whatsapp_mode, google_backup_webhook, updated_at")
@@ -47,13 +47,24 @@ module.exports = async function handler(req, res) {
         .select("billing_month, resident_type, monthly_rent, booking_amount, registration_fee, security_deposit")
         .eq("owner_id", userId)
         .eq("is_active", true),
+      supabase
+        .from("mgmt_expenses")
+        .select("*")
+        .eq("owner_id", userId)
+        .eq("billing_month", month)
+        .order("expense_date", { ascending: true })
+        .order("id", { ascending: true }),
+      supabase
+        .from("mgmt_expenses")
+        .select("billing_month, week_number, expense_frequency, total_amount")
+        .eq("owner_id", userId),
       session.role === "admin"
         ? supabase
             .from("mgmt_pdf_backups")
             .select("*")
             .eq("owner_id", userId)
             .order("created_at", { ascending: false })
-            .limit(100)
+            .limit(120)
         : Promise.resolve({ data: [], error: null }),
       supabase
         .from("mgmt_notifications")
@@ -67,6 +78,8 @@ module.exports = async function handler(req, res) {
       settingsRes.error ||
       profilesRes.error ||
       trendRes.error ||
+      expensesRes.error ||
+      expenseTrendRes.error ||
       backupsRes.error ||
       notifRes.error;
 
@@ -113,6 +126,20 @@ module.exports = async function handler(req, res) {
         Number(row.booking_amount || 0) + Number(row.registration_fee || 0);
     }
 
+    // Build 13-month Expense trend summary
+    const expenseMonthlyMap = {};
+    for (const m of ALLOWED_MONTHS) {
+      expenseMonthlyMap[m] = { month: m, totalExpense: 0, count: 0 };
+    }
+    for (const erow of expenseTrendRes.data || []) {
+      const m = erow.billing_month;
+      if (!expenseMonthlyMap[m]) {
+        expenseMonthlyMap[m] = { month: m, totalExpense: 0, count: 0 };
+      }
+      expenseMonthlyMap[m].totalExpense += Number(erow.total_amount || 0);
+      expenseMonthlyMap[m].count += 1;
+    }
+
     const backups = (backupsRes.data || []).map((b) => ({
       ...b,
       download_url: `/api/file?path=${encodeURIComponent(b.storage_path)}&download=1`,
@@ -133,6 +160,8 @@ module.exports = async function handler(req, res) {
       },
       profiles: profilesRes.data || [],
       monthlyTrends: Object.values(monthlyMap),
+      expenses: expensesRes.data || [],
+      expenseTrends: Object.values(expenseMonthlyMap),
       backups,
       notifications: notifRes.data || [],
     });

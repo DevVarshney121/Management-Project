@@ -87,6 +87,14 @@ window.AppMain = {
             window.AppState.profiles,
             window.AppState.monthlyTrends
           );
+        } else if (
+          window.AppState.activeTab === "expenses" &&
+          window.AppState.expenseViewMode === "cards"
+        ) {
+          window.AppCharts.renderExpenseCharts(
+            window.AppState.expenses,
+            window.AppState.expenseTrends
+          );
         }
       }, 340);
     });
@@ -113,6 +121,8 @@ window.AppMain = {
     window.AppState.settings = res.settings || window.AppState.settings;
     window.AppState.profiles = res.profiles || [];
     window.AppState.monthlyTrends = res.monthlyTrends || [];
+    window.AppState.expenses = res.expenses || [];
+    window.AppState.expenseTrends = res.expenseTrends || [];
     window.AppState.backups = res.backups || [];
     window.AppState.notifications = res.notifications || [];
     window.AppState.expiresAt = res.expiresAt || window.AppState.expiresAt;
@@ -144,17 +154,7 @@ window.AppMain = {
         ]
       );
     } else if (tab === "expenses") {
-      this.renderComingSoon(
-        "tab-expenses",
-        "Hostel Expense & Profit Analytics",
-        "Phase 3 (Coming Soon)",
-        "bi-receipt-cutoff",
-        [
-          "Track daily & monthly PG expenses (ration, electricity, salaries, repairs)",
-          "Weekly & category-wise spending charts",
-          "Net Rent Collection vs Total Expense mathematical reports",
-        ]
-      );
+      window.AppExpenses.render();
     } else if (tab === "beds") {
       this.renderComingSoon(
         "tab-beds",

@@ -490,4 +490,508 @@ window.AppExport = {
       window.AppNotifications.showToast("Profile Image Saved", `${p.full_name} PNG card with ID photos downloaded.`, "success");
     }, "image/png");
   },
+
+  /* ========================================================================
+     EXPENSE REPORT EXPORTS (OWNER REPORT IMAGE PNG + PDF + AUTO BACKUP)
+     ======================================================================== */
+
+  summarizeExpenses(entries) {
+    const categoryTotals = {};
+    const submitterTotals = {};
+    let totalAmount = 0;
+
+    for (const e of entries || []) {
+      const rowTotal = Number(e.total_amount || 0);
+      totalAmount += rowTotal;
+
+      const who = String(e.submitted_by || "Staff").trim() || "Staff";
+      submitterTotals[who] = (submitterTotals[who] || 0) + rowTotal;
+
+      const cats = e.category_amounts || {};
+      for (const [k, v] of Object.entries(cats)) {
+        const val = Number(v || 0);
+        if (val > 0) {
+          categoryTotals[k] = (categoryTotals[k] || 0) + val;
+        }
+      }
+    }
+
+    const activeCategories = Object.entries(categoryTotals)
+      .sort((a, b) => b[1] - a[1])
+      .map(([name]) => name);
+
+    return { totalAmount, categoryTotals, submitterTotals, activeCategories };
+  },
+
+  buildExpenseReportPdf(entries, meta = {}) {
+    const { jsPDF } = window.jspdf;
+    const doc = new jsPDF({ orientation: "landscape", unit: "mm", format: "a4" });
+    const pgName = meta.pgName || "The Elite Stay PG & Hostel";
+    const periodLabel = meta.periodLabel || window.AppUtils.getMonthLabel(meta.month || "2026-12");
+    const { totalAmount, categoryTotals, submitterTotals, activeCategories } = this.summarizeExpenses(entries);
+
+    // Top Navy Banner (Matching Owner Infographic)
+    doc.setFillColor(11, 44, 94);
+    doc.roundedRect(12, 10, 273, 24, 4, 4, "F");
+    doc.setFillColor(251, 191, 36);
+    doc.roundedRect(110, 18, 86, 9, 3, 3, "F");
+
+    doc.setTextColor(255, 255, 255);
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(14);
+    doc.text(`${pgName} — Expense Report`, 18, 18);
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(9);
+    doc.text(`Total Submissions: ${(entries || []).length}  |  Generated: ${new Date().toLocaleString("en-IN")}`, 18, 28);
+
+    doc.setTextColor(15, 23, 42);
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(9.5);
+    doc.text(periodLabel, 153, 24, { align: "center" });
+
+    // Top 6 dynamic categories + Other Categories if more
+    const displayCols = activeCategories.slice(0, 6);
+    const hasExtraCats = activeCategories.length > 6;
+
+    const headRow = [
+      "S.No.",
+      "Date & Time",
+      "Email",
+      "Frequency",
+      "Submitted By",
+      ...displayCols,
+      ...(hasExtraCats ? ["Other Cats"] : []),
+      "Total (Rs.)",
+    ];
+
+    const bodyRows = (entries || []).map((e, idx) => {
+      const cats = e.category_amounts || {};
+      let extraSum = 0;
+      if (hasExtraCats) {
+        for (const [k, v] of Object.entries(cats)) {
+          if (!displayCols.includes(k)) extraSum += Number(v || 0);
+        }
+      }
+      return [
+        idx + 1,
+        window.AppUtils.formatDateTime(e.expense_timestamp || e.expense_date),
+        e.email || "-",
+        e.expense_frequency || "-",
+        e.submitted_by || "-",
+        ...displayCols.map((c) => (Number(cats[c] || 0) > 0 ? Number(cats[c]).toLocaleString("en-IN") : "-")),
+        ...(hasExtraCats ? [extraSum > 0 ? extraSum.toLocaleString("en-IN") : "-"] : []),
+        window.AppUtils.formatRs(e.total_amount),
+      ];
+    });
+
+    doc.autoTable({
+      startY: 38,
+      head: [headRow],
+      body: bodyRows.length ? bodyRows : [["-", "No expenses recorded for this period", "-", "-", "-", "Rs. 0"]],
+      styles: { fontSize: 7.5, cellPadding: 2.2, overflow: "linebreak" },
+      headStyles: { fillColor: [11, 44, 94], textColor: 255, fontStyle: "bold" },
+      alternateRowStyles: { fillColor: [248, 250, 252] },
+      margin: { left: 12, right: 12 },
+    });
+
+    let y = (doc.lastAutoTable?.finalY || 90) + 8;
+    if (y > 165) {
+      doc.addPage();
+      y = 18;
+    }
+
+    // Bottom Summary Cards in PDF
+    doc.setFillColor(254, 243, 199);
+    doc.roundedRect(12, y, 68, 28, 3, 3, "F");
+    doc.setFillColor(11, 44, 94);
+    doc.roundedRect(12, y, 68, 8, 2, 2, "F");
+    doc.setTextColor(255, 255, 255);
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(9);
+    doc.text("Total Expense", 46, y + 5.5, { align: "center" });
+    doc.setTextColor(15, 23, 42);
+    doc.setFontSize(15);
+    doc.text(window.AppUtils.formatRs(totalAmount), 46, y + 21, { align: "center" });
+
+    // Category Summary
+    doc.setFillColor(248, 250, 252);
+    doc.roundedRect(84, y, 125, 28, 3, 3, "FD");
+    doc.setFillColor(11, 44, 94);
+    doc.roundedRect(84, y, 125, 8, 2, 2, "F");
+    doc.setTextColor(255, 255, 255);
+    doc.setFontSize(9);
+    doc.text("Category-wise Total (Rs.)", 146, y + 5.5, { align: "center" });
+    doc.setTextColor(15, 23, 42);
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(7.8);
+    const catSummaryLine = Object.entries(categoryTotals)
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 8)
+      .map(([k, v]) => `${k}: Rs.${Number(v).toLocaleString("en-IN")}`)
+      .join("   |   ");
+    doc.text(catSummaryLine || "No categories", 88, y + 15, { maxWidth: 117 });
+
+    // Submitter Summary
+    doc.setFillColor(248, 250, 252);
+    doc.roundedRect(213, y, 72, 28, 3, 3, "FD");
+    doc.setFillColor(11, 44, 94);
+    doc.roundedRect(213, y, 72, 8, 2, 2, "F");
+    doc.setTextColor(255, 255, 255);
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(9);
+    doc.text("Submitted By", 249, y + 5.5, { align: "center" });
+    doc.setTextColor(15, 23, 42);
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(8.5);
+    let sy = y + 14;
+    for (const [person, amt] of Object.entries(submitterTotals).sort((a, b) => b[1] - a[1]).slice(0, 4)) {
+      doc.text(`${person}: ${window.AppUtils.formatRs(amt)}`, 217, sy);
+      sy += 4.5;
+    }
+
+    return { doc, totalAmount };
+  },
+
+  downloadExpenseReportPdf(entries, meta = {}) {
+    if (window.AppState.role !== "admin") {
+      window.AppNotifications.showToast("Admin Only", "Only Admin can download PDF reports.", "warning");
+      return;
+    }
+    const { doc } = this.buildExpenseReportPdf(entries, meta);
+    const fileTag = String(meta.fileTag || meta.month || "report").replace(/[^a-zA-Z0-9_-]/g, "_");
+    doc.save(`EliteStay-Expense-Report-${fileTag}.pdf`);
+    window.AppNotifications.showToast("Expense PDF Saved", "Owner Expense PDF downloaded.", "success");
+  },
+
+  async syncMonthlyExpensePdfBackup(month, allMonthExpenses, pgName, triggerEvent = "auto_sync") {
+    if (window.AppState.role !== "admin") return null;
+    try {
+      const { doc, totalAmount } = this.buildExpenseReportPdf(allMonthExpenses, {
+        month,
+        pgName,
+        periodLabel: `${window.AppUtils.getMonthLabel(month)} (Full Month)`,
+      });
+      const dataUri = doc.output("datauristring");
+      const res = await window.apiFetch("/api/backups", {
+        method: "POST",
+        body: JSON.stringify({
+          module: "expenses",
+          billingMonth: month,
+          recordCount: allMonthExpenses.length,
+          totalMonthlyRent: totalAmount,
+          triggerEvent,
+          base64Pdf: dataUri,
+        }),
+      });
+      if (res?.backup) {
+        window.AppState.backups = [
+          res.backup,
+          ...(window.AppState.backups || []).filter((b) => b.id !== res.backup.id),
+        ];
+      }
+      return res.backup;
+    } catch (err) {
+      console.warn("Expense PDF backup skipped:", err.message);
+      return null;
+    }
+  },
+
+  /**
+   * Renders the Owner Expense Report PNG Infographic matching the exact Navy & Gold design.
+   */
+  downloadExpenseReportImage(entries, meta = {}) {
+    const list = entries || [];
+    const pgName = meta.pgName || "The Elite Stay";
+    const periodLabel = meta.periodLabel || window.AppUtils.getMonthLabel(meta.month || "2026-12");
+    const { totalAmount, categoryTotals, submitterTotals, activeCategories } = this.summarizeExpenses(list);
+
+    const displayCols = activeCategories.slice(0, 6);
+    const hasExtra = activeCategories.length > 6;
+    const catCols = hasExtra ? [...displayCols, "Other Cats"] : displayCols;
+
+    const rowHeight = 56;
+    const tableHeaderH = 74;
+    const tableBodyH = Math.max(1, list.length) * rowHeight;
+    const catEntries = Object.entries(categoryTotals).sort((a, b) => b[1] - a[1]);
+    const subEntries = Object.entries(submitterTotals).sort((a, b) => b[1] - a[1]);
+    const footerRows = Math.max(Math.ceil(catEntries.length / 4), subEntries.length, 2);
+    const footerH = Math.max(200, 70 + footerRows * 46);
+
+    const W = 1600;
+    const H = 180 + tableHeaderH + tableBodyH + footerH + 70;
+
+    const canvas = document.createElement("canvas");
+    canvas.width = W;
+    canvas.height = H;
+    const ctx = canvas.getContext("2d");
+
+    // Soft Clean Off-White Canvas
+    ctx.fillStyle = "#f4f7fb";
+    ctx.fillRect(0, 0, W, H);
+
+    // 1. Top Navy Blue Banner with Gold Accent Curve
+    ctx.fillStyle = "#0a2a5c";
+    ctx.fillRect(0, 0, W, 148);
+    ctx.fillStyle = "#f59e0b";
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(130, 0);
+    ctx.quadraticCurveTo(60, 80, 0, 148);
+    ctx.closePath();
+    ctx.fill();
+
+    // PG Logo Text Left
+    ctx.fillStyle = "#ffffff";
+    ctx.font = "bold 34px sans-serif";
+    ctx.fillText(pgName, 145, 72);
+    ctx.fillStyle = "#cbd5e1";
+    ctx.font = "20px sans-serif";
+    ctx.fillText("PG & Hostel Management", 145, 108);
+
+    // Center Title + Gold Period Pill
+    ctx.fillStyle = "#ffffff";
+    ctx.font = "bold 44px sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText("Expense Report", W / 2, 62);
+
+    ctx.fillStyle = "#fbbf24";
+    ctx.beginPath();
+    ctx.roundRect(W / 2 - 220, 82, 440, 44, 22);
+    ctx.fill();
+    ctx.fillStyle = "#0f172a";
+    ctx.font = "bold 22px sans-serif";
+    ctx.fillText(periodLabel, W / 2, 111);
+
+    // Right Total Submissions Pill
+    ctx.textAlign = "left";
+    ctx.fillStyle = "#ffffff";
+    ctx.beginPath();
+    ctx.roundRect(W - 365, 42, 325, 64, 18);
+    ctx.fill();
+    ctx.fillStyle = "#0a2a5c";
+    ctx.font = "bold 24px sans-serif";
+    ctx.fillText(`Total Submissions: ${list.length}`, W - 340, 83);
+
+    // 2. Main Table Container
+    const tableX = 36;
+    const tableY = 176;
+    const tableW = W - 72;
+
+    // Column widths calculation
+    const fixedWidths = [68, 210, 275, 165, 130]; // S.No, Timestamp, Email, Freq, Name
+    const totalColW = 140;
+    const fixedSum = fixedWidths.reduce((a, b) => a + b, 0) + totalColW;
+    const remainingW = tableW - fixedSum;
+    const catColW = catCols.length > 0 ? Math.floor(remainingW / catCols.length) : remainingW;
+
+    const cols = [
+      { title: "S.No.", w: fixedWidths[0], align: "center" },
+      { title: "Date & Time", w: fixedWidths[1], align: "left" },
+      { title: "Submitted By (Email)", w: fixedWidths[2], align: "left" },
+      { title: "Frequency", w: fixedWidths[3], align: "center" },
+      { title: "Name", w: fixedWidths[4], align: "center" },
+      ...catCols.map((c) => ({ title: c, w: catColW, align: "center" })),
+      { title: "Total (₹)", w: totalColW, align: "right", isTotal: true },
+    ];
+
+    // Table Outer Border
+    ctx.fillStyle = "#ffffff";
+    ctx.strokeStyle = "#cbd5e1";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.roundRect(tableX, tableY, tableW, tableHeaderH + tableBodyH, 14);
+    ctx.fill();
+    ctx.stroke();
+
+    // Table Header Bar
+    let cx = tableX;
+    for (let i = 0; i < cols.length; i++) {
+      const col = cols[i];
+      ctx.fillStyle = col.isTotal ? "#fde68a" : "#0b2e63";
+      ctx.fillRect(cx, tableY, col.w, tableHeaderH);
+      ctx.strokeStyle = "rgba(255,255,255,0.22)";
+      ctx.beginPath();
+      ctx.moveTo(cx + col.w, tableY);
+      ctx.lineTo(cx + col.w, tableY + tableHeaderH);
+      ctx.stroke();
+
+      ctx.fillStyle = col.isTotal ? "#0f172a" : "#ffffff";
+      ctx.font = "bold 17px sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText(String(col.title).slice(0, 20), cx + col.w / 2, tableY + 44);
+      cx += col.w;
+    }
+
+    // Table Rows
+    if (list.length === 0) {
+      ctx.fillStyle = "#64748b";
+      ctx.font = "22px sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText("No expense records found for this period.", tableX + tableW / 2, tableY + tableHeaderH + 36);
+    } else {
+      for (let r = 0; r < list.length; r++) {
+        const item = list[r];
+        const ry = tableY + tableHeaderH + r * rowHeight;
+        const cats = item.category_amounts || {};
+        let extraSum = 0;
+        if (hasExtra) {
+          for (const [k, v] of Object.entries(cats)) {
+            if (!displayCols.includes(k)) extraSum += Number(v || 0);
+          }
+        }
+
+        const vals = [
+          String(r + 1),
+          window.AppUtils.formatDateTime(item.expense_timestamp || item.expense_date),
+          String(item.email || "-").slice(0, 28),
+          item.expense_frequency || "-",
+          item.submitted_by || "-",
+          ...displayCols.map((c) => (Number(cats[c] || 0) > 0 ? Number(cats[c]).toLocaleString("en-IN") : "-")),
+          ...(hasExtra ? [extraSum > 0 ? extraSum.toLocaleString("en-IN") : "-"] : []),
+          Number(item.total_amount || 0).toLocaleString("en-IN"),
+        ];
+
+        cx = tableX;
+        for (let c = 0; c < cols.length; c++) {
+          const col = cols[c];
+          ctx.fillStyle = col.isTotal ? "#fef3c7" : r % 2 === 1 ? "#f8fafc" : "#ffffff";
+          ctx.fillRect(cx, ry, col.w, rowHeight);
+
+          ctx.strokeStyle = "#e2e8f0";
+          ctx.lineWidth = 1;
+          ctx.strokeRect(cx, ry, col.w, rowHeight);
+
+          ctx.fillStyle = "#0f172a";
+          ctx.font = col.isTotal || c === 0 ? "bold 18px sans-serif" : "17px sans-serif";
+          if (col.align === "right") {
+            ctx.textAlign = "right";
+            ctx.fillText(vals[c], cx + col.w - 14, ry + 35);
+          } else if (col.align === "left") {
+            ctx.textAlign = "left";
+            ctx.fillText(vals[c], cx + 12, ry + 35);
+          } else {
+            ctx.textAlign = "center";
+            ctx.fillText(vals[c], cx + col.w / 2, ry + 35);
+          }
+          cx += col.w;
+        }
+      }
+    }
+
+    // 3. Bottom 3 Summary Cards (Total Expense | Category-wise Total | Submitted By)
+    const footY = tableY + tableHeaderH + tableBodyH + 28;
+    const card1W = 360;
+    const card2W = 790;
+    const card3W = W - 72 - card1W - card2W - 44;
+
+    // Card 1: Total Expense (Navy Header + Gold Body)
+    ctx.fillStyle = "#fde68a";
+    ctx.strokeStyle = "#0a2a5c";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.roundRect(36, footY, card1W, footerH, 18);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = "#0a2a5c";
+    ctx.beginPath();
+    ctx.roundRect(36, footY, card1W, 52, [16, 16, 0, 0]);
+    ctx.fill();
+    ctx.fillStyle = "#ffffff";
+    ctx.font = "bold 24px sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText("Total Expense", 36 + card1W / 2, footY + 34);
+
+    ctx.fillStyle = "#0a2a5c";
+    ctx.font = "bold 54px sans-serif";
+    ctx.fillText(`₹${Number(totalAmount).toLocaleString("en-IN")}`, 36 + card1W / 2, footY + footerH / 2 + 34);
+
+    // Card 2: Category-wise Total (₹)
+    const c2X = 36 + card1W + 22;
+    ctx.fillStyle = "#ffffff";
+    ctx.strokeStyle = "#0a2a5c";
+    ctx.beginPath();
+    ctx.roundRect(c2X, footY, card2W, footerH, 18);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = "#0a2a5c";
+    ctx.beginPath();
+    ctx.roundRect(c2X, footY, card2W, 52, [16, 16, 0, 0]);
+    ctx.fill();
+    ctx.fillStyle = "#ffffff";
+    ctx.font = "bold 24px sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText("Category-wise Total (₹)", c2X + card2W / 2, footY + 34);
+
+    if (catEntries.length === 0) {
+      ctx.fillStyle = "#64748b";
+      ctx.font = "20px sans-serif";
+      ctx.fillText("No category data", c2X + card2W / 2, footY + 125);
+    } else {
+      const perRow = Math.min(4, Math.max(2, catEntries.length));
+      const cellW = (card2W - 32) / perRow;
+      catEntries.slice(0, 12).forEach(([catName, amt], idx) => {
+        const colIdx = idx % perRow;
+        const rowIdx = Math.floor(idx / perRow);
+        const bx = c2X + 16 + colIdx * cellW + cellW / 2;
+        const by = footY + 92 + rowIdx * 64;
+        ctx.fillStyle = "#475569";
+        ctx.font = "bold 15px sans-serif";
+        ctx.fillText(String(catName).slice(0, 18), bx, by);
+        ctx.fillStyle = "#0a2a5c";
+        ctx.font = "bold 24px sans-serif";
+        ctx.fillText(`₹${Number(amt).toLocaleString("en-IN")}`, bx, by + 28);
+      });
+    }
+
+    // Card 3: Submitted By
+    const c3X = c2X + card2W + 22;
+    ctx.fillStyle = "#ffffff";
+    ctx.strokeStyle = "#0a2a5c";
+    ctx.beginPath();
+    ctx.roundRect(c3X, footY, card3W, footerH, 18);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = "#0a2a5c";
+    ctx.beginPath();
+    ctx.roundRect(c3X, footY, card3W, 52, [16, 16, 0, 0]);
+    ctx.fill();
+    ctx.fillStyle = "#ffffff";
+    ctx.font = "bold 24px sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText("Submitted By", c3X + card3W / 2, footY + 34);
+
+    let sy = footY + 92;
+    for (const [person, amt] of subEntries.slice(0, 5)) {
+      ctx.textAlign = "left";
+      ctx.fillStyle = "#1e293b";
+      ctx.font = "bold 22px sans-serif";
+      ctx.fillText(`${person}:`, c3X + 24, sy);
+      ctx.textAlign = "right";
+      ctx.fillStyle = "#0a2a5c";
+      ctx.fillText(`₹${Number(amt).toLocaleString("en-IN")}`, c3X + card3W - 24, sy);
+      ctx.strokeStyle = "#e2e8f0";
+      ctx.beginPath();
+      ctx.moveTo(c3X + 20, sy + 14);
+      ctx.lineTo(c3X + card3W - 20, sy + 14);
+      ctx.stroke();
+      sy += 46;
+    }
+
+    canvas.toBlob((blob) => {
+      if (!blob) return;
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      const fileTag = String(meta.fileTag || meta.month || "report").replace(/[^a-zA-Z0-9_-]/g, "_");
+      a.href = url;
+      a.download = `EliteStay-Expense-Report-${fileTag}.png`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 4000);
+      window.AppNotifications.showToast("Report Image Saved", "Owner Expense Report PNG downloaded.", "success");
+    }, "image/png");
+  },
 };

@@ -10,7 +10,9 @@ window.AppState = {
   month: "2026-12",
   activeTab: "profiles",
   profileViewMode: "cards", // "cards" (Analytics + Cards) | "table" (Quick No-Scroll Table)
+  expenseViewMode: "cards", // "cards" | "table"
   vaultShowLimit: 5, // Show 5 PDF backups at a time with "Show More"
+  expenseVaultLimit: 5,
   settings: {
     pg_name: "The Elite Stay PG",
     owner_phone: "918006234586",
@@ -19,6 +21,8 @@ window.AppState = {
   },
   profiles: [],
   monthlyTrends: [],
+  expenses: [],
+  expenseTrends: [],
   backups: [],
   notifications: [],
   filters: {
@@ -28,6 +32,16 @@ window.AppState = {
     paymentMode: "all",
     docStatus: "all",
     sortBy: "newest",
+    favoritesOnly: false,
+  },
+  expenseFilters: {
+    period: "all", // "all" | "week1" | "week2" | "week3" | "week4" | "custom"
+    dateFrom: "",
+    dateTo: "",
+    frequency: "all",
+    submittedBy: "all",
+    search: "",
+    sortBy: "date_asc",
     favoritesOnly: false,
   },
 };

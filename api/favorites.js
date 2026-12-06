@@ -18,21 +18,24 @@ module.exports = async function handler(req, res) {
     const body = await readJsonBody(req);
     const id = Number(body?.id);
     const isFavorite = Boolean(body?.is_favorite);
+    const targetTable = body?.type === "expense" ? "mgmt_expenses" : "mgmt_profiles";
 
     if (!id) {
-      return sendJson(res, 400, { error: "Missing profile ID." });
+      return sendJson(res, 400, { error: "Missing record ID." });
     }
 
     const { supabase, userId } = await signInStatelessAdmin();
+    const selectCols =
+      targetTable === "mgmt_expenses" ? "id, submitted_by, is_favorite" : "id, full_name, is_favorite";
     const { data, error } = await supabase
-      .from("mgmt_profiles")
+      .from(targetTable)
       .update({
         is_favorite: isFavorite,
         updated_at: new Date().toISOString(),
       })
       .eq("id", id)
       .eq("owner_id", userId)
-      .select("id, full_name, is_favorite")
+      .select(selectCols)
       .single();
 
     if (error) {
@@ -42,7 +45,7 @@ module.exports = async function handler(req, res) {
     return sendJson(res, 200, {
       ok: true,
       id: data.id,
-      full_name: data.full_name,
+      full_name: data.full_name || data.submitted_by || "",
       is_favorite: data.is_favorite,
     });
   } catch (err) {

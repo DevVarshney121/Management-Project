@@ -62,6 +62,7 @@ create table if not exists public.mgmt_profiles (
 create table if not exists public.mgmt_pdf_backups (
   id bigint generated always as identity primary key,
   owner_id uuid not null references auth.users(id) on delete cascade,
+  module text not null default 'profiles',
   billing_month text not null check (billing_month ~ '^\d{4}-\d{2}$'),
   record_count integer not null default 0,
   total_monthly_rent numeric(12,2) not null default 0,
@@ -69,6 +70,26 @@ create table if not exists public.mgmt_pdf_backups (
   storage_path text not null,
   trigger_event text not null default 'auto_sync',
   created_at timestamptz not null default now()
+);
+
+create table if not exists public.mgmt_expenses (
+  id bigint generated always as identity primary key,
+  owner_id uuid not null references auth.users(id) on delete cascade,
+  billing_month text not null check (billing_month ~ '^\d{4}-\d{2}$'),
+  expense_timestamp timestamptz not null default now(),
+  expense_date date not null default current_date,
+  week_number integer not null default 1 check (week_number between 1 and 4),
+  email text not null default '',
+  expense_frequency text not null default 'Daily Expense'
+    check (expense_frequency in ('Daily Expense', 'Weekly Expense', 'Monthly Expense', 'Utility / Bill')),
+  submitted_by text not null default '',
+  category_amounts jsonb not null default '{}'::jsonb,
+  total_amount numeric(12,2) not null default 0,
+  receipt_url text not null default '',
+  notes text not null default '',
+  is_favorite boolean not null default false,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
 );
 
 create table if not exists public.mgmt_notifications (

@@ -32,10 +32,11 @@ module.exports = async function handler(req, res) {
     const body = await readJsonBody(req);
     const mode = body?.mode === "replace" ? "replace" : "merge";
     const incomingProfiles = Array.isArray(body?.profiles) ? body.profiles : [];
+    const incomingExpenses = Array.isArray(body?.expenses) ? body.expenses : [];
     const incomingSettings = body?.settings || null;
 
-    if (incomingProfiles.length === 0 && !incomingSettings) {
-      return sendJson(res, 400, { error: "Backup file contains no profiles or settings to restore." });
+    if (incomingProfiles.length === 0 && incomingExpenses.length === 0 && !incomingSettings) {
+      return sendJson(res, 400, { error: "Backup file contains no records or settings to restore." });
     }
 
     const { supabase, userId } = await signInStatelessAdmin();
@@ -152,11 +153,71 @@ module.exports = async function handler(req, res) {
       }
     }
 
+    // Restore Expenses cleanly (if present in backup)
+    let insertedExpenses = 0;
+    if (incomingExpenses.length > 0 || mode === "replace") {
+      let existingExpKeys = new Set();
+      if (mode === "merge") {
+        const { data: exRows } = await supabase
+          .from("mgmt_expenses")
+          .select("billing_month, expense_date, submitted_by, total_amount")
+          .eq("owner_id", userId);
+        existingExpKeys = new Set(
+          (exRows || []).map(
+            (r) => `${r.billing_month}|${r.expense_date}|${String(r.submitted_by).trim().toLowerCase()}|${Number(r.total_amount)}`
+          )
+        );
+      } else {
+        await supabase.from("mgmt_expenses").delete().eq("owner_id", userId);
+      }
+
+      const expInsertRows = [];
+      for (const eItem of incomingExpenses) {
+        const bm = /^\d{4}-\d{2}$/.test(String(eItem?.billing_month || ""))
+          ? String(eItem.billing_month)
+          : "2026-12";
+        const eDate = cleanDate(eItem?.expense_date) || `${bm}-01`;
+        const subBy = String(eItem?.submitted_by || "Admin").trim();
+        const totalAmt = num(eItem?.total_amount);
+        if (totalAmt <= 0) continue;
+
+        const key = `${bm}|${eDate}|${subBy.toLowerCase()}|${totalAmt}`;
+        if (mode === "merge" && existingExpKeys.has(key)) continue;
+        existingExpKeys.add(key);
+
+        expInsertRows.push({
+          owner_id: userId,
+          billing_month: bm,
+          expense_timestamp: eItem?.expense_timestamp
+            ? new Date(eItem.expense_timestamp).toISOString()
+            : new Date().toISOString(),
+          expense_date: eDate,
+          week_number: Number(eItem?.week_number) >= 1 && Number(eItem?.week_number) <= 4 ? Number(eItem.week_number) : 1,
+          email: String(eItem?.email || "").trim(),
+          expense_frequency: String(eItem?.expense_frequency || "Daily Expense"),
+          submitted_by: subBy,
+          category_amounts: eItem?.category_amounts || {},
+          total_amount: totalAmt,
+          receipt_url: String(eItem?.receipt_url || "").trim(),
+          notes: String(eItem?.notes || "").trim(),
+          is_favorite: Boolean(eItem?.is_favorite),
+          updated_at: new Date().toISOString(),
+        });
+      }
+
+      for (let i = 0; i < expInsertRows.length; i += 50) {
+        const chunk = expInsertRows.slice(i, i + 50);
+        const { error: exInsErr } = await supabase.from("mgmt_expenses").insert(chunk);
+        if (exInsErr) return sendJson(res, 500, { error: exInsErr.message });
+        insertedExpenses += chunk.length;
+      }
+    }
+
     await supabase.from("mgmt_notifications").insert({
       owner_id: userId,
       billing_month: "",
       title: "Backup Restored Successfully",
-      message: `Restored ${inserted} resident profile(s) (${mode} mode, ${skipped} skipped).`,
+      message: `Restored ${inserted} profile(s) & ${insertedExpenses} expense(s) (${mode} mode, ${skipped} skipped).`,
       target_role: "admin",
       category: "backup",
     });
@@ -165,6 +226,7 @@ module.exports = async function handler(req, res) {
       ok: true,
       mode,
       inserted,
+      insertedExpenses,
       skipped,
     });
   } catch (err) {

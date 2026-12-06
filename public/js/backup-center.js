@@ -42,6 +42,23 @@ window.AppBackupCenter = {
     }
     sheet.getRange(1, 1, rows.length, headers.length).setValues(rows);
     sheet.getRange(1, 1, 1, headers.length).setFontWeight("bold").setBackground("#0f8a5f").setFontColor("#ffffff");
+    var expenses = payload.expenses || [];
+    if (expenses.length > 0) {
+      var expSheet = ss.getSheetByName("Backup_Expenses") || ss.insertSheet("Backup_Expenses");
+      expSheet.clearContents();
+      var expHeaders = ["Billing Month","Date","Week","Timestamp","Email","Frequency","Submitted By","Total (Rs)","Categories","Receipt","Notes"];
+      var expRows = [expHeaders];
+      for (var j = 0; j < expenses.length; j++) {
+        var ex = expenses[j];
+        expRows.push([
+          ex.billing_month || "", ex.expense_date || "", ex.week_number || 1, ex.expense_timestamp || "",
+          ex.email || "", ex.expense_frequency || "", ex.submitted_by || "", Number(ex.total_amount || 0),
+          JSON.stringify(ex.category_amounts || {}), ex.receipt_url || "", ex.notes || ""
+        ]);
+      }
+      expSheet.getRange(1, 1, expRows.length, expHeaders.length).setValues(expRows);
+      expSheet.getRange(1, 1, 1, expHeaders.length).setFontWeight("bold").setBackground("#0b2c5e").setFontColor("#ffffff");
+    }
     return ContentService.createTextOutput(JSON.stringify({ ok: true, rows: profiles.length }))
       .setMimeType(ContentService.MimeType.JSON);
   } catch (err) {
@@ -221,8 +238,28 @@ window.AppBackupCenter = {
       const profiles = dump.profiles || [];
       const zip = new JSZip();
 
-      // 1. Add Excel CSV
+      // 1. Add Excel CSVs (Profiles + Expenses)
       zip.file("residents-excel.csv", this.buildExcelCsv(profiles));
+      const expenses = dump.expenses || [];
+      if (expenses.length > 0) {
+        const expHeaders = [
+          "Billing Month", "Date", "Week", "Timestamp", "Email", "Frequency",
+          "Submitted By", "Total Amount", "Categories (JSON)", "Receipt URL", "Notes",
+        ];
+        const expLines = [expHeaders.map((h) => this.csvCell(h)).join(",")];
+        for (const ex of expenses) {
+          expLines.push(
+            [
+              ex.billing_month, ex.expense_date, ex.week_number, ex.expense_timestamp,
+              ex.email, ex.expense_frequency, ex.submitted_by, ex.total_amount,
+              JSON.stringify(ex.category_amounts || {}), ex.receipt_url, ex.notes,
+            ]
+              .map((v) => this.csvCell(v))
+              .join(",")
+          );
+        }
+        zip.file("expenses-excel.csv", "\uFEFF" + expLines.join("\r\n"));
+      }
 
       // 2. Pack all Resident Uploaded Docs / IDs / Receipts offline into documents/
       const docFields = [

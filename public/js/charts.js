@@ -186,4 +186,132 @@ window.AppCharts = {
       });
     }
   },
+
+  renderExpenseCharts(allMonthExpenses, expenseTrends) {
+    if (typeof Chart === "undefined") return;
+    this.destroyAll();
+
+    const colors = this.getThemeAccent();
+    const tickColor = colors.dark ? "#cbd5e1" : "#475569";
+    const gridColor = colors.dark ? "rgba(148, 163, 184, 0.12)" : "rgba(15, 23, 42, 0.06)";
+
+    // 1. Week 1 – Week 4 Comparison Chart
+    const weekCanvas = document.getElementById("chartExpenseWeeks");
+    if (weekCanvas) {
+      const weekTotals = [0, 0, 0, 0];
+      for (const e of allMonthExpenses || []) {
+        const w = Math.min(4, Math.max(1, Number(e.week_number || 1)));
+        weekTotals[w - 1] += Number(e.total_amount || 0);
+      }
+      this.instances.expWeeks = new Chart(weekCanvas, {
+        type: "bar",
+        data: {
+          labels: ["Week 1 (1–7)", "Week 2 (8–14)", "Week 3 (15–21)", "Week 4 (22–End)"],
+          datasets: [
+            {
+              label: "Expense (₹)",
+              data: weekTotals,
+              backgroundColor: colors.palette.slice(0, 4),
+              borderRadius: 10,
+            },
+          ],
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: { legend: { display: false } },
+          scales: {
+            x: { grid: { display: false }, ticks: { font: { size: 10 }, color: tickColor } },
+            y: {
+              beginAtZero: true,
+              grid: { color: gridColor },
+              ticks: { font: { size: 10 }, color: tickColor, callback: (v) => `₹${v.toLocaleString("en-IN")}` },
+            },
+          },
+        },
+      });
+    }
+
+    // 2. Category Breakdown Doughnut
+    const catCanvas = document.getElementById("chartExpenseCategories");
+    if (catCanvas) {
+      const catMap = {};
+      for (const e of allMonthExpenses || []) {
+        const cats = e.category_amounts || {};
+        for (const [k, v] of Object.entries(cats)) {
+          catMap[k] = (catMap[k] || 0) + Number(v || 0);
+        }
+      }
+      const sorted = Object.entries(catMap).sort((a, b) => b[1] - a[1]);
+      const top = sorted.slice(0, 6);
+      const restSum = sorted.slice(6).reduce((s, [, v]) => s + v, 0);
+      if (restSum > 0) top.push(["Other Categories", restSum]);
+
+      this.instances.expCats = new Chart(catCanvas, {
+        type: "doughnut",
+        data: {
+          labels: top.length ? top.map(([k]) => k) : ["No Expense"],
+          datasets: [
+            {
+              data: top.length ? top.map(([, v]) => v) : [1],
+              backgroundColor: top.length ? [...colors.palette, "#10b981", "#f43f5e"] : ["#cbd5e1"],
+              borderWidth: 2,
+              borderColor: colors.dark ? "#0f172a" : "#ffffff",
+            },
+          ],
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          cutout: "60%",
+          plugins: {
+            legend: { position: "bottom", labels: { boxWidth: 10, font: { size: 10 }, color: tickColor } },
+          },
+        },
+      });
+    }
+
+    // 3. Monthly Expense Trend (Dec 2026 - Dec 2027)
+    const trendCanvas = document.getElementById("chartExpenseMonthlyTrend");
+    if (trendCanvas) {
+      const labels = (expenseTrends || []).map((t) => {
+        const opt = window.AppConfig.MONTH_OPTIONS.find((m) => m.value === t.month);
+        return opt ? opt.short : t.month;
+      });
+      const totals = (expenseTrends || []).map((t) => Math.round(Number(t.totalExpense || 0)));
+
+      this.instances.expTrend = new Chart(trendCanvas, {
+        type: "line",
+        data: {
+          labels,
+          datasets: [
+            {
+              label: "Monthly Expense (₹)",
+              data: totals,
+              borderColor: colors.line,
+              backgroundColor: colors.fill,
+              fill: true,
+              tension: 0.35,
+              pointRadius: 3,
+            },
+          ],
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: {
+            legend: { position: "bottom", labels: { boxWidth: 10, font: { size: 11 }, color: tickColor } },
+          },
+          scales: {
+            x: { grid: { display: false }, ticks: { font: { size: 10 }, color: tickColor } },
+            y: {
+              beginAtZero: true,
+              grid: { color: gridColor },
+              ticks: { font: { size: 10 }, color: tickColor, callback: (v) => `₹${v.toLocaleString("en-IN")}` },
+            },
+          },
+        },
+      });
+    }
+  },
 };

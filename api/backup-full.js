@@ -18,7 +18,7 @@ module.exports = async function handler(req, res) {
   try {
     const { supabase, userId } = await signInStatelessAdmin();
 
-    const [settingsRes, profilesRes, notifRes, backupsRes] = await Promise.all([
+    const [settingsRes, profilesRes, expensesRes, notifRes, backupsRes] = await Promise.all([
       supabase
         .from("mgmt_settings")
         .select("pg_name, owner_phone, client_phone, whatsapp_mode, google_backup_webhook")
@@ -32,6 +32,13 @@ module.exports = async function handler(req, res) {
         .order("billing_month", { ascending: true })
         .order("id", { ascending: true }),
       supabase
+        .from("mgmt_expenses")
+        .select("*")
+        .eq("owner_id", userId)
+        .order("billing_month", { ascending: true })
+        .order("expense_date", { ascending: true })
+        .order("id", { ascending: true }),
+      supabase
         .from("mgmt_notifications")
         .select("billing_month, title, message, target_role, category, created_at")
         .eq("owner_id", userId)
@@ -39,25 +46,26 @@ module.exports = async function handler(req, res) {
         .limit(100),
       supabase
         .from("mgmt_pdf_backups")
-        .select("billing_month, record_count, total_monthly_rent, file_name, trigger_event, created_at")
+        .select("module, billing_month, record_count, total_monthly_rent, file_name, trigger_event, created_at")
         .eq("owner_id", userId)
         .order("created_at", { ascending: false })
         .limit(100),
     ]);
 
     const firstErr =
-      settingsRes.error || profilesRes.error || notifRes.error || backupsRes.error;
+      settingsRes.error || profilesRes.error || expensesRes.error || notifRes.error || backupsRes.error;
     if (firstErr) {
       return sendJson(res, 500, { error: firstErr.message });
     }
 
     return sendJson(res, 200, {
       ok: true,
-      backupVersion: "1.0",
+      backupVersion: "1.1",
       project: "The Elite Stay PG — Management Project",
       exportedAt: new Date().toISOString(),
       settings: settingsRes.data || {},
       profiles: profilesRes.data || [],
+      expenses: expensesRes.data || [],
       notifications: notifRes.data || [],
       pdfBackups: backupsRes.data || [],
     });

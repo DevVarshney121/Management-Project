@@ -98,6 +98,28 @@ function doPost(e) {
     sheet.getRange(1, 1, rows.length, headers.length).setValues(rows);
     sheet.getRange(1, 1, 1, headers.length).setFontWeight("bold").setBackground("#0f8a5f").setFontColor("#ffffff");
 
+    // Also sync Expenses sheet if expenses are included
+    var expenses = payload.expenses || [];
+    if (expenses.length > 0) {
+      var expSheet = ss.getSheetByName("Backup_Expenses") || ss.insertSheet("Backup_Expenses");
+      expSheet.clearContents();
+      var expHeaders = [
+        "Billing Month", "Date", "Week", "Timestamp", "Email Address",
+        "Expense Frequency", "Submitted By", "Total Amount (Rs)", "Category Breakdown", "Receipt URL", "Notes"
+      ];
+      var expRows = [expHeaders];
+      for (var j = 0; j < expenses.length; j++) {
+        var ex = expenses[j];
+        expRows.push([
+          ex.billing_month || "", ex.expense_date || "", ex.week_number || 1, ex.expense_timestamp || "",
+          ex.email || "", ex.expense_frequency || "", ex.submitted_by || "", Number(ex.total_amount || 0),
+          JSON.stringify(ex.category_amounts || {}), ex.receipt_url || "", ex.notes || ""
+        ]);
+      }
+      expSheet.getRange(1, 1, expRows.length, expHeaders.length).setValues(expRows);
+      expSheet.getRange(1, 1, 1, expHeaders.length).setFontWeight("bold").setBackground("#0b2c5e").setFontColor("#ffffff");
+    }
+
     return ContentService
       .createTextOutput(JSON.stringify({ ok: true, rows: profiles.length }))
       .setMimeType(ContentService.MimeType.JSON);
