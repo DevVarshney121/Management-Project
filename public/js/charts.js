@@ -323,27 +323,25 @@ window.AppCharts = {
     const tickColor = colors.dark ? "#cbd5e1" : "#475569";
     const gridColor = colors.dark ? "rgba(148, 163, 184, 0.12)" : "rgba(15, 23, 42, 0.06)";
 
-    // 1. Paid vs Partial vs Unpaid/Overdue Doughnut
+    // 1. Paid vs Partial vs Unpaid Doughnut
     const statusCanvas = document.getElementById("chartPaymentStatus");
     if (statusCanvas) {
       let paid = 0;
       let partial = 0;
       let unpaid = 0;
-      let overdue = 0;
       for (const p of payments || []) {
         if (p.payment_status === "Paid") paid += 1;
         else if (p.payment_status === "Partial") partial += 1;
-        else if (p.payment_status === "Overdue") overdue += 1;
         else unpaid += 1;
       }
       this.instances.payStatus = new Chart(statusCanvas, {
         type: "doughnut",
         data: {
-          labels: ["Paid", "Partial", "Unpaid", "Overdue"],
+          labels: ["Paid", "Partial", "Unpaid"],
           datasets: [
             {
-              data: [paid, partial, unpaid, overdue],
-              backgroundColor: ["#10b981", "#f59e0b", "#64748b", "#ef4444"],
+              data: [paid, partial, unpaid],
+              backgroundColor: ["#10b981", "#f59e0b", "#ef4444"],
               borderWidth: 2,
               borderColor: colors.dark ? "#0f172a" : "#ffffff",
             },

@@ -159,10 +159,10 @@ function doPost(e) {
       var paySheet = ss.getSheetByName("Backup_Payments") || ss.insertSheet("Backup_Payments");
       paySheet.clearContents();
       var payHeaders = [
-        "Billing Month", "Timestamp", "Email Address", "Student or Employee", "Full Name",
+        "Billing Month", "Timestamp", "Email Address", "Are you a Student or Employee", "Full Name",
         "Mobile Number", "Room Number", "Room Type", "Fee Month", "Monthly Rent",
-        "Amount Type", "Amount Paid", "Balance Due", "Penalty", "Delay Days",
-        "Status", "Payment Date", "Due Date", "Payment Mode", "Payment Screenshot / Receipt", "Rating", "Notes"
+        "Amount Type", "Amount Paid", "Balance Due",
+        "Status", "Payment Date", "Payment Mode", "Payment Screenshot / Receipt", "Rating", "Custom Fields", "Notes"
       ];
       var payRows = [payHeaders];
       for (var pIdx = 0; pIdx < payments.length; pIdx++) {
@@ -172,9 +172,9 @@ function doPost(e) {
           py.billing_month || "", py.payment_timestamp || "", py.email || "", py.resident_type || "",
           py.full_name || "", py.mobile_number || "", py.room_number || "", py.room_type || "",
           py.fee_month_label || "", Number(py.monthly_rent || 0), py.amount_type || "",
-          Number(py.amount_paid || 0), bal, Number(py.penalty_amount || 0), Number(py.delay_days || 0),
-          py.payment_status || "", py.payment_date || "", py.due_date || "", py.payment_mode || "",
-          py.receipt_url || "", Number(py.rating || 0), py.notes || ""
+          Number(py.amount_paid || 0), bal,
+          py.payment_status || "", py.payment_date || "", py.payment_mode || "",
+          py.receipt_url || "", Number(py.rating || 0), JSON.stringify(py.custom_fields || {}), py.notes || ""
         ]);
       }
       paySheet.getRange(1, 1, payRows.length, payHeaders.length).setValues(payRows);

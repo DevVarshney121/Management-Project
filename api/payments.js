@@ -3,7 +3,7 @@ const { requireAuth } = require("../lib/auth");
 const { signInStatelessAdmin } = require("../lib/supabase");
 const { syncProfilesToGoogleSheet } = require("../lib/googleSync");
 
-const ALLOWED_STATUS = new Set(["Paid", "Partial", "Unpaid", "Overdue"]);
+const ALLOWED_STATUS = new Set(["Paid", "Partial", "Unpaid"]);
 const MONTH_SHORT_NAMES = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 function num(val) {
@@ -28,53 +28,39 @@ function getFeeShort(monthStr) {
   return MONTH_SHORT_NAMES[(m - 1 + 12) % 12] || "Dec";
 }
 
-function computeDelayAndStatus({
-  billingMonth,
-  dueDate,
-  paymentDate,
-  monthlyRent,
-  amountPaid,
-  penaltyPerDay,
-  manualPenalty,
-  explicitStatus,
-}) {
+function cleanCustomFields(raw) {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
+  const out = {};
+  for (const [k, v] of Object.entries(raw)) {
+    const key = String(k || "").trim().slice(0, 60);
+    if (!key) continue;
+    out[key] = v === null || v === undefined ? "" : String(v).trim().slice(0, 400);
+  }
+  return out;
+}
+
+function computeStatusOnly({ billingMonth, dueDate, monthlyRent, amountPaid, explicitStatus }) {
   const due = cleanDate(dueDate) || `${billingMonth}-05`;
   const paidAmt = num(amountPaid);
   const rentAmt = num(monthlyRent);
-  const balance = Math.max(0, rentAmt - paidAmt);
 
-  // Determine comparison date (payment_date if paid, else today)
-  const compareRef = paymentDate ? new Date(`${paymentDate}T00:00:00`) : new Date();
-  const dueRef = new Date(`${due}T00:00:00`);
-  const diffDaysRaw = Math.floor((compareRef.getTime() - dueRef.getTime()) / (1000 * 60 * 60 * 24));
-  const computedDelay = balance > 0 && diffDaysRaw > 0 ? diffDaysRaw : 0;
-
-  let status = explicitStatus && ALLOWED_STATUS.has(explicitStatus) ? explicitStatus : null;
+  let status = explicitStatus === "Overdue" ? "Unpaid" : explicitStatus && ALLOWED_STATUS.has(explicitStatus) ? explicitStatus : null;
   if (!status) {
     if (rentAmt > 0 && paidAmt >= rentAmt) status = "Paid";
     else if (paidAmt > 0 && paidAmt < rentAmt) status = "Partial";
-    else if (computedDelay > 0) status = "Overdue";
     else status = "Unpaid";
   }
-
-  const perDay = num(penaltyPerDay);
-  const penaltyAmt =
-    manualPenalty !== undefined && manualPenalty !== null && manualPenalty !== ""
-      ? num(manualPenalty)
-      : status === "Paid"
-      ? 0
-      : Math.round(computedDelay * perDay);
 
   return {
     due_date: due,
     payment_status: status,
-    delay_days: computedDelay,
-    penalty_per_day: perDay || 100,
-    penalty_amount: penaltyAmt,
+    delay_days: 0,
+    penalty_per_day: 0,
+    penalty_amount: 0,
   };
 }
 
-function mapPaymentPayload(item, userId, fallbackMonth, defaultDueDay = 5, defaultPenaltyPerDay = 100) {
+function mapPaymentPayload(item, userId, fallbackMonth, defaultDueDay = 5) {
   const billingMonth = /^\d{4}-\d{2}$/.test(String(item?.billing_month || ""))
     ? String(item.billing_month)
     : fallbackMonth;
@@ -89,21 +75,13 @@ function mapPaymentPayload(item, userId, fallbackMonth, defaultDueDay = 5, defau
   const monthlyRent = num(item?.monthly_rent);
   const amountPaid = num(item?.amount_paid);
 
-  const calc = computeDelayAndStatus({
+  const calc = computeStatusOnly({
     billingMonth,
     dueDate: item?.due_date || defaultDueDate,
-    paymentDate: rawPaymentDate,
     monthlyRent,
     amountPaid,
-    penaltyPerDay: item?.penalty_per_day ?? defaultPenaltyPerDay,
-    manualPenalty: item?.penalty_amount,
     explicitStatus: item?.payment_status,
   });
-
-  const delayDays =
-    item?.delay_days !== undefined && item?.delay_days !== null && item?.delay_days !== ""
-      ? Math.max(0, Math.floor(Number(item.delay_days) || 0))
-      : calc.delay_days;
 
   const ratingVal = Math.min(5, Math.max(0, Number(item?.rating || 0)));
 
@@ -127,12 +105,13 @@ function mapPaymentPayload(item, userId, fallbackMonth, defaultDueDay = 5, defau
     due_date: calc.due_date,
     payment_mode: String(item?.payment_mode || (calc.payment_status === "Paid" ? "UPI" : "Pending")).trim(),
     payment_status: calc.payment_status,
-    penalty_amount: calc.penalty_amount,
-    penalty_per_day: calc.penalty_per_day,
-    delay_days: delayDays,
+    penalty_amount: 0,
+    penalty_per_day: 0,
+    delay_days: 0,
     receipt_url: String(item?.receipt_url || "").trim(),
     rating: Math.round(ratingVal * 10) / 10,
     notes: String(item?.notes || "").trim(),
+    custom_fields: cleanCustomFields(item?.custom_fields),
     updated_at: new Date().toISOString(),
   };
 }
@@ -253,47 +232,9 @@ module.exports = async function handler(req, res) {
         return sendJson(res, 201, { ok: true, inserted: insertedRows.length, payments: insertedRows });
       }
 
-      // Action B: Auto-Calculate Delay Days & Penalty for all Unpaid/Overdue/Partial rows in month
+      // Action B: Penalty feature removed by user — always keep zero penalty
       if (body?.action === "apply_penalties") {
-        const refDate = cleanDate(body?.as_of_date) || new Date().toISOString().slice(0, 10);
-        const rate = num(body?.penalty_per_day ?? penaltyRate);
-        const { data: rows, error: rErr } = await supabase
-          .from("mgmt_payments")
-          .select("*")
-          .eq("owner_id", userId)
-          .eq("billing_month", fallbackMonth);
-
-        if (rErr) return sendJson(res, 500, { error: rErr.message });
-
-        let updatedCount = 0;
-        for (const r of rows || []) {
-          if (r.payment_status === "Paid" || Number(r.amount_paid || 0) >= Number(r.monthly_rent || 0)) continue;
-          const due = r.due_date || `${fallbackMonth}-${String(dueDay).padStart(2, "0")}`;
-          const diffDays = Math.max(
-            0,
-            Math.floor((new Date(`${refDate}T00:00:00`).getTime() - new Date(`${due}T00:00:00`).getTime()) / 86400000)
-          );
-          if (diffDays <= 0) continue;
-
-          const newPenalty = Math.round(diffDays * rate);
-          await supabase
-            .from("mgmt_payments")
-            .update({
-              delay_days: diffDays,
-              penalty_per_day: rate,
-              penalty_amount: newPenalty,
-              payment_status: Number(r.amount_paid || 0) > 0 ? "Partial" : "Overdue",
-              updated_at: new Date().toISOString(),
-            })
-            .eq("id", r.id)
-            .eq("owner_id", userId);
-          updatedCount += 1;
-        }
-
-        if (updatedCount > 0) {
-          await syncProfilesToGoogleSheet(supabase, userId);
-        }
-        return sendJson(res, 200, { ok: true, updatedCount });
+        return sendJson(res, 200, { ok: true, updatedCount: 0, disabled: true });
       }
 
       // Action C: Create 1 or Batch Payments
@@ -345,8 +286,8 @@ module.exports = async function handler(req, res) {
         .eq("owner_id", userId)
         .maybeSingle();
 
-      // Quick 1-click Mark Paid shortcut
-      if (body?.quickMarkPaid) {
+      // Quick 1-click Mark Paid / Mark Unpaid toggle (NO popup)
+      if (body?.quickMarkPaid || body?.quickMarkUnpaid) {
         const { data: existing } = await supabase
           .from("mgmt_payments")
           .select("*")
@@ -356,15 +297,26 @@ module.exports = async function handler(req, res) {
 
         if (!existing) return sendJson(res, 404, { error: "Payment record not found." });
 
-        const targetPaid =
-          body.amount_paid !== undefined ? num(body.amount_paid) : num(existing.monthly_rent) + num(existing.penalty_amount);
+        const isUnpaidToggle = Boolean(body?.quickMarkUnpaid);
+        const targetPaid = isUnpaidToggle
+          ? 0
+          : body.amount_paid !== undefined
+          ? num(body.amount_paid)
+          : num(existing.monthly_rent);
+
         const { data: updated, error: uErr } = await supabase
           .from("mgmt_payments")
           .update({
             amount_paid: targetPaid,
-            payment_status: "Paid",
-            payment_date: cleanDate(body?.payment_date) || new Date().toISOString().slice(0, 10),
-            payment_mode: String(body?.payment_mode || (existing.payment_mode === "Pending" ? "UPI" : existing.payment_mode)),
+            payment_status: isUnpaidToggle ? "Unpaid" : "Paid",
+            penalty_amount: 0,
+            delay_days: 0,
+            payment_date: isUnpaidToggle
+              ? null
+              : cleanDate(body?.payment_date) || new Date().toISOString().slice(0, 10),
+            payment_mode: isUnpaidToggle
+              ? "Pending"
+              : String(body?.payment_mode || (existing.payment_mode === "Pending" ? "UPI" : existing.payment_mode)),
             updated_at: new Date().toISOString(),
           })
           .eq("id", id)
@@ -377,8 +329,10 @@ module.exports = async function handler(req, res) {
         await supabase.from("mgmt_notifications").insert({
           owner_id: userId,
           billing_month: updated.billing_month,
-          title: `Rent Marked Paid: ${updated.full_name}`,
-          message: `${updated.full_name} (Room ${updated.room_number}) marked PAID (Rs. ${Number(updated.amount_paid || 0).toLocaleString("en-IN")}).`,
+          title: isUnpaidToggle ? `Rent Marked Unpaid: ${updated.full_name}` : `Rent Marked Paid: ${updated.full_name}`,
+          message: isUnpaidToggle
+            ? `${updated.full_name} (Room ${updated.room_number}) marked UNPAID (Rs. ${Number(updated.monthly_rent || 0).toLocaleString("en-IN")} due).`
+            : `${updated.full_name} (Room ${updated.room_number}) marked PAID (Rs. ${Number(updated.amount_paid || 0).toLocaleString("en-IN")}).`,
           target_role: "both",
           category: "payment",
         });

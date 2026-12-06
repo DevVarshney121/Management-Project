@@ -17,7 +17,7 @@ module.exports = async function handler(req, res) {
       const { supabase, userId } = await signInStatelessAdmin();
       const { data, error } = await supabase
         .from("mgmt_settings")
-        .select("id, pg_name, owner_phone, client_phone, whatsapp_mode, google_backup_webhook, brevo_api_key, mail_from_email, expense_columns, expense_owners, payment_due_day, payment_penalty_per_day, updated_at")
+        .select("id, pg_name, owner_phone, client_phone, whatsapp_mode, google_backup_webhook, brevo_api_key, mail_from_email, expense_columns, expense_owners, payment_columns, payment_due_day, payment_penalty_per_day, updated_at")
         .eq("owner_id", userId)
         .maybeSingle();
 
@@ -119,6 +119,28 @@ module.exports = async function handler(req, res) {
         }
       }
 
+      if (body.payment_columns !== undefined) {
+        if (body.payment_columns === null) {
+          updates.payment_columns = null;
+        } else if (Array.isArray(body.payment_columns)) {
+          const seen = new Set();
+          updates.payment_columns = body.payment_columns
+            .map((col) => ({
+              key: String(col?.key || "").trim().replace(/[^a-zA-Z0-9_]/g, "_"),
+              label: String(col?.label || "").trim(),
+              type: ["text", "number", "date"].includes(col?.type) ? col.type : "text",
+              custom: Boolean(col?.custom),
+              locked: Boolean(col?.locked),
+            }))
+            .filter((col) => {
+              if (!col.key || !col.label || seen.has(col.key.toLowerCase())) return false;
+              seen.add(col.key.toLowerCase());
+              return true;
+            })
+            .slice(0, 40);
+        }
+      }
+
       if (body.payment_due_day !== undefined) {
         const d = Math.floor(Number(body.payment_due_day));
         if (d >= 1 && d <= 28) updates.payment_due_day = d;
@@ -156,7 +178,7 @@ module.exports = async function handler(req, res) {
         .from("mgmt_settings")
         .update(updates)
         .eq("owner_id", userId)
-        .select("id, pg_name, owner_phone, client_phone, whatsapp_mode, google_backup_webhook, brevo_api_key, mail_from_email, expense_columns, expense_owners, payment_due_day, payment_penalty_per_day, updated_at")
+        .select("id, pg_name, owner_phone, client_phone, whatsapp_mode, google_backup_webhook, brevo_api_key, mail_from_email, expense_columns, expense_owners, payment_columns, payment_due_day, payment_penalty_per_day, updated_at")
         .single();
 
       if (error) return sendJson(res, 500, { error: error.message });

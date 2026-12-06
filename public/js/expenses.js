@@ -232,6 +232,7 @@ window.AppExpenses = {
 
     const isAdmin = window.AppState.role === "admin";
     const isTableMode = window.AppState.expenseViewMode === "table";
+    const showCharts = Boolean(window.AppState.showExpenseCharts);
     const month = window.AppState.month;
     const monthLabel = window.AppUtils.getMonthLabel(month);
     const allMonthExpenses = window.AppState.expenses || [];
@@ -282,6 +283,10 @@ window.AppExpenses = {
                 <i class="bi bi-table me-1"></i>Quick View
               </button>
             </div>
+
+            <button type="button" id="toggleExpChartsBtn" class="btn btn-sm px-2 py-1 ${showCharts ? "btn-dark-pill" : "btn-glass-soft"}">
+              <i class="bi bi-bar-chart-line me-1"></i>${showCharts ? "Hide Charts" : "Charts"}
+            </button>
 
             <button type="button" id="toggleExpSavedBtn" class="btn btn-glass-soft btn-sm fav-btn px-2 py-1 ${f.favoritesOnly ? "is-saved" : ""}">
               <i class="bi ${f.favoritesOnly ? "bi-bookmark-fill" : "bi-bookmark"} me-1"></i>Saved (${savedCount})
@@ -425,6 +430,9 @@ window.AppExpenses = {
             </div>
           </div>
 
+          ${
+            showCharts
+              ? `
           <!-- Expense Charts + Admin PDF Vault -->
           <div class="charts-grid mb-3">
             <div class="glass-card p-3">
@@ -500,6 +508,9 @@ window.AppExpenses = {
                 : ""
             }
           </div>
+          `
+              : ""
+          }
         `
           : ""
       }
@@ -596,7 +607,7 @@ window.AppExpenses = {
 
     this.bindEvents();
     this.ensureCompareMonthsLoaded();
-    if (!isTableMode) {
+    if (!isTableMode && showCharts) {
       window.AppCharts.renderExpenseCharts(allMonthExpenses, window.AppState.expenseTrends);
     } else {
       window.AppCharts.destroyAll();
@@ -1521,6 +1532,16 @@ window.AppExpenses = {
         window.AppState.expenseViewMode = btn.dataset.expView;
         rerender();
       });
+    });
+
+    document.getElementById("toggleExpChartsBtn")?.addEventListener("click", () => {
+      if (window.AppState.expenseViewMode === "table") {
+        window.AppState.expenseViewMode = "cards";
+        window.AppState.showExpenseCharts = true;
+      } else {
+        window.AppState.showExpenseCharts = !window.AppState.showExpenseCharts;
+      }
+      rerender();
     });
 
     document.querySelectorAll("[data-exp-period]").forEach((btn) => {

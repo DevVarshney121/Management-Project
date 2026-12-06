@@ -21,7 +21,7 @@ module.exports = async function handler(req, res) {
     const [settingsRes, profilesRes, expensesRes, paymentsRes, notifRes, backupsRes] = await Promise.all([
       supabase
         .from("mgmt_settings")
-        .select("pg_name, owner_phone, client_phone, whatsapp_mode, google_backup_webhook, expense_columns, expense_owners, payment_due_day, payment_penalty_per_day")
+        .select("pg_name, owner_phone, client_phone, whatsapp_mode, google_backup_webhook, expense_columns, expense_owners, payment_columns, payment_due_day, payment_penalty_per_day")
         .eq("owner_id", userId)
         .maybeSingle(),
       supabase

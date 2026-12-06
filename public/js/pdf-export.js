@@ -1527,25 +1527,23 @@ window.AppExport = {
     let expectedRent = 0;
     let totalCollected = 0;
     let totalBalance = 0;
-    let totalPenalty = 0;
     let paidCount = 0;
     let partialCount = 0;
     let unpaidCount = 0;
     let ratingSum = 0;
     let ratingCount = 0;
     const roomTotals = {};
+    const roomStats = {};
     const modeTotals = {};
 
     for (const p of entries || []) {
       const rent = Number(p.monthly_rent || 0);
       const paid = Number(p.amount_paid || 0);
-      const pen = Number(p.penalty_amount || 0);
       const bal = Math.max(0, rent - paid);
 
       expectedRent += rent;
       totalCollected += paid;
       totalBalance += bal;
-      totalPenalty += pen;
 
       if (p.payment_status === "Paid") paidCount += 1;
       else if (p.payment_status === "Partial") partialCount += 1;
@@ -1559,6 +1557,11 @@ window.AppExport = {
 
       const rType = p.room_type || "Other";
       roomTotals[rType] = (roomTotals[rType] || 0) + paid;
+      if (!roomStats[rType]) roomStats[rType] = { count: 0, expected: 0, collected: 0, pending: 0 };
+      roomStats[rType].count += 1;
+      roomStats[rType].expected += rent;
+      roomStats[rType].collected += paid;
+      roomStats[rType].pending += bal;
 
       const pMode = p.payment_mode || "UPI";
       modeTotals[pMode] = (modeTotals[pMode] || 0) + paid;
@@ -1569,12 +1572,12 @@ window.AppExport = {
       expectedRent,
       totalCollected,
       totalBalance,
-      totalPenalty,
       paidCount,
       partialCount,
       unpaidCount,
       avgRating,
       roomTotals,
+      roomStats,
       modeTotals,
     };
   },
@@ -1606,6 +1609,7 @@ window.AppExport = {
 
     const bodyRows = list.map((p, idx) => {
       const bal = Math.max(0, Number(p.monthly_rent || 0) - Number(p.amount_paid || 0));
+      const statusLabel = p.payment_status === "Overdue" ? "Unpaid" : (p.payment_status || "Paid");
       return [
         idx + 1,
         p.full_name || "-",
@@ -1614,8 +1618,7 @@ window.AppExport = {
         window.AppUtils.formatRs(p.monthly_rent),
         window.AppUtils.formatRs(p.amount_paid),
         window.AppUtils.formatRs(bal),
-        Number(p.penalty_amount || 0) > 0 ? `${window.AppUtils.formatRs(p.penalty_amount)} (${p.delay_days || 0}d)` : "-",
-        p.payment_status || "Paid",
+        statusLabel,
         p.payment_mode || "-",
         p.payment_date ? window.AppUtils.formatDate(p.payment_date) : "-",
         p.rating ? `${p.rating}/5` : "-",
@@ -1624,9 +1627,9 @@ window.AppExport = {
 
     doc.autoTable({
       startY: 38,
-      head: [["#", "Resident Name", "Mobile", "Room", "Rent", "Paid", "Due", "Penalty", "Status", "Mode", "Pay Date", "Rating"]],
-      body: bodyRows.length ? bodyRows : [["-", "No payment records for this month", "-", "-", "-", "-", "-", "-", "-", "-", "-", "-"]],
-      styles: { fontSize: 7.2, cellPadding: 2, overflow: "linebreak" },
+      head: [["#", "Resident Name", "Mobile", "Room", "Rent", "Paid", "Due", "Status", "Mode", "Pay Date", "Rating"]],
+      body: bodyRows.length ? bodyRows : [["-", "No payment records for this month", "-", "-", "-", "-", "-", "-", "-", "-", "-"]],
+      styles: { fontSize: 7.4, cellPadding: 2, overflow: "linebreak" },
       headStyles: { fillColor: [11, 44, 94], textColor: 255, fontStyle: "bold" },
       alternateRowStyles: { fillColor: [248, 250, 252] },
       margin: { left: 12, right: 12 },
@@ -1639,7 +1642,7 @@ window.AppExport = {
     doc.setFont("helvetica", "bold");
     doc.setFontSize(9.5);
     doc.text(
-      `Expected Rent: ${window.AppUtils.formatRs(sum.expectedRent)}   |   Collected: ${window.AppUtils.formatRs(sum.totalCollected)}   |   Balance Due: ${window.AppUtils.formatRs(sum.totalBalance)}   |   Penalty: ${window.AppUtils.formatRs(sum.totalPenalty)}   |   Avg Rating: ${sum.avgRating}/5`,
+      `Expected Rent: ${window.AppUtils.formatRs(sum.expectedRent)}   |   Collected: ${window.AppUtils.formatRs(sum.totalCollected)}   |   Balance Due: ${window.AppUtils.formatRs(sum.totalBalance)}   |   Avg Rating: ${sum.avgRating}/5`,
       148,
       y + 11,
       { align: "center" }
@@ -1677,16 +1680,15 @@ window.AppExport = {
     doc.setTextColor(11, 44, 94);
     doc.setFont("helvetica", "bold");
     doc.setFontSize(10);
-    doc.text("1. Payment Collection KPIs, Paid vs Unpaid & Penalty Overview", 12, 41);
+    doc.text("1. Payment Collection KPIs & Paid vs Unpaid Overview", 12, 41);
 
     doc.autoTable({
       startY: 44,
-      head: [["Expected Rent", "Total Collected", "Pending Balance", "Total Penalty", "Paid Count", "Partial", "Unpaid / Overdue", "Avg Rating"]],
+      head: [["Expected Rent", "Total Collected", "Pending Balance", "Paid Count", "Partial", "Unpaid", "Avg Rating"]],
       body: [[
         window.AppUtils.formatRs(sum.expectedRent),
         `${window.AppUtils.formatRs(sum.totalCollected)} (${colRate}%)`,
         window.AppUtils.formatRs(sum.totalBalance),
-        window.AppUtils.formatRs(sum.totalPenalty),
         sum.paidCount,
         sum.partialCount,
         sum.unpaidCount,
@@ -1701,20 +1703,22 @@ window.AppExport = {
     doc.setTextColor(11, 44, 94);
     doc.setFont("helvetica", "bold");
     doc.setFontSize(10);
-    doc.text("2. Room Sharing Collection & Payment Mode Breakdown", 12, nextY);
+    doc.text("2. Room Sharing Collection (Single / Double / Triple / Four) & Payment Mode Breakdown", 12, nextY);
 
-    const roomRows = Object.entries(sum.roomTotals).map(([rt, amt]) => [
+    const roomRows = Object.entries(sum.roomStats).map(([rt, st]) => [
       rt,
-      list.filter((p) => (p.room_type || "Other") === rt).length,
-      window.AppUtils.formatRs(amt),
+      st.count,
+      window.AppUtils.formatRs(st.expected),
+      window.AppUtils.formatRs(st.collected),
+      window.AppUtils.formatRs(st.pending),
     ]);
     doc.autoTable({
       startY: nextY + 3,
-      head: [["Room Type", "Residents", "Amount Collected"]],
-      body: roomRows.length ? roomRows : [["-", 0, "Rs. 0"]],
-      styles: { fontSize: 7.5, cellPadding: 2 },
+      head: [["Room Type", "Res", "Expected", "Collected", "Pending"]],
+      body: roomRows.length ? roomRows : [["-", 0, "Rs. 0", "Rs. 0", "Rs. 0"]],
+      styles: { fontSize: 7.3, cellPadding: 2 },
       headStyles: { fillColor: [15, 138, 95], textColor: 255, fontStyle: "bold" },
-      margin: { left: 12, right: 155 },
+      margin: { left: 12, right: 138 },
     });
 
     const modeRows = Object.entries(sum.modeTotals).map(([md, amt]) => [
@@ -1728,7 +1732,7 @@ window.AppExport = {
       body: modeRows.length ? modeRows : [["-", 0, "Rs. 0"]],
       styles: { fontSize: 7.5, cellPadding: 2 },
       headStyles: { fillColor: [37, 99, 235], textColor: 255, fontStyle: "bold" },
-      margin: { left: 152, right: 12 },
+      margin: { left: 168, right: 12 },
     });
 
     if (meta.compareSummary && meta.compareSummary.labelA && meta.compareSummary.labelB) {
@@ -1745,7 +1749,6 @@ window.AppExport = {
         body: [
           ["Collected Rent", window.AppUtils.formatRs(cs.collectedA), window.AppUtils.formatRs(cs.collectedB), cs.diffLabel],
           ["Pending Balance", window.AppUtils.formatRs(cs.balanceA), window.AppUtils.formatRs(cs.balanceB), cs.balDiffLabel],
-          ["Late Penalty", window.AppUtils.formatRs(cs.penaltyA), window.AppUtils.formatRs(cs.penaltyB), "-"],
         ],
         styles: { fontSize: 7.4, cellPadding: 2 },
         headStyles: { fillColor: [30, 41, 59], textColor: 255, fontStyle: "bold" },
@@ -1761,6 +1764,7 @@ window.AppExport = {
 
     const ledgerRows = list.map((p, idx) => {
       const bal = Math.max(0, Number(p.monthly_rent || 0) - Number(p.amount_paid || 0));
+      const statusLabel = p.payment_status === "Overdue" ? "Unpaid" : (p.payment_status || "Paid");
       return [
         idx + 1,
         p.full_name || "-",
@@ -1771,8 +1775,7 @@ window.AppExport = {
         window.AppUtils.formatRs(p.monthly_rent),
         window.AppUtils.formatRs(p.amount_paid),
         bal > 0 ? window.AppUtils.formatRs(bal) : "-",
-        Number(p.penalty_amount || 0) > 0 ? `${window.AppUtils.formatRs(p.penalty_amount)} (${p.delay_days || 0}d)` : "-",
-        p.payment_status || "Paid",
+        statusLabel,
         p.payment_date ? window.AppUtils.formatDate(p.payment_date) : "-",
         p.rating || "-",
         p.receipt_url || "-",
@@ -1781,9 +1784,9 @@ window.AppExport = {
 
     doc.autoTable({
       startY: 20,
-      head: [["#", "Name", "Type", "Mobile", "Room", "Amt Type", "Rent", "Paid", "Due", "Penalty", "Status", "Pay Date", "Rate", "Receipt URL"]],
-      body: ledgerRows.length ? ledgerRows : [["-", "No records", "-", "-", "-", "-", "-", "-", "-", "-", "-", "-", "-", "-"]],
-      styles: { fontSize: 6.4, cellPadding: 1.7, overflow: "linebreak" },
+      head: [["#", "Name", "Type", "Mobile", "Room", "Amt Type", "Rent", "Paid", "Due", "Status", "Pay Date", "Rate", "Receipt URL"]],
+      body: ledgerRows.length ? ledgerRows : [["-", "No records", "-", "-", "-", "-", "-", "-", "-", "-", "-", "-", "-"]],
+      styles: { fontSize: 6.5, cellPadding: 1.7, overflow: "linebreak" },
       headStyles: { fillColor: [11, 44, 94], textColor: 255, fontStyle: "bold" },
       alternateRowStyles: { fillColor: [248, 250, 252] },
       margin: { left: 12, right: 12 },
@@ -1800,6 +1803,23 @@ window.AppExport = {
     const pgName = meta.pgName || "The Elite Stay PG";
     const periodLabel = meta.periodLabel || window.AppUtils.getMonthLabel(month);
     const sum = this.summarizePayments(list);
+    const schemaCols = window.AppPayments?.getColumnsSchema ? window.AppPayments.getColumnsSchema() : [
+      { key: "payment_timestamp", label: "Timestamp" },
+      { key: "email", label: "Email Address" },
+      { key: "resident_type", label: "Are you a Student or Employee" },
+      { key: "full_name", label: "Full Name" },
+      { key: "mobile_number", label: "Mobile Number" },
+      { key: "room_number", label: "Room Number" },
+      { key: "room_type", label: "Room Type" },
+      { key: "fee_month_label", label: "Fee Month" },
+      { key: "monthly_rent", label: "Monthly Rent" },
+      { key: "amount_type", label: "Amount Type" },
+      { key: "amount_paid", label: "Amount Paid" },
+      { key: "payment_date", label: "Payment Date" },
+      { key: "payment_mode", label: "Payment Mode" },
+      { key: "receipt_url", label: "Payment Screenshot / Receipt" },
+      { key: "rating", label: "Rating" },
+    ];
 
     doc.setFillColor(20, 83, 45);
     doc.roundedRect(12, 10, 396, 18, 3, 3, "F");
@@ -1810,58 +1830,54 @@ window.AppExport = {
     doc.setFont("helvetica", "normal");
     doc.setFontSize(8.5);
     doc.text(
-      `Workbook: Payment_Sheet_${month} | Entries: ${list.length} | Collected: ${window.AppUtils.formatRs(sum.totalCollected)} | Due: ${window.AppUtils.formatRs(sum.totalBalance)} | Penalty: ${window.AppUtils.formatRs(sum.totalPenalty)}`,
+      `Workbook: Payment_Sheet_${month} | Entries: ${list.length} | Collected: ${window.AppUtils.formatRs(sum.totalCollected)} | Balance Due: ${window.AppUtils.formatRs(sum.totalBalance)} | Columns: ${schemaCols.length}`,
       18,
       24.5
     );
 
-    const headRow = [
-      "S.No.", "Timestamp", "Email Address", "Student / Emp", "Full Name", "Mobile Number",
-      "Room No.", "Room Type", "Fee Month", "Monthly Rent", "Amount Type", "Amount Paid",
-      "Balance Due", "Penalty", "Delay Days", "Status", "Payment Date", "Payment Mode",
-      "Payment Screenshot / Receipt", "Rating",
-    ];
+    const headRow = ["S.No.", ...schemaCols.map((c) => c.label), "Balance Due", "Status"];
+
+    const readColCell = (p, col) => {
+      if (col.isCustom) return String(p.custom_fields?.[col.key] ?? "-");
+      switch (col.key) {
+        case "payment_timestamp": return window.AppUtils.formatDateTime(p.payment_timestamp);
+        case "monthly_rent":
+        case "amount_paid": return Number(p[col.key] || 0).toLocaleString("en-IN");
+        case "payment_date": return p.payment_date || "-";
+        case "rating": return p.rating || "-";
+        case "fee_month_label": return p.fee_month_label || month;
+        default: return p[col.key] || "-";
+      }
+    };
 
     const bodyRows = list.map((p, idx) => {
       const bal = Math.max(0, Number(p.monthly_rent || 0) - Number(p.amount_paid || 0));
+      const statusLabel = p.payment_status === "Overdue" ? "Unpaid" : (p.payment_status || "Paid");
       return [
         idx + 1,
-        window.AppUtils.formatDateTime(p.payment_timestamp),
-        p.email || "-",
-        p.resident_type || "Student",
-        p.full_name || "-",
-        p.mobile_number || "-",
-        p.room_number || "-",
-        p.room_type || "-",
-        p.fee_month_label || month,
-        Number(p.monthly_rent || 0).toLocaleString("en-IN"),
-        p.amount_type || "Monthly Rent",
-        Number(p.amount_paid || 0).toLocaleString("en-IN"),
+        ...schemaCols.map((c) => readColCell(p, c)),
         bal > 0 ? bal.toLocaleString("en-IN") : "0",
-        Number(p.penalty_amount || 0).toLocaleString("en-IN"),
-        p.delay_days || 0,
-        p.payment_status || "Paid",
-        p.payment_date || "-",
-        p.payment_mode || "-",
-        p.receipt_url || "-",
-        p.rating || "-",
+        statusLabel,
       ];
     });
 
     const totalRow = [
-      "TOTAL", `${list.length} Rows`, "-", "-", "-", "-", "-", "-", "-",
-      sum.expectedRent.toLocaleString("en-IN"), "-",
-      sum.totalCollected.toLocaleString("en-IN"),
+      "TOTAL",
+      ...schemaCols.map((c) => {
+        if (c.key === "payment_timestamp") return `${list.length} Rows`;
+        if (c.key === "monthly_rent") return sum.expectedRent.toLocaleString("en-IN");
+        if (c.key === "amount_paid") return sum.totalCollected.toLocaleString("en-IN");
+        if (c.key === "rating") return `${sum.avgRating}/5`;
+        return "-";
+      }),
       sum.totalBalance.toLocaleString("en-IN"),
-      sum.totalPenalty.toLocaleString("en-IN"),
-      "-", `${sum.paidCount} Paid / ${sum.partialCount + sum.unpaidCount} Due`, "-", "-", "-",
-      `${sum.avgRating}/5`,
+      `${sum.paidCount} Paid / ${sum.partialCount + sum.unpaidCount} Due`,
     ];
 
     doc.autoTable({
       startY: 32,
       head: [headRow],
-      body: [...(bodyRows.length ? bodyRows : [["-", "No records", "-", "-", "-", "-", "-", "-", "-", "0", "-", "0", "0", "0", "0", "-", "-", "-", "-", "-"]]), totalRow],
+      body: [...(bodyRows.length ? bodyRows : [Array(headRow.length).fill("-")]), totalRow],
       theme: "grid",
       styles: { fontSize: 6.4, cellPadding: 1.6, overflow: "linebreak", lineColor: [203, 213, 225], lineWidth: 0.2 },
       headStyles: { fillColor: [22, 101, 52], textColor: 255, fontStyle: "bold" },
@@ -2068,15 +2084,14 @@ window.AppExport = {
     const tableY = 178;
     const cols = [
       { title: "S.No.", w: 66, align: "center" },
-      { title: "Resident Name", w: 260, align: "left" },
+      { title: "Resident Name", w: 325, align: "left" },
       { title: "Mobile", w: 165, align: "center" },
       { title: "Room", w: 185, align: "center" },
       { title: "Monthly Rent", w: 160, align: "right" },
       { title: "Amount Paid", w: 165, align: "right", isPaid: true },
       { title: "Balance Due", w: 155, align: "right" },
-      { title: "Penalty", w: 145, align: "right" },
       { title: "Status", w: 145, align: "center" },
-      { title: "Mode / Date", w: 242, align: "center" },
+      { title: "Mode / Date", w: 322, align: "center" },
     ];
     const tableW = cols.reduce((s, c) => s + c.w, 0);
 
@@ -2100,6 +2115,7 @@ window.AppExport = {
       const p = list[r];
       const ry = tableY + tableHeaderH + r * rowHeight;
       const bal = Math.max(0, Number(p.monthly_rent || 0) - Number(p.amount_paid || 0));
+      const statusLabel = p.payment_status === "Overdue" ? "Unpaid" : (p.payment_status || "Paid");
       const vals = [
         String(r + 1),
         p.full_name || "-",
@@ -2108,8 +2124,7 @@ window.AppExport = {
         `₹${Number(p.monthly_rent || 0).toLocaleString("en-IN")}`,
         `₹${Number(p.amount_paid || 0).toLocaleString("en-IN")}`,
         bal > 0 ? `₹${bal.toLocaleString("en-IN")}` : "-",
-        Number(p.penalty_amount || 0) > 0 ? `₹${Number(p.penalty_amount).toLocaleString("en-IN")}` : "-",
-        p.payment_status || "Paid",
+        statusLabel,
         `${p.payment_mode || "-"} • ${p.payment_date ? window.AppUtils.formatDate(p.payment_date) : "Unpaid"}`,
       ];
 
@@ -2120,19 +2135,19 @@ window.AppExport = {
         ctx.fillRect(cx, ry, col.w, rowHeight);
         ctx.strokeStyle = "#e2e8f0";
         ctx.strokeRect(cx, ry, col.w, rowHeight);
-        const textCol = c === 8 && p.payment_status !== "Paid" ? "#dc2626" : "#0f172a";
-        drawCell(vals[c], cx, ry, col.w, rowHeight, col.align, col.isPaid || c === 8 ? "bold 16px sans-serif" : "15px sans-serif", textCol);
+        const textCol = c === 7 && statusLabel !== "Paid" ? "#dc2626" : "#0f172a";
+        drawCell(vals[c], cx, ry, col.w, rowHeight, col.align, col.isPaid || c === 7 ? "bold 16px sans-serif" : "15px sans-serif", textCol);
         cx += col.w;
       }
     }
 
-    // Bottom 3 Cards: Total Collected | Pending & Penalty | Status Count
+    // Bottom 3 Cards: Total Collected | Pending Balance | Status Count
     const footY = tableY + tableHeaderH + tableBodyH + 30;
     const gap = 22;
     const cardW = Math.floor((tableW - gap * 2) / 3);
     const cards = [
       { title: "Total Collected Rent", val: `₹${sum.totalCollected.toLocaleString("en-IN")}`, sub: `Expected: ₹${sum.expectedRent.toLocaleString("en-IN")}`, bg: "#fde68a" },
-      { title: "Pending Due & Penalty", val: `₹${(sum.totalBalance + sum.totalPenalty).toLocaleString("en-IN")}`, sub: `Due: ₹${sum.totalBalance.toLocaleString("en-IN")} | Penalty: ₹${sum.totalPenalty.toLocaleString("en-IN")}`, bg: "#ffffff" },
+      { title: "Pending Due Balance", val: `₹${sum.totalBalance.toLocaleString("en-IN")}`, sub: `Unpaid: ${sum.unpaidCount} | Partial: ${sum.partialCount}`, bg: "#ffffff" },
       { title: "Status & Avg Rating", val: `${sum.paidCount} Paid / ${sum.partialCount + sum.unpaidCount} Due`, sub: `Average Rating: ${sum.avgRating} / 5 ★`, bg: "#ffffff" },
     ];
 

@@ -49,9 +49,6 @@ function formatPaymentMessage(recipient, templateType, customText, pgName) {
   const rent = Number(recipient?.monthly_rent || 0);
   const paid = Number(recipient?.amount_paid || 0);
   const balance = Math.max(0, rent - paid);
-  const penalty = Number(recipient?.penalty_amount || 0);
-  const delayDays = Number(recipient?.delay_days || 0);
-  const totalDue = balance + penalty;
   const dueDate = recipient?.due_date || `${billingMonth}-05`;
 
   if (templateType === "custom" && customText) {
@@ -63,9 +60,7 @@ function formatPaymentMessage(recipient, templateType, customText, pgName) {
       .replace(/\{rent\}/gi, rent.toLocaleString("en-IN"))
       .replace(/\{paid\}/gi, paid.toLocaleString("en-IN"))
       .replace(/\{balance\}/gi, balance.toLocaleString("en-IN"))
-      .replace(/\{penalty\}/gi, penalty.toLocaleString("en-IN"))
-      .replace(/\{total_due\}/gi, totalDue.toLocaleString("en-IN"))
-      .replace(/\{delay_days\}/gi, String(delayDays))
+      .replace(/\{total_due\}/gi, balance.toLocaleString("en-IN"))
       .replace(/\{due_date\}/gi, dueDate)
       .replace(/\{pg_name\}/gi, pgName);
   }
@@ -74,15 +69,11 @@ function formatPaymentMessage(recipient, templateType, customText, pgName) {
     return `*${pgName} — Upcoming Month Reminder*\n\nNamaste ${name} (Room ${room}),\nAapka naya mahina *${nextMonthLabel}* 2 din mein start ho raha hai! 📅\nMonthly Rent: ₹${rent.toLocaleString("en-IN")}\nKripya samay par apna rent clear karke receipt share karein.\nDhanyawad! 🙏`;
   }
 
-  if (templateType === "penalty" || (templateType === "auto" && (penalty > 0 || delayDays > 0))) {
-    return `*${pgName} — Urgent Rent Delay & Penalty Alert*\n\nHello ${name} (Room ${room}),\nAapka *${monthLabel}* ka PG Rent *${delayDays} din* delay ho chuka hai (Due Date: ${dueDate}). ⚠️\n\n• Monthly Rent: ₹${rent.toLocaleString("en-IN")}\n• Paid So Far: ₹${paid.toLocaleString("en-IN")}\n• Pending Balance: ₹${balance.toLocaleString("en-IN")}\n• Late Penalty: ₹${penalty.toLocaleString("en-IN")}\n• *Total Payable Now: ₹${totalDue.toLocaleString("en-IN")}*\n\nKripya aaj hi payment clear karein taaki rozana ka extra penalty na bade. 🙏`;
-  }
-
   if (templateType === "paid_receipt" || (templateType === "auto" && balance <= 0)) {
     return `*${pgName} — Payment Receipt Confirmation* ✅\n\nThank you ${name} (Room ${room})!\nAapka *${monthLabel}* ka payment *₹${paid.toLocaleString("en-IN")}* (${recipient?.payment_mode || "UPI"}) receive ho gaya hai.\nStatus: *PAID*.\nHave a great stay! 😊`;
   }
 
-  return `*${pgName} — Rent Payment Reminder*\n\nHello ${name} (Room ${room}),\nAapka *${monthLabel}* ka PG Rent *₹${balance.toLocaleString("en-IN")}* abhi pending hai${penalty > 0 ? ` (+ ₹${penalty.toLocaleString("en-IN")} penalty = ₹${totalDue.toLocaleString("en-IN")})` : ""}.\nDue Date: ${dueDate}\nKripya jaldi payment karke screenshot share karein. 🙏`;
+  return `*${pgName} — Rent Payment Reminder*\n\nHello ${name} (Room ${room}),\nAapka *${monthLabel}* ka PG Rent *₹${balance.toLocaleString("en-IN")}* abhi pending hai.\nDue Date: ${dueDate}\nKripya jaldi payment karke screenshot share karein. 🙏`;
 }
 
 /**

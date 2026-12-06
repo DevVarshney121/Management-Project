@@ -1,24 +1,55 @@
 /* ==========================================================================
-   PAYMENT MANAGEMENT MODULE (PAID / UNPAID / DELAY PENALTY / 1-CLICK WHATSAPP / TWO-MONTH COMPARE)
-   - Matches Student Payment Sheet columns:
-     Timestamp, Email, Student/Employee, Full Name, Mobile Number, Room Number,
-     Room Type, Fee Month, Monthly Rent, Amount Type, Amount Paid, Payment Date,
-     Payment Mode, Payment Screenshot / Receipt, Rating
-   - Includes Delay Days & Auto Penalty Rules + Pre-Month 2-Day Reminder Alert
-   - Includes 1-Click WhatsApp & App Notification Composer (Paid / Unpaid / Penalty / Pre-Month / Custom)
-   - Includes Client Data Guide, Receipt Gallery & Detailed Two-Month Payment Comparison
-   - PNG + Normal PDF + Detailed PDF + A3 Excel Sheet PDF + Cloud Vault: Strictly Admin-Only
+   PAYMENT MANAGEMENT MODULE (PAID / UNPAID / 1-CLICK EMAIL & WHATSAPP / BILLS & RECEIPTS)
+   - Matches Student Payment Sheet 15 Columns (+ Dynamic Custom Columns Add/Delete):
+     Timestamp, Email Address, Are you a Student or Employee, Full Name, Mobile Number,
+     Room Number, Room Type, Fee Month, Monthly Rent, Amount Type, Amount Paid,
+     Payment Date, Payment Mode, Payment Screenshot / Receipt, Rating
+   - Includes Room Sharing Rent Breakdown (Single / Double / Triple / Four)
+   - Includes Payment Bill & Receipt Modal (Screenshot inside Bill popup)
+   - Includes 1-Click Paid/Unpaid Toggle (Zero Confirm Popups) + Email Already Sent Tracker
    ========================================================================== */
 
 window.AppPayments = {
   monthCompareCache: {},
   compareLoadingMonths: new Set(),
 
+  DEFAULT_PAYMENT_COLUMNS: [
+    { key: "payment_timestamp", label: "Timestamp", core: true, isCustom: false },
+    { key: "email", label: "Email Address", core: true, isCustom: false },
+    { key: "resident_type", label: "Are you a Student or Employee", core: true, isCustom: false },
+    { key: "full_name", label: "Full Name", core: true, isCustom: false },
+    { key: "mobile_number", label: "Mobile Number", core: true, isCustom: false },
+    { key: "room_number", label: "Room Number", core: true, isCustom: false },
+    { key: "room_type", label: "Room Type", core: true, isCustom: false },
+    { key: "fee_month_label", label: "Fee Month", core: true, isCustom: false },
+    { key: "monthly_rent", label: "Monthly Rent", core: true, isCustom: false },
+    { key: "amount_type", label: "Amount Type", core: true, isCustom: false },
+    { key: "amount_paid", label: "Amount Paid", core: true, isCustom: false },
+    { key: "payment_date", label: "Payment Date", core: true, isCustom: false },
+    { key: "payment_mode", label: "Payment Mode", core: true, isCustom: false },
+    { key: "receipt_url", label: "Payment Screenshot / Receipt", core: true, isCustom: false },
+    { key: "rating", label: "Rating", core: true, isCustom: false },
+  ],
+
+  getColumnsSchema() {
+    const saved = window.AppState.settings?.payment_columns;
+    if (Array.isArray(saved) && saved.length > 0) {
+      return saved
+        .filter((c) => c && c.key && c.label)
+        .map((c) => ({
+          key: String(c.key).trim(),
+          label: String(c.label).trim(),
+          core: Boolean(c.core) || String(c.key) === "full_name",
+          isCustom: Boolean(c.isCustom),
+        }));
+    }
+    return this.DEFAULT_PAYMENT_COLUMNS.map((c) => ({ ...c }));
+  },
+
   getStatusBadgeClass(status) {
     if (status === "Paid") return "pill-emerald";
     if (status === "Partial") return "pill-amber";
-    if (status === "Overdue") return "pill-rose";
-    return "pill-indigo";
+    return "pill-rose";
   },
 
   getFilteredPayments(list) {
@@ -27,9 +58,10 @@ window.AppPayments = {
 
     const filtered = (list || []).filter((p) => {
       if (f.favoritesOnly && !p.is_favorite) return false;
+      const normStatus = p.payment_status === "Overdue" ? "Unpaid" : p.payment_status;
       if (f.status === "pending_any") {
-        if (p.payment_status === "Paid") return false;
-      } else if (f.status !== "all" && p.payment_status !== f.status) {
+        if (normStatus === "Paid") return false;
+      } else if (f.status !== "all" && normStatus !== f.status) {
         return false;
       }
       if (f.residentType !== "all" && p.resident_type !== f.residentType) return false;
@@ -38,6 +70,7 @@ window.AppPayments = {
       if (f.amountType !== "all" && p.amount_type !== f.amountType) return false;
 
       if (q) {
+        const customVals = p.custom_fields && typeof p.custom_fields === "object" ? Object.values(p.custom_fields) : [];
         const hay = [
           p.full_name,
           p.mobile_number,
@@ -45,8 +78,9 @@ window.AppPayments = {
           p.room_type,
           p.email,
           p.amount_type,
-          p.payment_status,
+          normStatus,
           p.notes,
+          ...customVals,
         ]
           .join(" ")
           .toLowerCase();
@@ -57,8 +91,8 @@ window.AppPayments = {
 
     filtered.sort((a, b) => {
       if (f.sortBy === "pending_desc") {
-        const balA = Math.max(0, Number(a.monthly_rent || 0) - Number(a.amount_paid || 0)) + Number(a.penalty_amount || 0);
-        const balB = Math.max(0, Number(b.monthly_rent || 0) - Number(b.amount_paid || 0)) + Number(b.penalty_amount || 0);
+        const balA = Math.max(0, Number(a.monthly_rent || 0) - Number(a.amount_paid || 0));
+        const balB = Math.max(0, Number(b.monthly_rent || 0) - Number(b.amount_paid || 0));
         return balB - balA || b.id - a.id;
       }
       if (f.sortBy === "name") return String(a.full_name || "").localeCompare(String(b.full_name || ""));
@@ -97,9 +131,19 @@ window.AppPayments = {
     const sum = window.AppExport.summarizePayments(allMonthPayments);
     const filteredSum = window.AppExport.summarizePayments(filtered);
     const pendingList = allMonthPayments.filter((p) => p.payment_status !== "Paid");
+    const remindedList = allMonthPayments
+      .filter((p) => Boolean(p.last_reminded_at))
+      .slice()
+      .sort((a, b) => String(b.last_reminded_at || "").localeCompare(String(a.last_reminded_at || "")));
+    const showRemindedList = Boolean(window.AppState.showRemindedEmailsList);
     const savedCount = allMonthPayments.filter((p) => Boolean(p.is_favorite)).length;
     const colRate = sum.expectedRent > 0 ? Math.round((sum.totalCollected / sum.expectedRent) * 100) : 0;
     const emailProvLabel = settings?.email_provider?.label || "Preview & mailto: Mode";
+    const colsSchema = this.getColumnsSchema();
+    const rs = sum.roomStats || {};
+    const singleAmt = rs["Single"]?.collected || 0;
+    const doubleAmt = rs["Two sharing"]?.collected || 0;
+    const tripleAmt = rs["Three sharing"]?.collected || 0;
 
     container.innerHTML = `
       <!-- Clean Unified Owner Report Header & Controls (No Duplicate Buttons) -->
@@ -175,11 +219,8 @@ window.AppPayments = {
                   <button type="button" id="syncPayFromProfilesBtn" class="btn btn-glass-soft btn-sm py-1 px-2" style="font-size:11px;" title="Auto-add Unpaid entries from Resident Profiles">
                     <i class="bi bi-people-fill text-accent me-1"></i>Sync
                   </button>
-                  <button type="button" id="applyPayPenaltiesBtn" class="btn btn-glass-soft btn-sm py-1 px-2" style="font-size:11px;" title="Auto-calculate delay days & penalty">
-                    <i class="bi bi-calculator text-warning me-1"></i>Penalty (₹${Number(settings.payment_penalty_per_day || 100)}/d)
-                  </button>
-                  <button type="button" id="payPenaltySettingsBtn" class="btn btn-glass-soft btn-sm py-1 px-2" style="font-size:11px;" title="Due Day &amp; Late Penalty Settings">
-                    <i class="bi bi-sliders"></i>
+                  <button type="button" id="payManageColsBtn" class="btn btn-glass-soft btn-sm py-1 px-2" style="font-size:11px;" title="Add / Delete Payment Sheet Columns (${colsSchema.length})">
+                    <i class="bi bi-layout-three-columns text-primary me-1"></i>Columns (${colsSchema.length})
                   </button>
                 </div>`
               : ""
@@ -190,19 +231,26 @@ window.AppPayments = {
       ${
         isAdmin
           ? `
-          <!-- Single Clean 1-Click Email + WhatsApp Reminder Bar (No Repeat / Duplicate Controls) -->
+          <!-- Single Clean 1-Click Email + WhatsApp Reminder Bar + Already Sent Tracker -->
           <div class="glass-card p-3 mb-3">
             <div class="d-flex align-items-center justify-content-between gap-2 flex-wrap">
               <div>
                 <div class="fw-bold small d-flex align-items-center gap-2 flex-wrap">
                   <span><i class="bi bi-send-check-fill text-accent me-1"></i>1-Click Student Reminders (Email &amp; WhatsApp)</span>
                   <span class="pill-badge pill-indigo" style="font-size:10px;">${window.AppUtils.escapeHtml(emailProvLabel)}</span>
+                  ${
+                    remindedList.length > 0
+                      ? `<button type="button" id="toggleRemindedListBtn" class="btn btn-sm ${showRemindedList ? "btn-glass-dark" : "btn-glass-soft"} py-0 px-2" style="font-size:10px;">
+                          <i class="bi bi-envelope-check-fill text-success me-1"></i>Email Already Sent (${remindedList.length})
+                        </button>`
+                      : ""
+                  }
                 </div>
                 <div class="text-secondary mt-1" style="font-size:11px;">
                   ${
                     pendingList.length > 0
-                      ? `<strong class="text-danger">${pendingList.length} pending</strong> (Due ${window.AppUtils.formatCurrency(sum.totalBalance)} + Penalty ${window.AppUtils.formatCurrency(sum.totalPenalty)}) • Auto-skips already reminded today`
-                      : `All ${sum.paidCount} resident(s) PAID for ${window.AppUtils.escapeHtml(monthLabel)} • Send Paid Receipt, New Month Alert, or Custom Notice (Max 50/batch, No Repeat)`
+                      ? `<strong class="text-danger">${pendingList.length} pending</strong> (Due ${window.AppUtils.formatCurrency(sum.totalBalance)}) • ${remindedList.length} already emailed (click any name below to re-send)`
+                      : `All ${sum.paidCount} resident(s) PAID for ${window.AppUtils.escapeHtml(monthLabel)} • ${remindedList.length} already emailed (click any name below to re-send)`
                   }
                 </div>
               </div>
@@ -216,6 +264,29 @@ window.AppPayments = {
                 </button>
               </div>
             </div>
+
+            ${
+              showRemindedList && remindedList.length > 0
+                ? `<div class="glass-inset p-2 mt-2 pt-2 border-top border-secondary-subtle">
+                    <div class="small fw-bold mb-1 text-secondary">
+                      <i class="bi bi-check2-all text-success me-1"></i>Students with Email Already Sent (${remindedList.length}) — click any student to open &amp; re-send:
+                    </div>
+                    <div class="d-flex flex-wrap gap-1">
+                      ${remindedList
+                        .map(
+                          (rp) => `
+                        <button type="button" class="btn btn-glass-soft btn-sm py-0 px-2 pay-resend-chip" data-id="${rp.id}" style="font-size:11px;" title="Last sent: ${window.AppUtils.formatDateTime(rp.last_reminded_at)} — Click to re-send">
+                          <i class="bi bi-envelope-check-fill text-success me-1"></i><strong>${window.AppUtils.escapeHtml(rp.full_name)}</strong>
+                          <span class="text-muted ms-1">(Rm ${window.AppUtils.escapeHtml(rp.room_number || "-")})</span>
+                          <span class="text-primary ms-1">↻ Re-send</span>
+                        </button>
+                      `
+                        )
+                        .join("")}
+                    </div>
+                  </div>`
+                : ""
+            }
           </div>
         `
           : ""
@@ -242,9 +313,9 @@ window.AppPayments = {
               <div class="text-secondary" style="font-size:11px;">${sum.partialCount + sum.unpaidCount} Unpaid / Partial</div>
             </div>
             <div class="glass-card p-3">
-              <div class="text-muted fw-bold" style="font-size:11px;">PENALTY &amp; RATING</div>
-              <div class="fs-5 fw-bold mono-num ${sum.totalPenalty > 0 ? "text-warning" : "text-accent"} mt-1">${window.AppUtils.formatCurrency(sum.totalPenalty)}</div>
-              <div class="text-secondary" style="font-size:11px;">Avg Rating: <strong class="text-warning">${sum.avgRating} ★</strong></div>
+              <div class="text-muted fw-bold" style="font-size:11px;">SHARING RENT &amp; RATING</div>
+              <div class="fw-bold mono-num text-accent mt-1" style="font-size:13px;">1S: ${window.AppUtils.formatCurrency(singleAmt)} • 2D: ${window.AppUtils.formatCurrency(doubleAmt)}</div>
+              <div class="text-secondary" style="font-size:11px;">3T: <strong class="mono-num">${window.AppUtils.formatCurrency(tripleAmt)}</strong> • ★ <strong class="text-warning">${sum.avgRating}</strong></div>
             </div>
           </div>
 
@@ -348,7 +419,6 @@ window.AppPayments = {
               <option value="Paid" ${f.status === "Paid" ? "selected" : ""}>Paid</option>
               <option value="Partial" ${f.status === "Partial" ? "selected" : ""}>Partial</option>
               <option value="Unpaid" ${f.status === "Unpaid" ? "selected" : ""}>Unpaid</option>
-              <option value="Overdue" ${f.status === "Overdue" ? "selected" : ""}>Overdue</option>
             </select>
           </div>
           <div class="col-6 col-sm-3 col-lg-2">
@@ -370,7 +440,7 @@ window.AppPayments = {
           <div class="col-6 col-sm-3 col-lg-2">
             <select id="paySortBy" class="form-select form-select-sm glass-input w-100">
               <option value="newest" ${f.sortBy === "newest" ? "selected" : ""}>Newest First</option>
-              <option value="pending_desc" ${f.sortBy === "pending_desc" ? "selected" : ""}>Due + Penalty High–Low</option>
+              <option value="pending_desc" ${f.sortBy === "pending_desc" ? "selected" : ""}>Pending Due High–Low</option>
               <option value="room" ${f.sortBy === "room" ? "selected" : ""}>Room Number</option>
               <option value="name" ${f.sortBy === "name" ? "selected" : ""}>Name (A–Z)</option>
               <option value="rating_desc" ${f.sortBy === "rating_desc" ? "selected" : ""}>Rating High–Low</option>
@@ -448,8 +518,9 @@ window.AppPayments = {
     const rent = Number(p.monthly_rent || 0);
     const paid = Number(p.amount_paid || 0);
     const bal = Math.max(0, rent - paid);
-    const pen = Number(p.penalty_amount || 0);
-    const isPaid = p.payment_status === "Paid";
+    const normStatus = p.payment_status === "Overdue" ? "Unpaid" : (p.payment_status || "Paid");
+    const isPaid = normStatus === "Paid";
+    const emailSent = Boolean(p.last_reminded_at);
 
     return `
       <div class="glass-card glass-card-hover p-3 d-flex flex-column justify-content-between" data-pay-card="${p.id}" style="cursor:pointer;">
@@ -464,8 +535,8 @@ window.AppPayments = {
                 </div>
               </div>
             </div>
-            <span class="pill-badge ${this.getStatusBadgeClass(p.payment_status)}" style="font-size:10px;">
-              ${window.AppUtils.escapeHtml(p.payment_status)}
+            <span class="pill-badge ${this.getStatusBadgeClass(normStatus)}" style="font-size:10px;">
+              ${window.AppUtils.escapeHtml(normStatus)}
             </span>
           </div>
 
@@ -473,6 +544,7 @@ window.AppPayments = {
             <span class="pill-badge pill-indigo" style="font-size:10px;">${window.AppUtils.escapeHtml(p.resident_type)}</span>
             <span class="pill-badge pill-amber" style="font-size:10px;">${window.AppUtils.escapeHtml(p.payment_mode || "UPI")}</span>
             ${Number(p.rating || 0) > 0 ? `<span class="pill-badge pill-emerald" style="font-size:10px;">★ ${p.rating}</span>` : ""}
+            ${emailSent ? `<span class="pill-badge pill-emerald" style="font-size:10px;"><i class="bi bi-envelope-check-fill me-1"></i>Email Sent</span>` : ""}
           </div>
 
           <div class="glass-inset p-2 mb-2">
@@ -481,10 +553,10 @@ window.AppPayments = {
               <span class="text-accent fw-bold mono-num">Paid: ${window.AppUtils.formatCurrency(paid)}</span>
             </div>
             ${
-              bal > 0 || pen > 0
+              bal > 0
                 ? `<div class="d-flex justify-content-between mt-1 pt-1 border-top border-secondary-subtle" style="font-size:11px;">
-                    <span class="text-danger fw-bold">Due: ${window.AppUtils.formatCurrency(bal)}</span>
-                    ${pen > 0 ? `<span class="text-danger fw-bold">Penalty: +${window.AppUtils.formatCurrency(pen)} (${p.delay_days || 0}d)</span>` : `<span class="text-muted">Due: ${window.AppUtils.formatDate(p.due_date)}</span>`}
+                    <span class="text-danger fw-bold">Balance Due: ${window.AppUtils.formatCurrency(bal)}</span>
+                    <span class="text-muted">${window.AppUtils.escapeHtml(p.amount_type || "Monthly Rent")}</span>
                   </div>`
                 : `<div class="text-muted mt-1" style="font-size:10px;">
                     <i class="bi bi-telephone-fill me-1"></i>${window.AppUtils.escapeHtml(p.mobile_number)} • Paid ${p.payment_date ? window.AppUtils.formatDate(p.payment_date) : "-"}
@@ -493,40 +565,87 @@ window.AppPayments = {
           </div>
         </div>
 
-        <div class="d-flex align-items-center justify-content-between gap-1 pt-1">
-          <button type="button" class="btn btn-glass-soft btn-sm flex-grow-1" style="font-size:11px;">
-            <i class="bi bi-eye-fill me-1"></i>Receipt
-          </button>
-          <button type="button" class="btn btn-glass-soft btn-sm fav-btn pay-fav-btn px-2 ${p.is_favorite ? "is-saved" : ""}" data-id="${p.id}" title="Save / Bookmark">
-            <i class="bi ${p.is_favorite ? "bi-bookmark-fill" : "bi-bookmark"}"></i>
-          </button>
+        <div class="d-flex flex-column gap-1 pt-1">
           ${
             isAdmin
-              ? `
-              <button type="button" class="btn btn-glass-soft btn-sm pay-email-btn px-2" data-id="${p.id}" title="1-Click Email Reminder">
-                <i class="bi bi-envelope-fill text-primary"></i>
-              </button>
-              <button type="button" class="btn btn-glass-emerald btn-sm pay-wa-btn px-2" data-id="${p.id}" title="1-Click WhatsApp Reminder">
-                <i class="bi bi-whatsapp"></i>
-              </button>
-              ${
-                !isPaid
-                  ? `<button type="button" class="btn btn-glass-soft btn-sm pay-mark-paid-btn px-2" data-id="${p.id}" title="1-Click Mark Paid">
-                      <i class="bi bi-check-circle-fill text-success"></i>
-                    </button>`
-                  : ""
-              }
-              <button type="button" class="btn btn-glass-soft btn-sm pay-edit-btn px-2" data-id="${p.id}" title="Edit"><i class="bi bi-pencil-square text-primary"></i></button>
-              <button type="button" class="btn btn-glass-soft btn-sm pay-del-btn px-2" data-id="${p.id}" title="Delete"><i class="bi bi-trash3-fill text-danger"></i></button>
-            `
+              ? isPaid
+                ? `<div class="d-flex align-items-center justify-content-between gap-1">
+                    <button type="button" class="btn btn-glass-emerald btn-sm flex-grow-1 pay-resend-thanks-btn" data-id="${p.id}" style="font-size:11px;" title="${emailSent ? "Email already sent — click to re-send confirmation" : "Send Paid Thank You / Receipt Email"}">
+                      <i class="bi bi-send-fill me-1"></i>${emailSent ? "Resend Thanks" : "Send Thanks"}
+                    </button>
+                    <button type="button" class="btn btn-glass-soft btn-sm pay-mark-unpaid-btn px-2" data-id="${p.id}" style="font-size:11px;" title="1-Click Mark Unpaid (No Popup)">
+                      <i class="bi bi-arrow-counterclockwise me-1"></i>Mark Unpaid
+                    </button>
+                  </div>`
+                : `<button type="button" class="btn btn-glass-emerald btn-sm w-100 pay-mark-paid-btn" data-id="${p.id}" style="font-size:11px;" title="1-Click Mark Paid (No Popup)">
+                    <i class="bi bi-check-circle-fill me-1"></i>Mark Paid (${window.AppUtils.formatCurrency(rent)})
+                  </button>`
               : ""
           }
+          <div class="d-flex align-items-center justify-content-between gap-1">
+            <button type="button" class="btn btn-glass-soft btn-sm flex-grow-1" style="font-size:11px;">
+              <i class="bi bi-receipt me-1"></i>Payment Bill
+            </button>
+            <button type="button" class="btn btn-glass-soft btn-sm fav-btn pay-fav-btn px-2 ${p.is_favorite ? "is-saved" : ""}" data-id="${p.id}" title="Save / Bookmark">
+              <i class="bi ${p.is_favorite ? "bi-bookmark-fill" : "bi-bookmark"}"></i>
+            </button>
+            ${
+              isAdmin
+                ? `
+                <button type="button" class="btn btn-glass-soft btn-sm pay-email-btn px-2" data-id="${p.id}" title="${emailSent ? "Email Already Sent — Click to Re-send" : "1-Click Email Reminder"}">
+                  <i class="bi ${emailSent ? "bi-envelope-check-fill text-success" : "bi-envelope-fill text-primary"}"></i>
+                </button>
+                <button type="button" class="btn btn-glass-emerald btn-sm pay-wa-btn px-2" data-id="${p.id}" title="1-Click WhatsApp Reminder">
+                  <i class="bi bi-whatsapp"></i>
+                </button>
+                <button type="button" class="btn btn-glass-soft btn-sm pay-edit-btn px-2" data-id="${p.id}" title="Edit"><i class="bi bi-pencil-square text-primary"></i></button>
+                <button type="button" class="btn btn-glass-soft btn-sm pay-del-btn px-2" data-id="${p.id}" title="Delete"><i class="bi bi-trash3-fill text-danger"></i></button>
+              `
+                : ""
+            }
+          </div>
         </div>
       </div>
     `;
   },
 
   renderQuickTable(list, isAdmin) {
+    const schemaCols = this.getColumnsSchema();
+    const month = window.AppState.month;
+
+    const formatCellHtml = (p, col) => {
+      if (col.isCustom) {
+        const val = p.custom_fields?.[col.key];
+        return window.AppUtils.escapeHtml(val !== undefined && val !== "" ? String(val) : "-");
+      }
+      switch (col.key) {
+        case "payment_timestamp":
+          return `<span class="text-nowrap" style="font-size:10px;">${window.AppUtils.escapeHtml(window.AppUtils.formatDateTime(p.payment_timestamp))}</span>`;
+        case "email":
+          return `<span class="text-nowrap" style="font-size:11px;">${window.AppUtils.escapeHtml(p.email || "-")}</span>`;
+        case "full_name":
+          return `<div class="fw-bold text-nowrap">${window.AppUtils.escapeHtml(p.full_name)}${p.last_reminded_at ? ` <span class="badge bg-success" style="font-size:9px;">Sent</span>` : ""}</div>`;
+        case "mobile_number":
+          return `<span class="text-nowrap mono-num" style="font-size:11px;">${window.AppUtils.escapeHtml(p.mobile_number)}</span>`;
+        case "monthly_rent":
+          return `<span class="mono-num">${window.AppUtils.formatCurrency(p.monthly_rent)}</span>`;
+        case "amount_paid":
+          return `<span class="fw-bold text-accent mono-num">${window.AppUtils.formatCurrency(p.amount_paid)}</span>`;
+        case "fee_month_label":
+          return `<span class="text-nowrap">${window.AppUtils.escapeHtml(p.fee_month_label || month)}</span>`;
+        case "payment_date":
+          return `<span class="text-nowrap">${p.payment_date ? window.AppUtils.formatDate(p.payment_date) : "-"}</span>`;
+        case "receipt_url":
+          return p.receipt_url
+            ? `<button type="button" class="btn btn-link btn-sm p-0 fw-bold text-primary text-decoration-none pay-open-receipt-btn" data-id="${p.id}" style="font-size:11px;">View Bill</button>`
+            : `<span class="text-muted">-</span>`;
+        case "rating":
+          return `<span class="mono-num">${p.rating ? `★${p.rating}` : "-"}</span>`;
+        default:
+          return `<span class="text-nowrap">${window.AppUtils.escapeHtml(p[col.key] || "-")}</span>`;
+      }
+    };
+
     return `
       <div class="glass-card overflow-hidden mb-3">
         <div class="quick-table-wrap">
@@ -534,14 +653,9 @@ window.AppPayments = {
             <thead>
               <tr>
                 <th>#</th>
-                <th>Name</th>
-                <th>Room</th>
-                <th>Mobile</th>
-                <th>Rent</th>
-                <th>Paid</th>
-                <th>Due / Pen</th>
+                ${schemaCols.map((c) => `<th class="text-nowrap">${window.AppUtils.escapeHtml(c.label)}</th>`).join("")}
+                <th>Balance Due</th>
                 <th>Status</th>
-                <th>Rate</th>
                 <th class="text-end">Action</th>
               </tr>
             </thead>
@@ -549,23 +663,14 @@ window.AppPayments = {
               ${list
                 .map((p, idx) => {
                   const bal = Math.max(0, Number(p.monthly_rent || 0) - Number(p.amount_paid || 0));
-                  const pen = Number(p.penalty_amount || 0);
+                  const normStatus = p.payment_status === "Overdue" ? "Unpaid" : (p.payment_status || "Paid");
+                  const isPaid = normStatus === "Paid";
                   return `
                     <tr data-pay-card="${p.id}">
                       <td class="fw-bold">${idx + 1}</td>
-                      <td>
-                        <div class="fw-bold">${window.AppUtils.escapeHtml(p.full_name)}</div>
-                        <div class="text-muted" style="font-size:10px;">${window.AppUtils.escapeHtml(p.amount_type)}</div>
-                      </td>
-                      <td class="text-nowrap">${window.AppUtils.escapeHtml(p.room_number || "-")}</td>
-                      <td class="text-nowrap mono-num" style="font-size:11px;">${window.AppUtils.escapeHtml(p.mobile_number)}</td>
-                      <td class="mono-num">${window.AppUtils.formatCurrency(p.monthly_rent)}</td>
-                      <td class="fw-bold text-accent mono-num">${window.AppUtils.formatCurrency(p.amount_paid)}</td>
-                      <td class="mono-num ${bal + pen > 0 ? "text-danger fw-bold" : "text-muted"}">
-                        ${bal + pen > 0 ? `${window.AppUtils.formatCurrency(bal)}${pen > 0 ? ` (+₹${pen})` : ""}` : "-"}
-                      </td>
-                      <td><span class="pill-badge ${this.getStatusBadgeClass(p.payment_status)}" style="font-size:10px;padding:2px 7px;">${window.AppUtils.escapeHtml(p.payment_status)}</span></td>
-                      <td class="mono-num">${p.rating ? `★${p.rating}` : "-"}</td>
+                      ${schemaCols.map((c) => `<td>${formatCellHtml(p, c)}</td>`).join("")}
+                      <td class="mono-num ${bal > 0 ? "text-danger fw-bold" : "text-muted"}">${bal > 0 ? window.AppUtils.formatCurrency(bal) : "-"}</td>
+                      <td><span class="pill-badge ${this.getStatusBadgeClass(normStatus)}" style="font-size:10px;padding:2px 7px;">${window.AppUtils.escapeHtml(normStatus)}</span></td>
                       <td class="text-end text-nowrap">
                         <button type="button" class="btn btn-glass-soft btn-sm fav-btn pay-fav-btn px-2 py-1 ${p.is_favorite ? "is-saved" : ""}" data-id="${p.id}">
                           <i class="bi ${p.is_favorite ? "bi-bookmark-fill" : "bi-bookmark"}"></i>
@@ -573,9 +678,13 @@ window.AppPayments = {
                         ${
                           isAdmin
                             ? `
-                            <button type="button" class="btn btn-glass-soft btn-sm pay-email-btn px-2 py-1" data-id="${p.id}" title="1-Click Email"><i class="bi bi-envelope-fill text-primary"></i></button>
+                            <button type="button" class="btn btn-glass-soft btn-sm pay-email-btn px-2 py-1" data-id="${p.id}" title="${p.last_reminded_at ? "Email Already Sent — Re-send" : "1-Click Email"}"><i class="bi ${p.last_reminded_at ? "bi-envelope-check-fill text-success" : "bi-envelope-fill text-primary"}"></i></button>
                             <button type="button" class="btn btn-glass-emerald btn-sm pay-wa-btn px-2 py-1" data-id="${p.id}" title="WhatsApp"><i class="bi bi-whatsapp"></i></button>
-                            ${p.payment_status !== "Paid" ? `<button type="button" class="btn btn-glass-soft btn-sm pay-mark-paid-btn px-2 py-1" data-id="${p.id}" title="Mark Paid"><i class="bi bi-check-circle-fill text-success"></i></button>` : ""}
+                            ${
+                              isPaid
+                                ? `<button type="button" class="btn btn-glass-soft btn-sm pay-mark-unpaid-btn px-2 py-1" data-id="${p.id}" style="font-size:10px;" title="Mark Unpaid"><i class="bi bi-arrow-counterclockwise me-1"></i>Unpaid</button>`
+                                : `<button type="button" class="btn btn-glass-emerald btn-sm pay-mark-paid-btn px-2 py-1" data-id="${p.id}" style="font-size:10px;" title="Mark Paid"><i class="bi bi-check-circle-fill me-1"></i>Paid</button>`
+                            }
                             <button type="button" class="btn btn-glass-soft btn-sm pay-edit-btn px-2 py-1" data-id="${p.id}"><i class="bi bi-pencil-square"></i></button>
                             <button type="button" class="btn btn-glass-soft btn-sm pay-del-btn px-2 py-1" data-id="${p.id}"><i class="bi bi-trash3-fill text-danger"></i></button>
                           `
@@ -596,27 +705,30 @@ window.AppPayments = {
   renderBottomPaymentInsights(allMonthPayments, monthLabel, isAdmin) {
     const sum = window.AppExport.summarizePayments(allMonthPayments);
     const colRate = sum.expectedRent > 0 ? Math.min(100, Math.round((sum.totalCollected / sum.expectedRent) * 100)) : 0;
-    const penPct = sum.expectedRent > 0 ? Math.max(0, 100 - colRate) : 0;
+    const unpaidPct = sum.expectedRent > 0 ? Math.max(0, 100 - colRate) : 0;
 
     const studentsCount = allMonthPayments.filter((p) => p.resident_type !== "Employee").length;
     const employeesCount = allMonthPayments.filter((p) => p.resident_type === "Employee").length;
     const unpaidRows = allMonthPayments.filter((p) => p.payment_status !== "Paid");
-    const receiptEntries = allMonthPayments.filter((p) => String(p.receipt_url || "").trim());
 
-    const galLimit = window.AppState.paymentGalleryLimit || 4;
-    const visibleReceipts = receiptEntries.slice(0, galLimit);
+    const baseRoomOrder = ["Single", "Two sharing", "Three sharing", "Four sharing"];
+    const extraRooms = Object.keys(sum.roomStats || {}).filter((k) => !baseRoomOrder.includes(k));
+    const roomBreakdownList = [...baseRoomOrder, ...extraRooms].map((rt) => {
+      const st = sum.roomStats?.[rt] || { count: 0, expected: 0, collected: 0, pending: 0 };
+      return { roomType: rt, ...st };
+    });
 
     return `
       <section class="glass-card p-3 p-sm-4 mt-4 mb-2 border border-primary-subtle">
         <div class="d-flex align-items-center justify-content-between gap-2 flex-wrap mb-3 pb-2 border-bottom border-secondary-subtle">
           <div>
             <h3 class="h6 fw-bold mb-0"><i class="bi bi-lightbulb-fill text-warning me-1"></i>Client &amp; Owner Payment Guide — Collection Summary</h3>
-            <div class="text-secondary" style="font-size:11px;">Simple overview of Paid vs Pending rent, Delayed penalties, Ratings &amp; Payment Screenshots (${window.AppUtils.escapeHtml(monthLabel)})</div>
+            <div class="text-secondary" style="font-size:11px;">Paid vs Unpaid rent, Single/Double/Triple room rent totals &amp; Ratings — Click any student card for Payment Bill &amp; Receipt (${window.AppUtils.escapeHtml(monthLabel)})</div>
           </div>
           <span class="pill-badge pill-indigo"><i class="bi bi-stars"></i>Clear Insights</span>
         </div>
 
-        <!-- Collection Rate Bar + Delayed Watchlist -->
+        <!-- Collection Rate Bar + Pending Watchlist -->
         <div class="row g-2 mb-3">
           <div class="col-12 col-lg-6">
             <div class="glass-inset p-3 h-100">
@@ -626,7 +738,7 @@ window.AppPayments = {
               </div>
               <div class="progress rounded-pill my-2" style="height:10px;background:rgba(15,23,42,0.08);">
                 <div class="progress-bar bg-success" style="width:${colRate}%"></div>
-                <div class="progress-bar bg-danger" style="width:${penPct}%"></div>
+                <div class="progress-bar bg-danger" style="width:${unpaidPct}%"></div>
               </div>
               <div class="d-flex justify-content-between small flex-wrap gap-2">
                 <span>Collected (${sum.paidCount} Paid): <strong class="mono-num text-accent">${window.AppUtils.formatCurrency(sum.totalCollected)}</strong></span>
@@ -641,8 +753,8 @@ window.AppPayments = {
           <div class="col-12 col-lg-6">
             <div class="glass-inset p-3 h-100">
               <div class="d-flex justify-content-between align-items-center mb-2">
-                <span class="small fw-bold"><i class="bi bi-exclamation-triangle-fill text-danger me-1"></i>Pending / Delayed Rent Watchlist (${unpaidRows.length})</span>
-                <span class="mono-num small fw-bold text-danger">Penalty: ${window.AppUtils.formatCurrency(sum.totalPenalty)}</span>
+                <span class="small fw-bold"><i class="bi bi-exclamation-triangle-fill text-danger me-1"></i>Pending Rent Watchlist (${unpaidRows.length})</span>
+                <span class="mono-num small fw-bold text-danger">Balance Due: ${window.AppUtils.formatCurrency(sum.totalBalance)}</span>
               </div>
               ${
                 unpaidRows.length === 0
@@ -653,8 +765,8 @@ window.AppPayments = {
                           const bal = Math.max(0, Number(u.monthly_rent || 0) - Number(u.amount_paid || 0));
                           return `
                             <div class="d-flex justify-content-between align-items-center py-1 border-bottom border-secondary-subtle" style="font-size:11px;">
-                              <span><strong>${window.AppUtils.escapeHtml(u.full_name)}</strong> (Rm ${window.AppUtils.escapeHtml(u.room_number)})</span>
-                              <span class="mono-num text-danger fw-bold">${window.AppUtils.formatCurrency(bal)}${Number(u.penalty_amount || 0) > 0 ? ` + ₹${u.penalty_amount} pen (${u.delay_days || 0}d)` : ""}</span>
+                              <span><strong>${window.AppUtils.escapeHtml(u.full_name)}</strong> (Rm ${window.AppUtils.escapeHtml(u.room_number)} • ${window.AppUtils.escapeHtml(u.room_type)})</span>
+                              <span class="mono-num text-danger fw-bold">${window.AppUtils.formatCurrency(bal)}</span>
                             </div>
                           `;
                         })
@@ -665,58 +777,32 @@ window.AppPayments = {
           </div>
         </div>
 
-        <!-- Payment Screenshots & Receipts Gallery (Show More Pagination) -->
+        <!-- Room Sharing Rent Breakdown (Single / Double / Triple / Four) -->
         <div class="glass-inset p-3">
           <div class="d-flex align-items-center justify-content-between gap-2 flex-wrap mb-2">
-            <div>
-              <div class="fw-bold small"><i class="bi bi-images text-primary me-1"></i>Payment Screenshots &amp; Receipts Gallery (${receiptEntries.length})</div>
-              <div class="text-muted" style="font-size:11px;">UPI &amp; Rent payment screenshots uploaded by residents for ${window.AppUtils.escapeHtml(monthLabel)}</div>
-            </div>
+            <div class="fw-bold small"><i class="bi bi-door-open-fill text-accent me-1"></i>Room Sharing Rent Breakdown (Single / Double / Triple)</div>
+            <span class="text-muted" style="font-size:11px;">Collected vs Expected by sharing type</span>
           </div>
-
-          ${
-            visibleReceipts.length === 0
-              ? `<div class="text-center text-muted small py-3">No payment screenshots attached for ${window.AppUtils.escapeHtml(monthLabel)}.</div>`
-              : `<div class="row g-2">
-                  ${visibleReceipts
-                    .map((p) => {
-                      const isPdf = window.AppUtils.isPdfUrl(p.receipt_url);
-                      return `
-                        <div class="col-6 col-sm-4 col-lg-3">
-                          <div class="doc-thumb-card p-2 h-100 d-flex flex-column justify-content-between">
-                            <div>
-                              <div class="d-flex justify-content-between align-items-center mb-1">
-                                <span class="pill-badge pill-emerald" style="font-size:9px;padding:2px 6px;">Rm ${window.AppUtils.escapeHtml(p.room_number || "-")}</span>
-                                <span class="mono-num fw-bold" style="font-size:10px;">${window.AppUtils.formatCurrency(p.amount_paid)}</span>
-                              </div>
-                              ${
-                                isPdf
-                                  ? `<div class="rounded-3 bg-light text-center py-4 mb-2 border"><i class="bi bi-file-earmark-pdf-fill text-danger fs-2"></i><div style="font-size:10px;" class="fw-bold text-secondary mt-1">${isAdmin ? "PDF Receipt" : "PDF (Admin Only)"}</div></div>`
-                                  : `<img src="${window.AppUtils.escapeHtml(window.AppUtils.getPreviewUrl(p.receipt_url))}" alt="${window.AppUtils.escapeHtml(p.full_name)}" class="doc-preview-frame rounded-3 mb-2" style="height:110px;cursor:pointer;" data-pay-card="${p.id}" onerror="this.src='/assets/samples/receipt-sample.svg'" />`
-                              }
-                            </div>
-                            <div class="d-flex justify-content-between align-items-center" style="font-size:10px;">
-                              <span class="fw-bold text-truncate">${window.AppUtils.escapeHtml(p.full_name)}</span>
-                              <button type="button" class="btn btn-sm btn-link p-0 fw-bold text-primary text-decoration-none pay-open-receipt-btn" data-id="${p.id}" style="font-size:10px;">View</button>
-                            </div>
-                          </div>
-                        </div>
-                      `;
-                    })
-                    .join("")}
-                </div>`
-          }
-
-          ${
-            receiptEntries.length > 4
-              ? `<div class="d-flex align-items-center justify-content-center gap-2 flex-wrap mt-3">
-                  <span class="small text-secondary me-1">Showing ${visibleReceipts.length} of ${receiptEntries.length} receipts</span>
-                  ${visibleReceipts.length < receiptEntries.length ? `<button type="button" id="payGalMoreBtn" class="btn btn-glass-soft btn-sm px-3 py-1"><i class="bi bi-chevron-down me-1"></i>Show More (${receiptEntries.length - visibleReceipts.length} left)</button>` : ""}
-                  ${visibleReceipts.length < receiptEntries.length ? `<button type="button" id="payGalAllBtn" class="btn btn-glass-soft btn-sm px-3 py-1">Show All (${receiptEntries.length})</button>` : ""}
-                  ${galLimit > 4 ? `<button type="button" id="payGalLessBtn" class="btn btn-glass-soft btn-sm px-3 py-1"><i class="bi bi-chevron-up me-1"></i>Show Less</button>` : ""}
-                </div>`
-              : ""
-          }
+          <div class="row g-2">
+            ${roomBreakdownList
+              .map(
+                (rb) => `
+              <div class="col-6 col-lg-3">
+                <div class="glass-card p-2 h-100">
+                  <div class="d-flex justify-content-between align-items-center mb-1">
+                    <span class="fw-bold small">${window.AppUtils.escapeHtml(rb.roomType === "Two sharing" ? "Double (2-Sh)" : rb.roomType === "Three sharing" ? "Triple (3-Sh)" : rb.roomType === "Four sharing" ? "Four (4-Sh)" : rb.roomType)}</span>
+                    <span class="pill-badge pill-indigo" style="font-size:10px;padding:1px 6px;">${rb.count} Res</span>
+                  </div>
+                  <div class="mono-num fw-bold text-accent fs-6">${window.AppUtils.formatCurrency(rb.collected)}</div>
+                  <div class="text-muted" style="font-size:10px;">
+                    Expected: ${window.AppUtils.formatCurrency(rb.expected)} • Due: <strong class="${rb.pending > 0 ? "text-danger" : "text-success"}">${window.AppUtils.formatCurrency(rb.pending)}</strong>
+                  </div>
+                </div>
+              </div>
+            `
+              )
+              .join("")}
+          </div>
         </div>
       </section>
     `;
@@ -812,7 +898,7 @@ window.AppPayments = {
       <div class="d-flex align-items-center justify-content-between gap-2 flex-wrap mb-3 pb-2 border-bottom border-secondary-subtle">
         <div>
           <h3 class="h6 fw-bold mb-0"><i class="bi bi-arrow-left-right text-accent me-1"></i>Two-Month Detailed Payment Comparison</h3>
-          <div class="text-secondary" style="font-size:11px;">Compare any 2 months side-by-side: Collection, Pending Balance, Penalties &amp; Resident status</div>
+          <div class="text-secondary" style="font-size:11px;">Compare any 2 months side-by-side: Collection, Pending Balance &amp; Resident status</div>
         </div>
         <span class="pill-badge pill-emerald" style="font-size:10px;">${window.AppUtils.escapeHtml(shortA)} vs ${window.AppUtils.escapeHtml(shortB)}</span>
       </div>
@@ -865,9 +951,9 @@ window.AppPayments = {
               <div class="text-secondary" style="font-size:11px;">${diffCol === 0 ? "Equal" : `${diffCol > 0 ? "↑ Up" : "↓ Down"} by ${diffPct}%`}</div>
             </div>
             <div class="glass-inset p-3">
-              <div class="text-muted fw-bold" style="font-size:10px;">PENDING &amp; PENALTY SHIFT</div>
-              <div class="fw-bold mono-num mt-1" style="font-size:13px;">A: ${window.AppUtils.formatCurrency(sA.totalBalance + sA.totalPenalty)}</div>
-              <div class="text-danger mono-num fw-bold" style="font-size:12px;">B: ${window.AppUtils.formatCurrency(sB.totalBalance + sB.totalPenalty)}</div>
+              <div class="text-muted fw-bold" style="font-size:10px;">PENDING BALANCE SHIFT</div>
+              <div class="fw-bold mono-num mt-1" style="font-size:13px;">A: ${window.AppUtils.formatCurrency(sA.totalBalance)}</div>
+              <div class="text-danger mono-num fw-bold" style="font-size:12px;">B: ${window.AppUtils.formatCurrency(sB.totalBalance)}</div>
             </div>
           </div>
 
@@ -1027,17 +1113,12 @@ window.AppPayments = {
         amountType: "all", search: "", sortBy: "newest", favoritesOnly: false,
       };
       window.AppState.paymentCardLimit = 6;
-      window.AppState.paymentGalleryLimit = 4;
       rerender();
     });
 
     document.getElementById("payCardsMoreBtn")?.addEventListener("click", () => { window.AppState.paymentCardLimit = (window.AppState.paymentCardLimit || 6) + 12; rerender(); });
     document.getElementById("payCardsAllBtn")?.addEventListener("click", () => { window.AppState.paymentCardLimit = 9999; rerender(); });
     document.getElementById("payCardsLessBtn")?.addEventListener("click", () => { window.AppState.paymentCardLimit = 6; rerender(); });
-
-    document.getElementById("payGalMoreBtn")?.addEventListener("click", () => { window.AppState.paymentGalleryLimit = (window.AppState.paymentGalleryLimit || 4) + 8; rerender(); });
-    document.getElementById("payGalAllBtn")?.addEventListener("click", () => { window.AppState.paymentGalleryLimit = 9999; rerender(); });
-    document.getElementById("payGalLessBtn")?.addEventListener("click", () => { window.AppState.paymentGalleryLimit = 4; rerender(); });
 
     document.getElementById("payVaultMoreBtn")?.addEventListener("click", () => { window.AppState.paymentVaultLimit = (window.AppState.paymentVaultLimit || 5) + 5; rerender(); });
     document.getElementById("payVaultLessBtn")?.addEventListener("click", () => { window.AppState.paymentVaultLimit = 5; rerender(); });
@@ -1061,8 +1142,6 @@ window.AppPayments = {
           collectedB: sB.totalCollected,
           balanceA: sA.totalBalance,
           balanceB: sB.totalBalance,
-          penaltyA: sA.totalPenalty,
-          penaltyB: sB.totalPenalty,
           diffLabel: `${d >= 0 ? "+" : "-"}${window.AppUtils.formatRs(Math.abs(d))}`,
           balDiffLabel: `${bd >= 0 ? "+" : "-"}${window.AppUtils.formatRs(Math.abs(bd))}`,
         };
@@ -1121,32 +1200,20 @@ window.AppPayments = {
     document.getElementById("syncPayFromProfilesBtn")?.addEventListener("click", doSyncFromProfiles);
     document.getElementById("emptySyncProfilesBtn")?.addEventListener("click", doSyncFromProfiles);
 
-    document.getElementById("applyPayPenaltiesBtn")?.addEventListener("click", async () => {
-      const refDate = window.prompt(
-        "Calculate late delay days & daily penalty as of date (YYYY-MM-DD):",
-        new Date().toISOString().slice(0, 10)
-      );
-      if (!refDate) return;
-      try {
-        const res = await window.apiFetch("/api/payments", {
-          method: "POST",
-          body: JSON.stringify({
-            action: "apply_penalties",
-            billing_month: window.AppState.month,
-            as_of_date: refDate,
-            penalty_per_day: Number(window.AppState.settings?.payment_penalty_per_day || 100),
-          }),
-        });
-        this.monthCompareCache = {};
-        await window.AppMain.loadDashboard();
-        await window.AppExport.syncMonthlyPaymentPdfBackup(window.AppState.month, window.AppState.payments || [], window.AppState.settings?.pg_name, "auto_penalty");
-        window.AppNotifications.showToast("Penalties Updated", `Updated ${res.updatedCount} delayed payment(s).`, "warning");
-      } catch (err) {
-        window.AppNotifications.showToast("Penalty Error", err.message, "danger");
-      }
+    document.getElementById("payManageColsBtn")?.addEventListener("click", () => this.openManageColumnsModal());
+    document.getElementById("toggleRemindedListBtn")?.addEventListener("click", () => {
+      window.AppState.showRemindedEmailsList = !Boolean(window.AppState.showRemindedEmailsList);
+      rerender();
+    });
+    document.querySelectorAll(".pay-resend-chip").forEach((b) => {
+      b.addEventListener("click", () => {
+        const item = (window.AppState.payments || []).find((x) => x.id === Number(b.dataset.id));
+        if (item) {
+          this.openReminderModal(item, item.payment_status === "Paid" ? "paid_receipt" : "unpaid", "email");
+        }
+      });
     });
 
-    document.getElementById("payPenaltySettingsBtn")?.addEventListener("click", () => this.openPenaltyRulesModal());
     document.getElementById("addPaymentBtn")?.addEventListener("click", () => this.openFormModal(null));
     document.getElementById("emptyAddPaymentBtn")?.addEventListener("click", () => this.openFormModal(null));
 
@@ -1171,11 +1238,17 @@ window.AppPayments = {
         e.stopPropagation();
         const item = (window.AppState.payments || []).find((x) => x.id === Number(b.dataset.id));
         if (item) {
-          this.openReminderModal(
-            item,
-            item.payment_status === "Paid" ? "paid_receipt" : Number(item.penalty_amount || 0) > 0 ? "penalty" : "unpaid",
-            "email"
-          );
+          this.openReminderModal(item, item.payment_status === "Paid" ? "paid_receipt" : "unpaid", "email");
+        }
+      });
+    });
+
+    document.querySelectorAll(".pay-resend-thanks-btn").forEach((b) => {
+      b.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const item = (window.AppState.payments || []).find((x) => x.id === Number(b.dataset.id));
+        if (item) {
+          this.openReminderModal(item, "paid_receipt", "email");
         }
       });
     });
@@ -1185,11 +1258,7 @@ window.AppPayments = {
         e.stopPropagation();
         const item = (window.AppState.payments || []).find((x) => x.id === Number(b.dataset.id));
         if (item) {
-          this.openReminderModal(
-            item,
-            item.payment_status === "Paid" ? "paid_receipt" : Number(item.penalty_amount || 0) > 0 ? "penalty" : "unpaid",
-            "whatsapp"
-          );
+          this.openReminderModal(item, item.payment_status === "Paid" ? "paid_receipt" : "unpaid", "whatsapp");
         }
       });
     });
@@ -1199,18 +1268,43 @@ window.AppPayments = {
         e.stopPropagation();
         const item = (window.AppState.payments || []).find((x) => x.id === Number(b.dataset.id));
         if (!item) return;
-        const totalNeed = Number(item.monthly_rent || 0) + Number(item.penalty_amount || 0);
-        if (!window.confirm(`Mark ${item.full_name} PAID for ₹${totalNeed.toLocaleString("en-IN")}?`)) return;
+        const btn = e.currentTarget;
+        btn.disabled = true;
         try {
+          const rentAmt = Number(item.monthly_rent || 0);
           await window.apiFetch("/api/payments", {
             method: "PATCH",
-            body: JSON.stringify({ id: item.id, quickMarkPaid: true, amount_paid: totalNeed }),
+            body: JSON.stringify({ id: item.id, quickMarkPaid: true, amount_paid: rentAmt }),
           });
           this.monthCompareCache = {};
           await window.AppMain.loadDashboard();
           await window.AppExport.syncMonthlyPaymentPdfBackup(window.AppState.month, window.AppState.payments || [], window.AppState.settings?.pg_name, "mark_paid");
-          window.AppNotifications.showToast("Marked Paid!", `${item.full_name} updated & PDF backup synced.`, "success");
+          window.AppNotifications.showToast("Marked Paid!", `${item.full_name} updated to Paid.`, "success");
         } catch (err) {
+          btn.disabled = false;
+          window.AppNotifications.showToast("Update Error", err.message, "danger");
+        }
+      });
+    });
+
+    document.querySelectorAll(".pay-mark-unpaid-btn").forEach((b) => {
+      b.addEventListener("click", async (e) => {
+        e.stopPropagation();
+        const item = (window.AppState.payments || []).find((x) => x.id === Number(b.dataset.id));
+        if (!item) return;
+        const btn = e.currentTarget;
+        btn.disabled = true;
+        try {
+          await window.apiFetch("/api/payments", {
+            method: "PATCH",
+            body: JSON.stringify({ id: item.id, quickMarkUnpaid: true }),
+          });
+          this.monthCompareCache = {};
+          await window.AppMain.loadDashboard();
+          await window.AppExport.syncMonthlyPaymentPdfBackup(window.AppState.month, window.AppState.payments || [], window.AppState.settings?.pg_name, "mark_unpaid");
+          window.AppNotifications.showToast("Marked Unpaid", `${item.full_name} switched back to Unpaid.`, "warning");
+        } catch (err) {
+          btn.disabled = false;
           window.AppNotifications.showToast("Update Error", err.message, "danger");
         }
       });
@@ -1257,7 +1351,9 @@ window.AppPayments = {
           e.target.closest(".pay-fav-btn") ||
           e.target.closest(".pay-email-btn") ||
           e.target.closest(".pay-wa-btn") ||
-          e.target.closest(".pay-mark-paid-btn")
+          e.target.closest(".pay-mark-paid-btn") ||
+          e.target.closest(".pay-mark-unpaid-btn") ||
+          e.target.closest(".pay-resend-thanks-btn")
         )
           return;
         const id = Number(card.getAttribute("data-pay-card"));
@@ -1285,59 +1381,125 @@ window.AppPayments = {
     }
   },
 
-  openPenaltyRulesModal() {
-    const s = window.AppState.settings || {};
-    window.AppModal.open(`
-      <div class="p-3 p-sm-4">
-        <div class="d-flex justify-content-between align-items-center mb-3">
-          <h5 class="fw-bold mb-0"><i class="bi bi-sliders text-accent me-1"></i>Due Date &amp; Penalty Settings</h5>
-          <button type="button" class="btn btn-glass-soft btn-sm px-2" data-close-modal="1"><i class="bi bi-x-lg"></i></button>
+  openManageColumnsModal() {
+    let workingCols = this.getColumnsSchema().map((c) => ({ ...c }));
+
+    const renderModal = () => {
+      window.AppModal.open(`
+        <div class="p-3 p-sm-4">
+          <div class="d-flex justify-content-between align-items-center mb-2">
+            <div>
+              <h5 class="fw-bold mb-0"><i class="bi bi-layout-three-columns text-primary me-1"></i>Manage Payment Sheet Columns</h5>
+              <div class="small text-secondary">Add new custom columns or remove extra columns (${workingCols.length} active)</div>
+            </div>
+            <button type="button" class="btn btn-glass-soft btn-sm px-2" data-close-modal="1"><i class="bi bi-x-lg"></i></button>
+          </div>
+
+          <div class="glass-inset p-2 mb-3">
+            <div class="input-group input-group-sm">
+              <input type="text" id="newPayColLabel" class="form-control glass-input" placeholder="New column name (e.g., Electricity Meter, Discount)..." />
+              <button type="button" id="addPayColBtn" class="btn btn-glass-emerald px-3">
+                <i class="bi bi-plus-lg me-1"></i>Add Column
+              </button>
+            </div>
+          </div>
+
+          <div style="max-height:260px;overflow-y:auto;" class="mb-3">
+            ${workingCols
+              .map(
+                (col, idx) => `
+              <div class="glass-inset px-2 py-2 mb-1 d-flex align-items-center justify-content-between gap-2">
+                <div class="d-flex align-items-center gap-2 min-w-0">
+                  <span class="badge bg-secondary" style="font-size:10px;">${idx + 1}</span>
+                  <span class="fw-bold small text-truncate">${window.AppUtils.escapeHtml(col.label)}</span>
+                  <span class="pill-badge ${col.isCustom ? "pill-indigo" : "pill-emerald"}" style="font-size:9px;padding:1px 6px;">${col.isCustom ? "Custom" : "Sheet Col"}</span>
+                </div>
+                ${
+                  col.key === "full_name"
+                    ? `<span class="text-muted" style="font-size:10px;">Required</span>`
+                    : `<button type="button" class="btn btn-glass-soft btn-sm text-danger py-0 px-2 pay-col-del-btn" data-idx="${idx}" title="Remove Column">
+                        <i class="bi bi-trash3"></i>
+                      </button>`
+                }
+              </div>
+            `
+              )
+              .join("")}
+          </div>
+
+          <div class="d-flex gap-2 flex-wrap">
+            <button type="button" id="resetPayColsBtn" class="btn btn-glass-soft btn-sm py-2 px-3">Restore 15 Defaults</button>
+            <button type="button" id="savePayColsBtn" class="btn btn-glass-dark btn-sm flex-grow-1 py-2">
+              <i class="bi bi-check2-circle me-1"></i>Save Column Layout
+            </button>
+          </div>
         </div>
-        <form id="payPenaltySettingsForm" class="row g-2">
-          <div class="col-6">
-            <label class="form-label small fw-bold mb-1">Monthly Due Day (1–28)</label>
-            <input type="number" min="1" max="28" id="ps_due_day" class="form-control form-control-sm glass-input" value="${Number(s.payment_due_day || 5)}" required />
-          </div>
-          <div class="col-6">
-            <label class="form-label small fw-bold mb-1">Daily Late Penalty (₹/day)</label>
-            <input type="number" min="0" step="10" id="ps_pen_rate" class="form-control form-control-sm glass-input" value="${Number(s.payment_penalty_per_day || 100)}" required />
-          </div>
-          <div class="col-12 mt-3">
-            <button type="submit" class="btn btn-glass-emerald w-100 py-2">Save Rules</button>
-          </div>
-        </form>
-      </div>
-    `);
-    document.getElementById("payPenaltySettingsForm")?.addEventListener("submit", async (e) => {
-      e.preventDefault();
-      try {
-        const res = await window.apiFetch("/api/settings", {
-          method: "PATCH",
-          body: JSON.stringify({
-            payment_due_day: Number(document.getElementById("ps_due_day").value),
-            payment_penalty_per_day: Number(document.getElementById("ps_pen_rate").value),
-          }),
+      `);
+
+      document.getElementById("addPayColBtn")?.addEventListener("click", () => {
+        const inp = document.getElementById("newPayColLabel");
+        const label = String(inp?.value || "").trim();
+        if (!label) return;
+        let slug = label.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "").slice(0, 28) || "col";
+        let key = `c_${slug}`;
+        let suffix = 2;
+        while (workingCols.some((c) => c.key === key)) {
+          key = `c_${slug}_${suffix}`;
+          suffix += 1;
+        }
+        workingCols.push({ key, label, core: false, isCustom: true });
+        renderModal();
+      });
+
+      document.querySelectorAll(".pay-col-del-btn").forEach((b) => {
+        b.addEventListener("click", () => {
+          const idx = Number(b.dataset.idx);
+          if (workingCols[idx] && workingCols[idx].key !== "full_name") {
+            workingCols.splice(idx, 1);
+            renderModal();
+          }
         });
-        window.AppState.settings = res.settings;
-        window.AppModal.close();
-        this.render();
-        window.AppNotifications.showToast("Saved!", "Due Date & Penalty rules updated.", "success");
-      } catch (err) {
-        window.AppNotifications.showToast("Error", err.message, "danger");
-      }
-    });
+      });
+
+      document.getElementById("resetPayColsBtn")?.addEventListener("click", () => {
+        workingCols = this.DEFAULT_PAYMENT_COLUMNS.map((c) => ({ ...c }));
+        renderModal();
+      });
+
+      document.getElementById("savePayColsBtn")?.addEventListener("click", async (e) => {
+        const btn = e.currentTarget;
+        btn.disabled = true;
+        btn.innerHTML = `<span class="spinner-border spinner-border-sm me-1"></span>Saving...`;
+        try {
+          const res = await window.apiFetch("/api/settings", {
+            method: "PATCH",
+            body: JSON.stringify({ payment_columns: workingCols }),
+          });
+          window.AppState.settings = res.settings;
+          window.AppModal.close();
+          this.render();
+          window.AppNotifications.showToast("Columns Updated!", `Saved ${workingCols.length} payment sheet columns.`, "success");
+        } catch (err) {
+          btn.disabled = false;
+          btn.innerHTML = `<i class="bi bi-check2-circle me-1"></i>Save Column Layout`;
+          window.AppNotifications.showToast("Save Error", err.message, "danger");
+        }
+      });
+    };
+
+    renderModal();
   },
 
   /**
    * Unified 1-Click Email + WhatsApp & Notification Hub
    * - Supports Channel: 1-Click Email | WhatsApp | Both
-   * - Supports All 5 Templates: 2 Days Before Month, Unpaid, Late Penalty, Paid Receipt, Custom
-   * - Free-Tier Batch Cap (25 / 50 / 100) + Strict No-Repeat Today filter
+   * - Supports Templates: 2 Days Before Month, Unpaid, Paid Receipt, Custom
+   * - Shows Already Sent Email students with 1-click Re-send option
    */
   openReminderModal(singleResident = null, initialTemplate = "auto", initialChannel = "whatsapp") {
     const all = window.AppState.payments || [];
     let selectedChannel = ["email", "whatsapp", "both"].includes(initialChannel) ? initialChannel : "whatsapp";
-    let selectedTemplate = initialTemplate || "auto";
+    let selectedTemplate = initialTemplate === "penalty" ? "unpaid" : (initialTemplate || "auto");
     let skipRemindedToday = !singleResident;
     let maxBatchSize = 50;
     let scope = singleResident
@@ -1371,7 +1533,9 @@ window.AppPayments = {
         ? all.filter((p) => p.payment_status === "Paid")
         : all.filter((p) => p.payment_status !== "Paid");
 
-      const alreadyRemindedTodayCount = baseList.filter((p) => getIstDay(p.last_reminded_at) === todayIst).length;
+      const alreadyRemindedTodayList = baseList.filter((p) => getIstDay(p.last_reminded_at) === todayIst);
+      const alreadySentAnyList = baseList.filter((p) => Boolean(p.last_reminded_at));
+      const alreadyRemindedTodayCount = alreadyRemindedTodayList.length;
       const nonRepeatList = skipRemindedToday
         ? baseList.filter((p) => getIstDay(p.last_reminded_at) !== todayIst)
         : baseList;
@@ -1382,17 +1546,8 @@ window.AppPayments = {
       const dummyEmailCount = targetBatch.filter((p) => isDummyEmail(p.email)).length;
       const realEmailCount = Math.max(0, targetBatch.length - dummyEmailCount);
 
-      const sampleTarget = targetBatch[0] || baseList[0] || {
-        full_name: "Student",
-        room_number: "101",
-        monthly_rent: 12000,
-        amount_paid: 0,
-        penalty_amount: 300,
-        delay_days: 3,
-        billing_month: window.AppState.month,
-      };
       if (savedCustomMsg === null) {
-        savedCustomMsg = `Namaste {name} (Room {room}), aapka {month} rent ₹{balance}${Number(sampleTarget.penalty_amount || 0) > 0 ? " + Penalty ₹{penalty} = Total ₹{total_due}" : ""} reminder hai. Kripya jaldi clear karein. — {pg_name}`;
+        savedCustomMsg = `Namaste {name} (Room {room}), aapka {month} rent ₹{balance} reminder hai. Kripya jaldi clear karein. — {pg_name}`;
       }
 
       const emailProv = window.AppState.settings?.email_provider || {};
@@ -1408,8 +1563,8 @@ window.AppPayments = {
               <div class="small text-secondary">
                 ${
                   singleResident
-                    ? `Sending to: <strong>${window.AppUtils.escapeHtml(singleResident.full_name)}</strong> (${window.AppUtils.escapeHtml(singleResident.email || singleResident.mobile_number)})`
-                    : `Send personalized Rent, Paid, Unpaid, Penalty, or Custom notices without duplicates`
+                    ? `Sending to: <strong>${window.AppUtils.escapeHtml(singleResident.full_name)}</strong> (${window.AppUtils.escapeHtml(singleResident.email || singleResident.mobile_number)})${singleResident.last_reminded_at ? ` • <span class="text-success fw-bold">Email Already Sent (${window.AppUtils.formatDateTime(singleResident.last_reminded_at)})</span>` : ""}`
+                    : `Send personalized Rent, Paid, Unpaid, or Custom notices`
                 }
               </div>
             </div>
@@ -1436,7 +1591,7 @@ window.AppPayments = {
           ${
             !singleResident
               ? `<div class="d-flex flex-wrap gap-1 mb-2">
-                  <button type="button" class="btn btn-sm ${scope === "pending" ? "btn-glass-emerald" : "btn-glass-soft"} rem-scope-btn" data-scope="pending" style="font-size:11px;">Unpaid / Delayed (${all.filter((p) => p.payment_status !== "Paid").length})</button>
+                  <button type="button" class="btn btn-sm ${scope === "pending" ? "btn-glass-emerald" : "btn-glass-soft"} rem-scope-btn" data-scope="pending" style="font-size:11px;">Unpaid / Pending (${all.filter((p) => p.payment_status !== "Paid").length})</button>
                   <button type="button" class="btn btn-sm ${scope === "all" ? "btn-glass-emerald" : "btn-glass-soft"} rem-scope-btn" data-scope="all" style="font-size:11px;">All Residents (${all.length})</button>
                   <button type="button" class="btn btn-sm ${scope === "paid" ? "btn-glass-emerald" : "btn-glass-soft"} rem-scope-btn" data-scope="paid" style="font-size:11px;">Paid Only (${all.filter((p) => p.payment_status === "Paid").length})</button>
                 </div>`
@@ -1449,7 +1604,6 @@ window.AppPayments = {
               ${[
                 ["pre_month_2days", "2 Days Before New Month"],
                 ["unpaid", "Unpaid / Due"],
-                ["penalty", "Late Delay + Penalty"],
                 ["paid_receipt", "Paid Confirmation"],
                 ["custom", "Custom Message"],
               ]
@@ -1467,13 +1621,13 @@ window.AppPayments = {
           ${
             selectedTemplate === "custom"
               ? `<div class="mb-2">
-                  <label class="form-label small fw-bold mb-1">Custom Message (Variables: {name}, {room}, {rent}, {paid}, {balance}, {penalty}, {total_due}, {delay_days}, {month}, {next_month})</label>
+                  <label class="form-label small fw-bold mb-1">Custom Message (Variables: {name}, {room}, {rent}, {paid}, {balance}, {total_due}, {month}, {next_month}, {pg_name})</label>
                   <textarea id="remCustomText" rows="3" class="form-control form-control-sm glass-input">${window.AppUtils.escapeHtml(savedCustomMsg)}</textarea>
                 </div>`
               : ""
           }
 
-          <!-- No-Repeat & Free Batch Controls -->
+          <!-- No-Repeat, Batch & Already Sent Student Re-send Chips -->
           <div class="glass-inset p-2 mb-3">
             ${
               wantsEmail
@@ -1487,7 +1641,7 @@ window.AppPayments = {
               <div class="form-check form-switch mb-0">
                 <input class="form-check-input" type="checkbox" id="remNoRepeatCheck" ${skipRemindedToday ? "checked" : ""} />
                 <label class="form-check-label" style="font-size:11px;" for="remNoRepeatCheck">
-                  Skip already reminded today (No Repeat • ${alreadyRemindedTodayCount} skipped)
+                  Skip already emailed today (No Repeat • ${alreadyRemindedTodayCount} skipped)
                 </label>
               </div>
               ${
@@ -1501,6 +1655,26 @@ window.AppPayments = {
                   : ""
               }
             </div>
+            ${
+              !singleResident && alreadySentAnyList.length > 0
+                ? `<div class="mt-2 pt-1 border-top border-secondary-subtle">
+                    <div class="text-secondary fw-bold mb-1" style="font-size:10px;">
+                      <i class="bi bi-envelope-check-fill text-success me-1"></i>Email Already Sent (${alreadySentAnyList.length}) — click any student to open &amp; re-send:
+                    </div>
+                    <div class="d-flex flex-wrap gap-1" style="max-height:76px;overflow-y:auto;">
+                      ${alreadySentAnyList
+                        .map(
+                          (sr) => `
+                        <button type="button" class="btn btn-glass-soft btn-sm py-0 px-2 rem-single-resend-btn" data-id="${sr.id}" style="font-size:10px;">
+                          <i class="bi bi-check2-circle text-success me-1"></i>${window.AppUtils.escapeHtml(sr.full_name)} <span class="text-primary ms-1">↻</span>
+                        </button>
+                      `
+                        )
+                        .join("")}
+                    </div>
+                  </div>`
+                : ""
+            }
             <div class="form-check form-switch mt-1 mb-0">
               <input class="form-check-input" type="checkbox" id="remNotifyOwnerCheck" checked />
               <label class="form-check-label" style="font-size:11px;" for="remNotifyOwnerCheck">Log summary to Notification Bell</label>
@@ -1511,7 +1685,7 @@ window.AppPayments = {
             <i class="bi ${selectedChannel === "email" ? "bi-envelope-fill" : "bi-send-check-fill"} me-1"></i>
             ${
               selectedChannel === "email"
-                ? `Send 1-Click Emails (${targetBatch.length} Resident${targetBatch.length === 1 ? "" : "s"})`
+                ? `${singleResident?.last_reminded_at ? "Re-Send 1-Click Email" : "Send 1-Click Emails"} (${targetBatch.length} Resident${targetBatch.length === 1 ? "" : "s"})`
                 : selectedChannel === "both"
                 ? `Send Email + Prepare WhatsApp (${targetBatch.length})`
                 : `Prepare WhatsApp & Log (${targetBatch.length} Resident${targetBatch.length === 1 ? "" : "s"})`
@@ -1526,6 +1700,15 @@ window.AppPayments = {
         const box = document.getElementById("remCustomText");
         if (box) savedCustomMsg = box.value;
       };
+
+      document.querySelectorAll(".rem-single-resend-btn").forEach((b) => {
+        b.addEventListener("click", () => {
+          const item = (window.AppState.payments || []).find((x) => x.id === Number(b.dataset.id));
+          if (item) {
+            this.openReminderModal(item, item.payment_status === "Paid" ? "paid_receipt" : "unpaid", selectedChannel);
+          }
+        });
+      });
 
       document.querySelectorAll(".rem-chan-btn").forEach((b) => {
         b.addEventListener("click", () => { captureCustomText(); selectedChannel = b.dataset.channel; buildBody(); });
@@ -1586,6 +1769,7 @@ window.AppPayments = {
             for (const p of window.AppState.payments || []) {
               if (stampedIds.has(Number(p.id))) p.last_reminded_at = nowIso;
             }
+            this.render();
           }
 
           const box = document.getElementById("remResultsBox");
@@ -1722,52 +1906,58 @@ window.AppPayments = {
   openDetailModal(p) {
     const isAdmin = window.AppState.role === "admin";
     const bal = Math.max(0, Number(p.monthly_rent || 0) - Number(p.amount_paid || 0));
+    const normStatus = p.payment_status === "Overdue" ? "Unpaid" : (p.payment_status || "Paid");
     const hasReceipt = Boolean(p.receipt_url);
     const isPdf = window.AppUtils.isPdfUrl(p.receipt_url);
+    const customCols = this.getColumnsSchema().filter((c) => c.isCustom);
 
     window.AppModal.open(`
       <div class="p-3 p-sm-4">
         <div class="d-flex align-items-start justify-content-between gap-2 mb-3">
           <div>
-            <h5 class="fw-bold mb-0">${window.AppUtils.escapeHtml(p.full_name)} <span class="pill-badge ${this.getStatusBadgeClass(p.payment_status)} ms-1" style="font-size:11px;">${window.AppUtils.escapeHtml(p.payment_status)}</span></h5>
+            <div class="text-accent fw-bold" style="font-size:11px;letter-spacing:0.4px;"><i class="bi bi-receipt me-1"></i>PAYMENT BILL &amp; RECEIPT</div>
+            <h5 class="fw-bold mb-0">${window.AppUtils.escapeHtml(p.full_name)} <span class="pill-badge ${this.getStatusBadgeClass(normStatus)} ms-1" style="font-size:11px;">${window.AppUtils.escapeHtml(normStatus)}</span></h5>
             <div class="small text-secondary">${window.AppUtils.escapeHtml(p.resident_type)} • Room ${window.AppUtils.escapeHtml(p.room_number || "-")} (${window.AppUtils.escapeHtml(p.room_type)})</div>
           </div>
           <button type="button" class="btn btn-glass-soft btn-sm px-2" data-close-modal="1"><i class="bi bi-x-lg"></i></button>
         </div>
 
         <div class="glass-card p-3 mb-3">
+          <div class="d-flex justify-content-between py-1 border-bottom border-secondary-subtle small"><span class="text-secondary">Timestamp</span><span style="font-size:11px;">${window.AppUtils.escapeHtml(window.AppUtils.formatDateTime(p.payment_timestamp))}</span></div>
           <div class="d-flex justify-content-between py-1 border-bottom border-secondary-subtle small"><span class="text-secondary">Mobile Number</span><strong class="mono-num">${window.AppUtils.escapeHtml(p.mobile_number)}</strong></div>
-          <div class="d-flex justify-content-between py-1 border-bottom border-secondary-subtle small"><span class="text-secondary">Email</span><span>${window.AppUtils.escapeHtml(p.email || "-")}</span></div>
+          <div class="d-flex justify-content-between py-1 border-bottom border-secondary-subtle small"><span class="text-secondary">Email Address</span><span>${window.AppUtils.escapeHtml(p.email || "-")}</span></div>
           <div class="d-flex justify-content-between py-1 border-bottom border-secondary-subtle small"><span class="text-secondary">Fee Month &amp; Type</span><span>${window.AppUtils.escapeHtml(p.fee_month_label || p.billing_month)} • ${window.AppUtils.escapeHtml(p.amount_type)}</span></div>
           <div class="d-flex justify-content-between py-1 border-bottom border-secondary-subtle small"><span class="text-secondary">Monthly Rent</span><strong class="mono-num">${window.AppUtils.formatCurrency(p.monthly_rent)}</strong></div>
           <div class="d-flex justify-content-between py-1 border-bottom border-secondary-subtle small"><span class="text-secondary">Amount Paid (${window.AppUtils.escapeHtml(p.payment_mode)})</span><strong class="mono-num text-accent">${window.AppUtils.formatCurrency(p.amount_paid)}</strong></div>
           <div class="d-flex justify-content-between py-1 border-bottom border-secondary-subtle small"><span class="text-secondary">Balance Due</span><strong class="mono-num ${bal > 0 ? "text-danger" : ""}">${window.AppUtils.formatCurrency(bal)}</strong></div>
-          <div class="d-flex justify-content-between py-1 border-bottom border-secondary-subtle small"><span class="text-secondary">Late Delay &amp; Penalty</span><strong class="mono-num text-danger">${Number(p.penalty_amount || 0) > 0 ? `${window.AppUtils.formatCurrency(p.penalty_amount)} (${p.delay_days || 0} days late)` : "₹0 (On Time)"}</strong></div>
-          <div class="d-flex justify-content-between py-1 border-bottom border-secondary-subtle small"><span class="text-secondary">Payment Date / Due Date</span><span>${p.payment_date ? window.AppUtils.formatDate(p.payment_date) : "Unpaid"} / ${window.AppUtils.formatDate(p.due_date)}</span></div>
+          <div class="d-flex justify-content-between py-1 border-bottom border-secondary-subtle small"><span class="text-secondary">Payment Date</span><span>${p.payment_date ? window.AppUtils.formatDate(p.payment_date) : "Unpaid"}</span></div>
+          ${customCols
+            .map(
+              (c) => `<div class="d-flex justify-content-between py-1 border-bottom border-secondary-subtle small"><span class="text-secondary">${window.AppUtils.escapeHtml(c.label)}</span><span>${window.AppUtils.escapeHtml(p.custom_fields?.[c.key] || "-")}</span></div>`
+            )
+            .join("")}
           <div class="d-flex justify-content-between py-1 small"><span class="text-secondary">Rating / Notes</span><span>${p.rating ? `★ ${p.rating}/5 • ` : ""}${window.AppUtils.escapeHtml(p.notes || "-")}</span></div>
         </div>
 
-        ${
-          hasReceipt
-            ? `<div class="glass-card p-3 mb-3">
-                <div class="fw-bold small mb-2">Payment Screenshot / Receipt</div>
-                ${
-                  isPdf
-                    ? isAdmin
-                      ? `<a href="${window.AppUtils.escapeHtml(p.receipt_url)}" target="_blank" class="btn btn-glass-soft btn-sm"><i class="bi bi-file-earmark-pdf-fill text-danger me-1"></i>Open PDF Receipt</a>`
-                      : `<div class="small text-muted">PDF Receipt attached (Admin only)</div>`
-                    : `<a href="${window.AppUtils.escapeHtml(window.AppUtils.getPreviewUrl(p.receipt_url))}" target="_blank">
-                        <img src="${window.AppUtils.escapeHtml(window.AppUtils.getPreviewUrl(p.receipt_url))}" class="img-fluid rounded-4" style="max-height:260px;" onerror="this.src='/assets/samples/receipt-sample.svg'" />
-                      </a>`
-                }
-              </div>`
-            : ""
-        }
+        <div class="glass-card p-3 mb-3">
+          <div class="fw-bold small mb-2"><i class="bi bi-image text-primary me-1"></i>Payment Bill / Screenshot Receipt</div>
+          ${
+            !hasReceipt
+              ? `<div class="small text-muted py-2">No receipt screenshot uploaded yet.${isAdmin ? " Click <strong>Edit</strong> below to upload or attach one." : ""}</div>`
+              : isPdf
+              ? isAdmin
+                ? `<a href="${window.AppUtils.escapeHtml(p.receipt_url)}" target="_blank" class="btn btn-glass-soft btn-sm"><i class="bi bi-file-earmark-pdf-fill text-danger me-1"></i>Open PDF Receipt</a>`
+                : `<div class="small text-muted">PDF Receipt attached (Admin only)</div>`
+              : `<a href="${window.AppUtils.escapeHtml(window.AppUtils.getPreviewUrl(p.receipt_url))}" target="_blank">
+                  <img src="${window.AppUtils.escapeHtml(window.AppUtils.getPreviewUrl(p.receipt_url))}" class="img-fluid rounded-4" style="max-height:260px;" onerror="this.src='/assets/samples/receipt-sample.svg'" />
+                </a>`
+          }
+        </div>
 
         ${
           isAdmin
             ? `<div class="d-flex gap-2 flex-wrap">
-                <button type="button" id="payDetEmailBtn" class="btn btn-glass-soft btn-sm flex-grow-1 py-2"><i class="bi bi-envelope-fill text-primary me-1"></i>Email</button>
+                <button type="button" id="payDetEmailBtn" class="btn btn-glass-soft btn-sm flex-grow-1 py-2"><i class="bi bi-envelope-fill text-primary me-1"></i>${p.last_reminded_at ? "Re-send Email" : "Email"}</button>
                 <button type="button" id="payDetWaBtn" class="btn btn-glass-emerald btn-sm flex-grow-1 py-2"><i class="bi bi-whatsapp me-1"></i>WhatsApp</button>
                 <button type="button" id="payDetEditBtn" class="btn btn-glass-dark btn-sm flex-grow-1 py-2"><i class="bi bi-pencil-square me-1"></i>Edit</button>
               </div>`
@@ -1777,10 +1967,10 @@ window.AppPayments = {
     `);
 
     document.getElementById("payDetEmailBtn")?.addEventListener("click", () => {
-      this.openReminderModal(p, p.payment_status === "Paid" ? "paid_receipt" : Number(p.penalty_amount || 0) > 0 ? "penalty" : "unpaid", "email");
+      this.openReminderModal(p, normStatus === "Paid" ? "paid_receipt" : "unpaid", "email");
     });
     document.getElementById("payDetWaBtn")?.addEventListener("click", () => {
-      this.openReminderModal(p, p.payment_status === "Paid" ? "paid_receipt" : "auto", "whatsapp");
+      this.openReminderModal(p, normStatus === "Paid" ? "paid_receipt" : "unpaid", "whatsapp");
     });
     document.getElementById("payDetEditBtn")?.addEventListener("click", () => {
       this.openFormModal(p);
@@ -1788,9 +1978,8 @@ window.AppPayments = {
   },
 
   openFormModal(existing = null) {
-    const s = window.AppState.settings || {};
     const m = existing?.billing_month || window.AppState.month;
-    const defaultDue = `${m}-${String(s.payment_due_day || 5).padStart(2, "0")}`;
+    const customCols = this.getColumnsSchema().filter((c) => c.isCustom);
     const pData = existing || {
       billing_month: m,
       full_name: "",
@@ -1803,15 +1992,14 @@ window.AppPayments = {
       amount_type: "Monthly Rent",
       amount_paid: 12000,
       payment_date: `${m}-01`,
-      due_date: defaultDue,
       payment_mode: "UPI",
       payment_status: "Paid",
-      penalty_amount: 0,
-      delay_days: 0,
       receipt_url: "",
       rating: 3,
       notes: "",
+      custom_fields: {},
     };
+    const normStatus = pData.payment_status === "Overdue" ? "Unpaid" : (pData.payment_status || "Paid");
 
     const profiles = window.AppState.profiles || [];
 
@@ -1820,7 +2008,7 @@ window.AppPayments = {
         <div class="d-flex align-items-center justify-content-between mb-3">
           <div>
             <h5 class="fw-bold mb-0">${existing ? "Edit Student Payment" : "Add Payment Entry"}</h5>
-            <div class="small text-secondary">Matches Student Payment Sheet + Penalty &amp; Status tracking</div>
+            <div class="small text-secondary">Matches Student Payment Sheet (15 Columns + Custom Columns)</div>
           </div>
           <button type="button" class="btn btn-glass-soft btn-sm px-2" data-close-modal="1"><i class="bi bi-x-lg"></i></button>
         </div>
@@ -1845,7 +2033,7 @@ window.AppPayments = {
             </select>
           </div>
           <div class="col-6">
-            <label class="form-label small fw-bold mb-1">Student or Employee</label>
+            <label class="form-label small fw-bold mb-1">Are you a Student or Employee</label>
             <select id="pf_res_type" class="form-select form-select-sm glass-input">
               <option value="Student" ${pData.resident_type === "Student" ? "selected" : ""}>Student</option>
               <option value="Employee" ${pData.resident_type === "Employee" ? "selected" : ""}>Employee</option>
@@ -1891,34 +2079,25 @@ window.AppPayments = {
             </select>
           </div>
 
-          <div class="col-4">
+          <div class="col-6 col-sm-3">
             <label class="form-label small fw-bold mb-1">Status</label>
             <select id="pf_status" class="form-select form-select-sm glass-input">
-              ${["Paid", "Partial", "Unpaid", "Overdue"].map((st) => `<option value="${st}" ${pData.payment_status === st ? "selected" : ""}>${st}</option>`).join("")}
+              ${["Paid", "Partial", "Unpaid"].map((st) => `<option value="${st}" ${normStatus === st ? "selected" : ""}>${st}</option>`).join("")}
             </select>
           </div>
-          <div class="col-4">
+          <div class="col-6 col-sm-3">
             <label class="form-label small fw-bold mb-1">Payment Mode</label>
             <select id="pf_mode" class="form-select form-select-sm glass-input">
               ${["UPI", "Online", "Cash", "Online & Cash", "Pending"].map((md) => `<option value="${md}" ${pData.payment_mode === md ? "selected" : ""}>${md}</option>`).join("")}
             </select>
           </div>
-          <div class="col-4">
-            <label class="form-label small fw-bold mb-1">Rating (1–5)</label>
-            <input type="number" min="0" max="5" step="0.5" id="pf_rating" class="form-control form-control-sm glass-input" value="${Number(pData.rating || 0)}" />
-          </div>
-
-          <div class="col-4">
+          <div class="col-6 col-sm-3">
             <label class="form-label small fw-bold mb-1">Payment Date</label>
             <input type="date" id="pf_pay_date" class="form-control form-control-sm glass-input" value="${window.AppUtils.escapeHtml(pData.payment_date || "")}" />
           </div>
-          <div class="col-4">
-            <label class="form-label small fw-bold mb-1">Due Date</label>
-            <input type="date" id="pf_due_date" class="form-control form-control-sm glass-input" value="${window.AppUtils.escapeHtml(pData.due_date || defaultDue)}" />
-          </div>
-          <div class="col-4">
-            <label class="form-label small fw-bold mb-1">Late Penalty (₹)</label>
-            <input type="number" min="0" id="pf_penalty" class="form-control form-control-sm glass-input" value="${Number(pData.penalty_amount || 0)}" />
+          <div class="col-6 col-sm-3">
+            <label class="form-label small fw-bold mb-1">Rating (1–5)</label>
+            <input type="number" min="0" max="5" step="0.5" id="pf_rating" class="form-control form-control-sm glass-input" value="${Number(pData.rating || 0)}" />
           </div>
 
           <div class="col-12 col-sm-6">
@@ -1935,6 +2114,17 @@ window.AppPayments = {
             <label class="form-label small fw-bold mb-1">Notes</label>
             <input type="text" id="pf_notes" class="form-control form-control-sm glass-input" value="${window.AppUtils.escapeHtml(pData.notes || "")}" placeholder="Optional note" />
           </div>
+
+          ${customCols
+            .map(
+              (c) => `
+            <div class="col-12 col-sm-6">
+              <label class="form-label small fw-bold mb-1">${window.AppUtils.escapeHtml(c.label)}</label>
+              <input type="text" id="pf_custom_${window.AppUtils.escapeHtml(c.key)}" class="form-control form-control-sm glass-input" value="${window.AppUtils.escapeHtml(String(pData.custom_fields?.[c.key] || ""))}" placeholder="Enter ${window.AppUtils.escapeHtml(c.label)}" />
+            </div>
+          `
+            )
+            .join("")}
 
           <div class="col-12 mt-3">
             <button type="submit" id="savePaymentBtn" class="btn btn-glass-emerald w-100 py-2">
@@ -1993,6 +2183,12 @@ window.AppPayments = {
       btn.disabled = true;
       btn.innerHTML = `<span class="spinner-border spinner-border-sm me-1"></span>Saving...`;
 
+      const customFields = { ...(existing?.custom_fields || {}) };
+      for (const c of customCols) {
+        const el = document.getElementById(`pf_custom_${c.key}`);
+        if (el) customFields[c.key] = el.value.trim();
+      }
+
       const payload = {
         ...(existing ? { id: existing.id } : {}),
         billing_month: document.getElementById("pf_month").value,
@@ -2009,10 +2205,9 @@ window.AppPayments = {
         payment_mode: document.getElementById("pf_mode").value,
         rating: Number(document.getElementById("pf_rating").value || 0),
         payment_date: document.getElementById("pf_pay_date").value || null,
-        due_date: document.getElementById("pf_due_date").value || null,
-        penalty_amount: Number(document.getElementById("pf_penalty").value || 0),
         receipt_url: document.getElementById("pf_receipt").value.trim(),
         notes: document.getElementById("pf_notes").value.trim(),
+        custom_fields: customFields,
       };
 
       try {
