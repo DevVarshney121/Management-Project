@@ -1594,6 +1594,9 @@ window.AppPayments = {
             const summaryParts = [];
             if (wantsEmail) {
               summaryParts.push(`Emails Sent Live: <strong>${res.emailSentCount || 0}</strong>`);
+              if (res.emailQuotaLeft !== null && res.emailQuotaLeft !== undefined) {
+                summaryParts.push(`Apps Script Quota Left: <strong>${res.emailQuotaLeft}</strong>`);
+              }
               if (res.emailSkippedDummyCount) summaryParts.push(`Dummy Skipped: <strong>${res.emailSkippedDummyCount}</strong>`);
             }
             if (wantsWa) {
@@ -1603,17 +1606,27 @@ window.AppPayments = {
             if (res.deferredBatchCount) summaryParts.push(`Next Batch Remaining: <strong>${res.deferredBatchCount}</strong>`);
 
             const isEmailPreviewOnly = wantsEmail && !wantsWa && res.emailProvider === "preview_mailto";
+            const isEmailErrorOnly = wantsEmail && !wantsWa && res.emailProvider !== "preview_mailto" && Number(res.emailSentCount || 0) === 0 && Number(res.emailSkippedDummyCount || 0) === 0;
             box.innerHTML = `
-              <div class="alert ${isEmailPreviewOnly ? "alert-warning" : "alert-success"} py-2 small rounded-4 mb-2">
-                <i class="bi ${isEmailPreviewOnly ? "bi-exclamation-triangle-fill" : "bi-check-circle-fill"} me-1"></i>
+              <div class="alert ${isEmailPreviewOnly ? "alert-warning" : isEmailErrorOnly ? "alert-danger" : "alert-success"} py-2 small rounded-4 mb-2">
+                <i class="bi ${isEmailPreviewOnly ? "bi-exclamation-triangle-fill" : isEmailErrorOnly ? "bi-x-octagon-fill" : "bi-check-circle-fill"} me-1"></i>
                 ${isEmailPreviewOnly ? `<strong>Email Provider Not Connected Yet — Sent Live: 0</strong>` : summaryParts.join(" • ") || `Processed ${res.count} alert(s)`}
                 ${
                   wantsEmail && res.emailProvider === "preview_mailto"
                     ? `<div class="mt-1" style="font-size:11px;">
-                        Auto-email abhi off hai. Turant bhejne ke liye neeche <strong>Mail App</strong> click karein, ya 2 min mein <strong>Free Gmail (100/day)</strong> setup karein:
+                        Auto-email abhi off hai. Turant bhejne ke liye neeche <strong>Mail App</strong> click karein, ya 2 min mein <strong>Free Gmail / Brevo</strong> setup karein:
                         <div class="mt-1">
                           <button type="button" id="remOpenSetupBtn" class="btn btn-glass-dark btn-sm py-1 px-2" style="font-size:11px;">
-                            <i class="bi bi-google me-1"></i>Setup Free 1-Click Gmail (2 Min)
+                            <i class="bi bi-envelope-check me-1"></i>Setup Email Delivery (Brevo / Gmail)
+                          </button>
+                        </div>
+                      </div>`
+                    : wantsEmail && res.emailProvider === "apps_script" && Number(res.emailSentCount || 0) > 0
+                    ? `<div class="mt-1 text-secondary" style="font-size:11px;">
+                        Sent from your Gmail via Apps Script. Agar student ko <strong>Primary Inbox</strong> mein na dikhe toh unka <strong>Spam / Updates</strong> folder check karein, ya 100% Inbox delivery ke liye <strong>Free Brevo (300/day)</strong> connect karein:
+                        <div class="mt-1">
+                          <button type="button" id="remOpenSetupBtn" class="btn btn-glass-dark btn-sm py-1 px-2" style="font-size:11px;">
+                            <i class="bi bi-shield-check me-1"></i>Switch to Brevo (Primary Inbox • 300/day Free)
                           </button>
                         </div>
                       </div>`
@@ -1623,6 +1636,9 @@ window.AppPayments = {
               <div style="max-height:220px;overflow-y:auto;">
                 ${(res.results || [])
                   .map((r) => {
+                    const failReason = String(r.emailStatus || "").startsWith("failed:")
+                      ? String(r.emailStatus).slice(7)
+                      : "";
                     const emailBadge =
                       r.emailStatus === "sent"
                         ? `<span class="badge bg-success">Email Sent</span>`
@@ -1630,8 +1646,8 @@ window.AppPayments = {
                         ? `<span class="badge bg-secondary">Dummy Skipped</span>`
                         : r.emailStatus === "invalid_email"
                         ? `<span class="badge bg-danger">No Email</span>`
-                        : String(r.emailStatus || "").startsWith("failed:")
-                        ? `<span class="badge bg-danger" title="${window.AppUtils.escapeHtml(r.emailStatus)}">Failed</span>`
+                        : failReason
+                        ? `<span class="badge bg-danger" title="${window.AppUtils.escapeHtml(failReason)}">Failed: ${window.AppUtils.escapeHtml(failReason.slice(0, 24))}</span>`
                         : r.mailtoUrl && wantsEmail
                         ? `<a href="${window.AppUtils.escapeHtml(r.mailtoUrl)}" class="btn btn-glass-soft btn-sm px-2 py-1" style="font-size:11px;"><i class="bi bi-envelope me-1"></i>Mail App</a>`
                         : "";

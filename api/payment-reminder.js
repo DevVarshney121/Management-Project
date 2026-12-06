@@ -130,7 +130,7 @@ module.exports = async function handler(req, res) {
     const { supabase, userId } = await signInStatelessAdmin();
     const { data: settings } = await supabase
       .from("mgmt_settings")
-      .select("pg_name, owner_phone, client_phone, whatsapp_mode, google_backup_webhook")
+      .select("pg_name, owner_phone, client_phone, whatsapp_mode, google_backup_webhook, brevo_api_key, mail_from_email")
       .eq("owner_id", userId)
       .maybeSingle();
 
@@ -376,6 +376,7 @@ module.exports = async function handler(req, res) {
       emailProvider: emailDispatch.status.provider,
       emailProviderLabel: emailDispatch.status.label,
       emailSentCount: emailDispatch.sentCount,
+      emailQuotaLeft: emailDispatch.quotaLeft ?? null,
       emailSkippedDummyCount,
       skippedAlreadyRemindedCount,
       deferredBatchCount,

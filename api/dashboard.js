@@ -1,7 +1,7 @@
 const { getQuery, sendJson } = require("../lib/http");
 const { requireAuth } = require("../lib/auth");
 const { signInStatelessAdmin } = require("../lib/supabase");
-const { getEmailProviderStatus } = require("../lib/mailer");
+const { getEmailProviderStatus, sanitizeSettingsForClient } = require("../lib/mailer");
 
 const ALLOWED_MONTHS = [
   "2026-12",
@@ -32,7 +32,7 @@ module.exports = async function handler(req, res) {
     const [settingsRes, profilesRes, trendRes, expensesRes, expenseTrendRes, paymentsRes, paymentTrendRes, backupsRes, notifRes] = await Promise.all([
       supabase
         .from("mgmt_settings")
-        .select("id, pg_name, owner_phone, client_phone, whatsapp_mode, google_backup_webhook, expense_columns, expense_owners, payment_due_day, payment_penalty_per_day, updated_at")
+        .select("id, pg_name, owner_phone, client_phone, whatsapp_mode, google_backup_webhook, brevo_api_key, mail_from_email, expense_columns, expense_owners, payment_due_day, payment_penalty_per_day, updated_at")
         .eq("owner_id", userId)
         .maybeSingle(),
       supabase
@@ -184,16 +184,16 @@ module.exports = async function handler(req, res) {
       remainingSeconds: session.remainingSeconds,
       expiresAt: session.exp,
       month,
-      settings: {
-        ...(settingsRes.data || {
-          pg_name: "The Elite Stay PG",
-          owner_phone: "918006234586",
-          client_phone: "",
-          whatsapp_mode: "web",
-          payment_due_day: 5,
-          payment_penalty_per_day: 100,
-        }),
-        email_provider: getEmailProviderStatus(settingsRes.data || {}),
+      settings: sanitizeSettingsForClient(settingsRes.data) || {
+        pg_name: "The Elite Stay PG",
+        owner_phone: "918006234586",
+        client_phone: "",
+        whatsapp_mode: "web",
+        payment_due_day: 5,
+        payment_penalty_per_day: 100,
+        brevo_configured: false,
+        mail_from_email: "",
+        email_provider: getEmailProviderStatus({}),
       },
       profiles: profilesRes.data || [],
       monthlyTrends: Object.values(monthlyMap),

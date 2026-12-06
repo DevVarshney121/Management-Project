@@ -14,6 +14,8 @@ create table if not exists public.mgmt_settings (
   client_phone text not null default '',
   whatsapp_mode text not null default 'web' check (whatsapp_mode in ('web', 'desktop')),
   google_backup_webhook text not null default '',
+  brevo_api_key text not null default '',
+  mail_from_email text not null default '',
   expense_columns jsonb default null,
   expense_owners jsonb default null,
   payment_due_day integer not null default 5,

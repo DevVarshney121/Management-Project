@@ -1,7 +1,7 @@
 const { readJsonBody, sendJson } = require("../lib/http");
 const { cleanPhoneNumber, hashSecret, requireAuth } = require("../lib/auth");
 const { signInStatelessAdmin } = require("../lib/supabase");
-const { getEmailProviderStatus } = require("../lib/mailer");
+const { sanitizeSettingsForClient } = require("../lib/mailer");
 
 /**
  * /api/settings
@@ -17,14 +17,14 @@ module.exports = async function handler(req, res) {
       const { supabase, userId } = await signInStatelessAdmin();
       const { data, error } = await supabase
         .from("mgmt_settings")
-        .select("id, pg_name, owner_phone, client_phone, whatsapp_mode, google_backup_webhook, expense_columns, expense_owners, payment_due_day, payment_penalty_per_day, updated_at")
+        .select("id, pg_name, owner_phone, client_phone, whatsapp_mode, google_backup_webhook, brevo_api_key, mail_from_email, expense_columns, expense_owners, payment_due_day, payment_penalty_per_day, updated_at")
         .eq("owner_id", userId)
         .maybeSingle();
 
       if (error) return sendJson(res, 500, { error: error.message });
       return sendJson(res, 200, {
         ok: true,
-        settings: data ? { ...data, email_provider: getEmailProviderStatus(data) } : null,
+        settings: sanitizeSettingsForClient(data),
       });
     }
 
@@ -63,6 +63,21 @@ module.exports = async function handler(req, res) {
           return sendJson(res, 400, { error: "Google Backup Webhook must start with https://" });
         }
         updates.google_backup_webhook = hook;
+      }
+      if (body.brevo_api_key !== undefined) {
+        const key = String(body.brevo_api_key || "").trim();
+        if (key === "__CLEAR__") {
+          updates.brevo_api_key = "";
+        } else if (key) {
+          updates.brevo_api_key = key;
+        }
+      }
+      if (body.mail_from_email !== undefined) {
+        const em = String(body.mail_from_email || "").trim().toLowerCase();
+        if (em && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(em)) {
+          return sendJson(res, 400, { error: "Invalid Sender From Email address." });
+        }
+        updates.mail_from_email = em;
       }
 
       if (body.expense_columns !== undefined) {
@@ -141,13 +156,13 @@ module.exports = async function handler(req, res) {
         .from("mgmt_settings")
         .update(updates)
         .eq("owner_id", userId)
-        .select("id, pg_name, owner_phone, client_phone, whatsapp_mode, google_backup_webhook, expense_columns, expense_owners, payment_due_day, payment_penalty_per_day, updated_at")
+        .select("id, pg_name, owner_phone, client_phone, whatsapp_mode, google_backup_webhook, brevo_api_key, mail_from_email, expense_columns, expense_owners, payment_due_day, payment_penalty_per_day, updated_at")
         .single();
 
       if (error) return sendJson(res, 500, { error: error.message });
       return sendJson(res, 200, {
         ok: true,
-        settings: data ? { ...data, email_provider: getEmailProviderStatus(data) } : null,
+        settings: sanitizeSettingsForClient(data),
       });
     }
 

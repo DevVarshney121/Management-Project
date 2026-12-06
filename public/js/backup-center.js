@@ -11,6 +11,11 @@ window.AppBackupCenter = {
     var payload = JSON.parse(e.postData.contents || "{}");
     if (payload.action === "send_emails") {
       var emails = payload.emails || [];
+      var quotaBefore = MailApp.getRemainingDailyQuota();
+      if (quotaBefore <= 0 && emails.length > 0) {
+        return ContentService.createTextOutput(JSON.stringify({ ok: false, error: "Gmail daily quota (100/day) reached.", quotaLeft: 0 }))
+          .setMimeType(ContentService.MimeType.JSON);
+      }
       var sent = 0;
       var errors = [];
       for (var k = 0; k < emails.length; k++) {
@@ -18,8 +23,9 @@ window.AppBackupCenter = {
         if (!em || !em.to) continue;
         try {
           MailApp.sendEmail({
-            to: String(em.to),
-            subject: String(em.subject || "The Elite Stay PG — Rent Notification"),
+            to: String(em.to).trim(),
+            name: String(em.senderName || "The Elite Stay PG"),
+            subject: String(em.subject || "The Elite Stay PG - Rent Notification"),
             body: String(em.text || ""),
             htmlBody: String(em.html || "")
           });
@@ -28,7 +34,7 @@ window.AppBackupCenter = {
           errors.push({ to: em.to, error: String(mailErr) });
         }
       }
-      return ContentService.createTextOutput(JSON.stringify({ ok: true, sent: sent, errors: errors }))
+      return ContentService.createTextOutput(JSON.stringify({ ok: true, sent: sent, quotaLeft: MailApp.getRemainingDailyQuota(), errors: errors }))
         .setMimeType(ContentService.MimeType.JSON);
     }
 
@@ -598,7 +604,7 @@ window.AppBackupCenter = {
               <div id="googleSyncMsg" class="small text-center d-none"></div>
             </div>
 
-            <div class="glass-inset p-3 small">
+            <div class="glass-inset p-3 small mb-2">
               <div class="d-flex align-items-center justify-content-between mb-2">
                 <span class="fw-bold">4-Step Setup Guide (2 Minutes)</span>
                 <button type="button" id="btnCopyGasCode" class="btn btn-glass-soft btn-sm py-1 px-2" style="font-size:11px;">
@@ -611,6 +617,42 @@ window.AppBackupCenter = {
                 <li>Click <strong>Deploy → New deployment → Web app</strong> (Execute as: <em>Me</em>, Access: <em>Anyone</em>).</li>
                 <li>Copy the <strong>Web app URL</strong>, paste above, and click <strong>Save URL &amp; Sync</strong>!</li>
               </ol>
+            </div>
+
+            <!-- BREVO TRANSACTIONAL EMAIL (300/DAY FREE — BEST PRIMARY INBOX DELIVERY) -->
+            <div class="glass-card p-3">
+              <div class="d-flex align-items-center justify-content-between gap-2 mb-1">
+                <h6 class="fw-bold mb-0"><i class="bi bi-shield-fill-check text-primary me-1"></i>Brevo Direct Inbox Email (300/day Free)</h6>
+                <span class="pill-badge ${s.brevo_configured ? "pill-emerald" : "pill-amber"}" style="font-size:10px;">
+                  ${s.brevo_configured ? "Connected" : "Optional Upgrade"}
+                </span>
+              </div>
+              <p class="small text-secondary mb-2" style="font-size:11px;">
+                Personal Gmail (Apps Script) kabhi-kabhi students ke <strong>Spam / Updates</strong> mein chala jata hai. <strong>Brevo Free (300/day)</strong> direct Primary Inbox mein bhejta hai!
+              </p>
+              <div class="row g-2 mb-2">
+                <div class="col-12 col-sm-6">
+                  <label class="form-label small fw-bold mb-1" style="font-size:11px;">Verified Sender Email</label>
+                  <input type="email" id="brevoFromEmailInput" class="form-control form-control-sm glass-input" value="${window.AppUtils.escapeHtml(s.mail_from_email || "")}" placeholder="e.g. theelitestaypghostel@gmail.com" />
+                </div>
+                <div class="col-12 col-sm-6">
+                  <label class="form-label small fw-bold mb-1" style="font-size:11px;">Brevo API Key</label>
+                  <input type="password" id="brevoApiKeyInput" class="form-control form-control-sm glass-input" placeholder="${s.brevo_configured ? "Saved (leave blank to keep)" : "xkeysib-..."}" />
+                </div>
+              </div>
+              <div class="d-flex gap-2">
+                <button type="button" id="btnSaveBrevoEmail" class="btn btn-glass-dark btn-sm flex-grow-1 py-2">
+                  <i class="bi bi-envelope-check-fill me-1"></i>Save Brevo Setup
+                </button>
+                ${
+                  s.brevo_configured
+                    ? `<button type="button" id="btnClearBrevoEmail" class="btn btn-glass-soft btn-sm px-3 py-2 text-danger" title="Remove Brevo Key &amp; fall back to Apps Script">
+                        <i class="bi bi-trash3-fill"></i>
+                      </button>`
+                    : ""
+                }
+              </div>
+              <div id="brevoSaveMsg" class="small text-center mt-2 d-none"></div>
             </div>
           </div>
         </div>
@@ -775,7 +817,7 @@ window.AppBackupCenter = {
           body: JSON.stringify({ webhookUrl }),
         });
         window.AppState.settings.google_backup_webhook = webhookUrl;
-        if (webhookUrl) {
+        if (webhookUrl && !window.AppState.settings?.brevo_configured) {
           window.AppState.settings.email_provider = {
             configured: true,
             provider: "apps_script",
@@ -796,6 +838,72 @@ window.AppBackupCenter = {
       } finally {
         btn.disabled = false;
         btn.innerHTML = `<i class="bi bi-arrow-repeat me-1"></i>Save URL &amp; Sync All Profiles Now`;
+      }
+    });
+
+    document.getElementById("btnSaveBrevoEmail")?.addEventListener("click", async (e) => {
+      const btn = e.currentTarget;
+      const msg = document.getElementById("brevoSaveMsg");
+      const mailFrom = document.getElementById("brevoFromEmailInput")?.value.trim() || "";
+      const brevoKey = document.getElementById("brevoApiKeyInput")?.value.trim() || "";
+
+      if (!mailFrom) {
+        window.AppNotifications.showToast("Missing Sender Email", "Enter your Brevo verified sender email first.", "warning");
+        return;
+      }
+      if (!window.AppState.settings?.brevo_configured && !brevoKey) {
+        window.AppNotifications.showToast("Missing API Key", "Paste your Brevo API Key (xkeysib-...).", "warning");
+        return;
+      }
+
+      btn.disabled = true;
+      btn.innerHTML = `<span class="spinner-border spinner-border-sm me-1"></span>Saving...`;
+      msg?.classList.add("d-none");
+
+      try {
+        const payload = { mail_from_email: mailFrom };
+        if (brevoKey) payload.brevo_api_key = brevoKey;
+        const res = await window.apiFetch("/api/settings", {
+          method: "PATCH",
+          body: JSON.stringify(payload),
+        });
+        if (res.settings) window.AppState.settings = res.settings;
+        if (window.AppState.activeTab === "payments" && window.AppPayments?.render) {
+          window.AppPayments.render();
+        }
+        if (msg) {
+          msg.className = "small text-center mt-2 text-accent fw-bold";
+          msg.textContent = `Saved! Active Provider: ${res.settings?.email_provider?.label || "Brevo Connected"}`;
+          msg.classList.remove("d-none");
+        }
+        window.AppNotifications.showToast("Brevo Email Saved!", "Primary Inbox email delivery is active.", "success");
+      } catch (err) {
+        if (msg) {
+          msg.className = "small text-center mt-2 text-danger fw-bold";
+          msg.textContent = err.message;
+          msg.classList.remove("d-none");
+        }
+      } finally {
+        btn.disabled = false;
+        btn.innerHTML = `<i class="bi bi-envelope-check-fill me-1"></i>Save Brevo Setup`;
+      }
+    });
+
+    document.getElementById("btnClearBrevoEmail")?.addEventListener("click", async () => {
+      if (!window.confirm("Remove saved Brevo API key and fall back to Google Apps Script Gmail?")) return;
+      try {
+        const res = await window.apiFetch("/api/settings", {
+          method: "PATCH",
+          body: JSON.stringify({ brevo_api_key: "__CLEAR__" }),
+        });
+        if (res.settings) window.AppState.settings = res.settings;
+        if (window.AppState.activeTab === "payments" && window.AppPayments?.render) {
+          window.AppPayments.render();
+        }
+        this.openModal("google");
+        window.AppNotifications.showToast("Brevo Removed", "Switched back to Apps Script Gmail.", "dark");
+      } catch (err) {
+        window.AppNotifications.showToast("Error", err.message, "danger");
       }
     });
   },

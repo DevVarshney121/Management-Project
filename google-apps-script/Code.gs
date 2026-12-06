@@ -19,6 +19,12 @@ function doPost(e) {
     // 1-Click Free Gmail Sender Action (up to ~100/day via MailApp)
     if (payload.action === "send_emails") {
       var emails = payload.emails || [];
+      var quotaBefore = MailApp.getRemainingDailyQuota();
+      if (quotaBefore <= 0 && emails.length > 0) {
+        return ContentService
+          .createTextOutput(JSON.stringify({ ok: false, error: "Gmail daily Apps Script quota (100/day) reached. Try tomorrow or connect Brevo (300/day free).", quotaLeft: 0 }))
+          .setMimeType(ContentService.MimeType.JSON);
+      }
       var sent = 0;
       var errors = [];
       for (var k = 0; k < emails.length; k++) {
@@ -26,8 +32,9 @@ function doPost(e) {
         if (!em || !em.to) continue;
         try {
           MailApp.sendEmail({
-            to: String(em.to),
-            subject: String(em.subject || "The Elite Stay PG — Rent Notification"),
+            to: String(em.to).trim(),
+            name: String(em.senderName || "The Elite Stay PG"),
+            subject: String(em.subject || "The Elite Stay PG - Rent Notification"),
             body: String(em.text || ""),
             htmlBody: String(em.html || "")
           });
@@ -37,7 +44,7 @@ function doPost(e) {
         }
       }
       return ContentService
-        .createTextOutput(JSON.stringify({ ok: true, sent: sent, errors: errors }))
+        .createTextOutput(JSON.stringify({ ok: true, sent: sent, quotaLeft: MailApp.getRemainingDailyQuota(), errors: errors }))
         .setMimeType(ContentService.MimeType.JSON);
     }
 
