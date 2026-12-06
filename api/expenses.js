@@ -57,6 +57,18 @@ function cleanCategoryAmounts(raw) {
   return { category_amounts: out, total_amount: Math.round(total * 100) / 100 };
 }
 
+function cleanBillFiles(raw) {
+  const out = {};
+  if (raw && typeof raw === "object" && !Array.isArray(raw)) {
+    for (const [k, v] of Object.entries(raw)) {
+      const key = String(k || "").trim();
+      const val = String(v || "").trim();
+      if (key && val) out[key] = val;
+    }
+  }
+  return out;
+}
+
 function mapExpensePayload(item, userId, fallbackMonth) {
   const rawTimestamp = item?.expense_timestamp ? new Date(item.expense_timestamp) : new Date();
   const validTs = Number.isNaN(rawTimestamp.getTime()) ? new Date() : rawTimestamp;
@@ -71,9 +83,16 @@ function mapExpensePayload(item, userId, fallbackMonth) {
   const freq = normalizeFrequency(item?.expense_frequency);
 
   const { category_amounts, total_amount } = cleanCategoryAmounts(item?.category_amounts);
+  const bill_files = cleanBillFiles(item?.bill_files);
+  const receiptUrl = String(item?.receipt_url || "").trim() || Object.values(bill_files)[0] || "";
   const submittedBy = String(item?.submitted_by || "").trim() || "Admin";
 
-  if (total_amount <= 0) return null;
+  const hasBillFiles = Object.keys(bill_files).length > 0 || Boolean(receiptUrl);
+  if (freq === "All Bills & Receipts") {
+    if (!hasBillFiles && total_amount <= 0) return null;
+  } else if (total_amount <= 0 && !hasBillFiles) {
+    return null;
+  }
 
   return {
     owner_id: userId,
@@ -85,8 +104,9 @@ function mapExpensePayload(item, userId, fallbackMonth) {
     expense_frequency: freq,
     submitted_by: submittedBy,
     category_amounts,
+    bill_files,
     total_amount,
-    receipt_url: String(item?.receipt_url || "").trim(),
+    receipt_url: receiptUrl,
     notes: String(item?.notes || "").trim(),
     updated_at: new Date().toISOString(),
   };
@@ -138,7 +158,7 @@ module.exports = async function handler(req, res) {
 
       if (rows.length === 0) {
         return sendJson(res, 400, {
-          error: "Please enter at least one non-zero expense category amount.",
+          error: "Please enter an expense amount or upload at least one Bill / Receipt.",
         });
       }
 
@@ -150,13 +170,19 @@ module.exports = async function handler(req, res) {
       if (error) return sendJson(res, 500, { error: error.message });
 
       const sumAdded = rows.reduce((s, r) => s + Number(r.total_amount || 0), 0);
+      const firstBillsCount = Object.keys(rows[0].bill_files || {}).length;
+      const singleTitle =
+        sumAdded > 0
+          ? `Expense Added: Rs. ${sumAdded.toLocaleString("en-IN")} (${rows[0].submitted_by})`
+          : `Bills Uploaded (${firstBillsCount || 1} file) by ${rows[0].submitted_by}`;
+
       await supabase.from("mgmt_notifications").insert({
         owner_id: userId,
         billing_month: rows[0].billing_month,
         title:
           rows.length === 1
-            ? `Expense Added: Rs. ${sumAdded.toLocaleString("en-IN")} (${rows[0].submitted_by})`
-            : `${rows.length} Expenses Imported (Rs. ${sumAdded.toLocaleString("en-IN")})`,
+            ? singleTitle
+            : `${rows.length} Entries Imported (Rs. ${sumAdded.toLocaleString("en-IN")})`,
         message: `Week ${rows[0].week_number} (${rows[0].expense_frequency}) updated for ${rows[0].billing_month}. Owner Expense Report is ready.`,
         target_role: "both",
         category: "report",
@@ -182,7 +208,7 @@ module.exports = async function handler(req, res) {
       const mapped = mapExpensePayload(body, userId, body?.billing_month || "2026-12");
       if (!mapped) {
         return sendJson(res, 400, {
-          error: "Expense must have at least one category amount greater than 0.",
+          error: "Please enter an expense amount or upload at least one Bill / Receipt.",
         });
       }
 

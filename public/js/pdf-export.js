@@ -505,7 +505,9 @@ window.AppExport = {
       totalAmount += rowTotal;
 
       const who = String(e.submitted_by || "Staff").trim() || "Staff";
-      submitterTotals[who] = (submitterTotals[who] || 0) + rowTotal;
+      if (rowTotal > 0) {
+        submitterTotals[who] = (submitterTotals[who] || 0) + rowTotal;
+      }
 
       const cats = e.category_amounts || {};
       for (const [k, v] of Object.entries(cats)) {
@@ -580,7 +582,9 @@ window.AppExport = {
         e.submitted_by || "-",
         ...displayCols.map((c) => (Number(cats[c] || 0) > 0 ? Number(cats[c]).toLocaleString("en-IN") : "-")),
         ...(hasExtraCats ? [extraSum > 0 ? extraSum.toLocaleString("en-IN") : "-"] : []),
-        window.AppUtils.formatRs(e.total_amount),
+        Number(e.total_amount || 0) === 0 && Object.keys(e.bill_files || {}).length > 0
+          ? `${Object.keys(e.bill_files).length} Bill(s)`
+          : window.AppUtils.formatRs(e.total_amount),
       ];
     });
 
@@ -934,7 +938,9 @@ window.AppExport = {
           item.submitted_by || "-",
           ...displayCols.map((c) => (Number(cats[c] || 0) > 0 ? Number(cats[c]).toLocaleString("en-IN") : "-")),
           ...(hasExtra ? [extraSum > 0 ? extraSum.toLocaleString("en-IN") : "-"] : []),
-          `₹${Number(item.total_amount || 0).toLocaleString("en-IN")}`,
+          Number(item.total_amount || 0) === 0 && Object.keys(item.bill_files || {}).length > 0
+            ? `${Object.keys(item.bill_files).length} Bill(s)`
+            : `₹${Number(item.total_amount || 0).toLocaleString("en-IN")}`,
         ];
 
         cx = tableX;

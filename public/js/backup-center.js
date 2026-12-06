@@ -244,7 +244,7 @@ window.AppBackupCenter = {
       if (expenses.length > 0) {
         const expHeaders = [
           "Billing Month", "Date", "Week", "Timestamp", "Email", "Frequency",
-          "Submitted By", "Total Amount", "Categories (JSON)", "Receipt URL", "Notes",
+          "Submitted By", "Total Amount", "Categories (JSON)", "Bill Files (JSON)", "Receipt URL", "Notes",
         ];
         const expLines = [expHeaders.map((h) => this.csvCell(h)).join(",")];
         for (const ex of expenses) {
@@ -252,7 +252,7 @@ window.AppBackupCenter = {
             [
               ex.billing_month, ex.expense_date, ex.week_number, ex.expense_timestamp,
               ex.email, ex.expense_frequency, ex.submitted_by, ex.total_amount,
-              JSON.stringify(ex.category_amounts || {}), ex.receipt_url, ex.notes,
+              JSON.stringify(ex.category_amounts || {}), JSON.stringify(ex.bill_files || {}), ex.receipt_url, ex.notes,
             ]
               .map((v) => this.csvCell(v))
               .join(",")

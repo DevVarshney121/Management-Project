@@ -1,12 +1,12 @@
 /* ==========================================================================
    EXPENSE MANAGEMENT MODULE (WEEKLY 1-4 + MONTHLY OWNER REPORTS)
-   - Entry Types (Merged Daily + Weekly per Google Form):
-     1. Daily Expense (includes Petrol, Milk, Fresh Vegetables, Grocery,
-        Small Repair / Hardware, Daily Labour, Cleaning / Consumables,
-        Transportation / Delivery, Other Expense)
-     2. Monthly Expense
-     3. All Bills & Receipts
-   - Reports still filter & export by Week 1, Week 2, Week 3, Week 4, Custom & Full Month
+   - Entry Types (Matching Google Form):
+     1. Daily Expense (Merged Weekly + Daily items — Rupees ₹ inputs)
+     2. Monthly Expense (Rupees ₹ inputs)
+     3. All Bills & Receipts (Image / PDF Upload per Bill — NO amount inputs)
+   - Bottom Client & Owner Insights Section:
+     - Simple visual spend bars (Fixed Monthly vs Daily, Category %, Owner %)
+     - Month-over-Month comparison, Key Takeaways, and Monthly Bills Gallery
    - Admin Can Dynamically Add / Remove Columns & Owners/Workers (saved in Supabase)
    - Owner PNG & PDF Report Downloads + PDF Safety Vault: Strictly Admin-Only
    ========================================================================== */
@@ -54,7 +54,10 @@ window.AppExpenses = {
   DEFAULT_OWNERS: [
     { name: "Vishal", email: "vishalchawla5555@gmail.com" },
     { name: "Rachit", email: "gujjarrachit41@gmail.com" },
+    { name: "Dev", email: "" },
   ],
+
+  billGalleryFilter: "all",
 
   normalizeFrequency(freq) {
     const s = String(freq || "").trim();
@@ -88,7 +91,6 @@ window.AppExpenses = {
       }
     }
 
-    // Also include anyone who already submitted expenses in active month so dropdowns/chips stay fresh
     for (const e of window.AppState.expenses || []) {
       const name = String(e.submitted_by || "").trim();
       if (name) {
@@ -177,6 +179,7 @@ window.AppExpenses = {
 
       if (q) {
         const catKeys = Object.keys(item.category_amounts || {}).join(" ");
+        const billKeys = Object.keys(item.bill_files || {}).join(" ");
         const hay = [
           item.submitted_by,
           item.email,
@@ -184,6 +187,7 @@ window.AppExpenses = {
           item.notes,
           item.expense_date,
           catKeys,
+          billKeys,
         ]
           .join(" ")
           .toLowerCase();
@@ -199,6 +203,25 @@ window.AppExpenses = {
     });
 
     return filtered;
+  },
+
+  getEntryBillsList(item) {
+    const bills = [];
+    const bf = item?.bill_files && typeof item.bill_files === "object" ? item.bill_files : {};
+    for (const [label, url] of Object.entries(bf)) {
+      if (String(url || "").trim()) {
+        bills.push({ label, url: String(url).trim(), item });
+      }
+    }
+    const singleReceipt = String(item?.receipt_url || "").trim();
+    if (singleReceipt && !bills.some((b) => b.url === singleReceipt)) {
+      bills.push({
+        label: this.normalizeFrequency(item.expense_frequency) === "Monthly Expense" ? "Monthly Receipt" : "Expense Receipt",
+        url: singleReceipt,
+        item,
+      });
+    }
+    return bills;
   },
 
   render() {
@@ -326,7 +349,7 @@ window.AppExpenses = {
             <div class="glass-card p-3">
               <div class="text-muted fw-bold" style="font-size:11px;">SELECTED PERIOD EXPENSE</div>
               <div class="fs-4 fw-bold mono-num text-accent mt-1">${window.AppUtils.formatCurrency(filteredSummary.totalAmount)}</div>
-              <div class="text-secondary" style="font-size:11px;">${filtered.length} submissions • ${window.AppUtils.escapeHtml(periodMeta.label)}</div>
+              <div class="text-secondary" style="font-size:11px;">${filtered.length} entries • ${window.AppUtils.escapeHtml(periodMeta.label)}</div>
             </div>
             <div class="glass-card p-3">
               <div class="text-muted fw-bold" style="font-size:11px;">FULL MONTH TOTAL</div>
@@ -377,7 +400,7 @@ window.AppExpenses = {
                 </div>
                 ${
                   subEntries.length === 0
-                    ? `<div class="small text-muted">No submissions yet.</div>`
+                    ? `<div class="small text-muted">No monetary entries yet.</div>`
                     : subEntries
                         .map(
                           ([who, amt]) => `
@@ -517,7 +540,7 @@ window.AppExpenses = {
       ${
         filtered.length === 0
           ? `
-          <div class="glass-card p-5 text-center">
+          <div class="glass-card p-5 text-center mb-3">
             <i class="bi bi-receipt-cutoff fs-1 text-secondary opacity-50"></i>
             <h6 class="fw-bold mt-2 mb-1">No Expenses Recorded for ${window.AppUtils.escapeHtml(periodMeta.label)}</h6>
             <p class="small text-secondary mb-3">
@@ -533,11 +556,14 @@ window.AppExpenses = {
           : isTableMode
           ? this.renderQuickTable(filtered, isAdmin)
           : `
-          <div class="profiles-grid">
+          <div class="profiles-grid mb-3">
             ${filtered.map((item) => this.renderExpenseCard(item, isAdmin)).join("")}
           </div>
         `
       }
+
+      <!-- NEW BOTTOM SECTION: CLIENT & OWNER EXPENSE DATA UNDERSTANDING & MONTHLY BILLS GALLERY -->
+      ${this.renderBottomClientInsights(allMonthExpenses, filtered, weekSums, monthLabel, periodMeta, isAdmin)}
     `;
 
     this.bindEvents();
@@ -548,9 +574,281 @@ window.AppExpenses = {
     }
   },
 
+  /**
+   * Bottom Client/Owner Data Guide Section:
+   * - Plain breakdown of Monthly Fixed vs Daily Running Expense
+   * - Month-vs-Previous-Month Comparison + Plain Takeaways
+   * - Visual Spend Share Bars (Top Categories % & Owner Contribution %)
+   * - Monthly Bills & Receipts Photo Gallery (Electricity, Water, Wi-Fi, Gas, Other Bills)
+   */
+  renderBottomClientInsights(allMonthExpenses, filtered, weekSums, monthLabel, periodMeta, isAdmin) {
+    const activeSummary = window.AppExport.summarizeExpenses(filtered);
+    const totalSpend = activeSummary.totalAmount || 0;
+
+    // Split Monthly Fixed vs Daily Operational inside current filtered period
+    let monthlyFixedTotal = 0;
+    let dailyRunningTotal = 0;
+    let monthlyCount = 0;
+    let dailyCount = 0;
+
+    for (const e of filtered) {
+      const fType = this.normalizeFrequency(e.expense_frequency);
+      const amt = Number(e.total_amount || 0);
+      if (fType === "Monthly Expense") {
+        monthlyFixedTotal += amt;
+        monthlyCount += 1;
+      } else if (fType === "Daily Expense") {
+        dailyRunningTotal += amt;
+        dailyCount += 1;
+      }
+    }
+
+    const monthlyPct = totalSpend > 0 ? Math.round((monthlyFixedTotal / totalSpend) * 100) : 0;
+    const dailyPct = totalSpend > 0 ? Math.max(0, 100 - monthlyPct) : 0;
+
+    // Compare selected month against previous month in expenseTrends
+    const trends = window.AppState.expenseTrends || [];
+    const curMonth = window.AppState.month;
+    const curIdx = trends.findIndex((t) => t.month === curMonth);
+    const curTrendTotal = allMonthExpenses.reduce((s, e) => s + Number(e.total_amount || 0), 0);
+    const prevTrend = curIdx > 0 ? trends[curIdx - 1] : null;
+    const prevTotal = prevTrend ? Number(prevTrend.totalExpense || 0) : 0;
+    const prevOpt = prevTrend ? window.AppConfig.MONTH_OPTIONS.find((m) => m.value === prevTrend.month) : null;
+    const diffAmt = curTrendTotal - prevTotal;
+    const diffPct = prevTotal > 0 ? Math.round((Math.abs(diffAmt) / prevTotal) * 100) : 0;
+
+    // Peak Week across month
+    let peakWeekNum = 1;
+    let peakWeekVal = weekSums[0] || 0;
+    weekSums.forEach((v, idx) => {
+      if (v > peakWeekVal) {
+        peakWeekVal = v;
+        peakWeekNum = idx + 1;
+      }
+    });
+
+    // Category Share Bars (Top 7)
+    const catSorted = Object.entries(activeSummary.categoryTotals).sort((a, b) => b[1] - a[1]);
+    const topCategory = catSorted[0];
+
+    // Owner Share Bars (All dynamic submitters with spend > 0)
+    const subSorted = Object.entries(activeSummary.submitterTotals).sort((a, b) => b[1] - a[1]);
+
+    // Collect ALL uploaded Bills & Receipts in this month for visual gallery
+    const allMonthBills = [];
+    for (const item of allMonthExpenses) {
+      for (const b of this.getEntryBillsList(item)) {
+        allMonthBills.push(b);
+      }
+    }
+    const billTypes = Array.from(new Set(allMonthBills.map((b) => b.label)));
+    const visibleGalleryBills =
+      this.billGalleryFilter === "all"
+        ? allMonthBills
+        : allMonthBills.filter((b) => b.label === this.billGalleryFilter);
+
+    // Simple Owner Takeaways
+    const avgDailyAmt = dailyCount > 0 ? Math.round(dailyRunningTotal / dailyCount) : 0;
+    const takeaways = [];
+    if (totalSpend === 0 && allMonthBills.length === 0) {
+      takeaways.push(`No expenses or utility bills recorded yet for ${periodMeta.label}.`);
+    } else {
+      if (topCategory) {
+        const topShare = totalSpend > 0 ? Math.round((topCategory[1] / totalSpend) * 100) : 0;
+        takeaways.push(
+          `Sabse bada kharch "${topCategory[0]}" par hua — ${window.AppUtils.formatCurrency(topCategory[1])} (${topShare}% of selected spend).`
+        );
+      }
+      if (dailyCount > 0) {
+        takeaways.push(
+          `Daily operational spend total ${window.AppUtils.formatCurrency(dailyRunningTotal)} raha across ${dailyCount} daily entries (average ${window.AppUtils.formatCurrency(avgDailyAmt)} per entry).`
+        );
+      }
+      if (peakWeekVal > 0) {
+        takeaways.push(
+          `${monthLabel} mein Week ${peakWeekNum} sabse high spend week raha (${window.AppUtils.formatCurrency(peakWeekVal)}).`
+        );
+      }
+      takeaways.push(
+        `${allMonthBills.length} bill / receipt ${allMonthBills.length === 1 ? "photo/file" : "photos/files"} iss mahine attach hain.`
+      );
+    }
+
+    return `
+      <section class="glass-card p-3 p-sm-4 mt-4 mb-2 border border-primary-subtle">
+        <div class="d-flex align-items-center justify-content-between gap-2 flex-wrap mb-3 pb-2 border-bottom border-secondary-subtle">
+          <div>
+            <h3 class="h6 fw-bold mb-0"><i class="bi bi-lightbulb-fill text-warning me-1"></i>Owner &amp; Client Expense Guide — Data Summary</h3>
+            <div class="text-secondary" style="font-size:11px;">Simple breakdown to understand Fixed vs Daily spend, Owner contribution &amp; Uploaded Bills (${window.AppUtils.escapeHtml(periodMeta.label)})</div>
+          </div>
+          <span class="pill-badge pill-indigo"><i class="bi bi-stars"></i>Easy Insights</span>
+        </div>
+
+        <!-- A. Fixed Monthly vs Daily Running + Previous Month Comparison -->
+        <div class="row g-2 mb-3">
+          <div class="col-12 col-lg-6">
+            <div class="glass-inset p-3 h-100">
+              <div class="d-flex justify-content-between align-items-center mb-1">
+                <span class="small fw-bold">Fixed Monthly vs Daily Running Spend</span>
+                <span class="mono-num fw-bold small text-accent">${window.AppUtils.formatCurrency(totalSpend)}</span>
+              </div>
+              <div class="progress rounded-pill my-2" style="height:10px;background:rgba(15,23,42,0.08);">
+                <div class="progress-bar bg-primary" style="width:${monthlyPct}%" title="Monthly Fixed ${monthlyPct}%"></div>
+                <div class="progress-bar bg-success" style="width:${dailyPct}%" title="Daily Running ${dailyPct}%"></div>
+              </div>
+              <div class="d-flex justify-content-between small flex-wrap gap-2">
+                <span><span class="badge bg-primary me-1">&nbsp;</span>Monthly Fixed (${monthlyCount}): <strong class="mono-num">${window.AppUtils.formatCurrency(monthlyFixedTotal)}</strong> (${monthlyPct}%)</span>
+                <span><span class="badge bg-success me-1">&nbsp;</span>Daily Running (${dailyCount}): <strong class="mono-num">${window.AppUtils.formatCurrency(dailyRunningTotal)}</strong> (${dailyPct}%)</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="col-12 col-lg-6">
+            <div class="glass-inset p-3 h-100 d-flex flex-column justify-content-between">
+              <div class="d-flex justify-content-between align-items-center mb-1">
+                <span class="small fw-bold">Month Comparison &amp; Peak Week</span>
+                <span class="pill-badge pill-amber" style="font-size:10px;">Peak: Week ${peakWeekNum} (${window.AppUtils.formatCurrency(peakWeekVal)})</span>
+              </div>
+              <div class="small text-secondary">
+                ${
+                  prevTrend && prevTotal > 0
+                    ? `Compared to <strong>${window.AppUtils.escapeHtml(prevOpt ? prevOpt.label : prevTrend.month)}</strong> (${window.AppUtils.formatCurrency(prevTotal)}), ${monthLabel} is <strong class="${diffAmt >= 0 ? "text-danger" : "text-success"}">${diffAmt >= 0 ? "↑ Up" : "↓ Down"} by ${window.AppUtils.formatCurrency(Math.abs(diffAmt))} (${diffPct}%)</strong>.`
+                    : `Showing complete spend overview for <strong>${window.AppUtils.escapeHtml(monthLabel)}</strong> (${allMonthExpenses.length} entries across Weeks 1–4).`
+                }
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- B. Visual Share Bars: Top Categories % & Owner/Staff % -->
+        <div class="row g-2 mb-3">
+          <div class="col-12 col-lg-7">
+            <div class="glass-inset p-3 h-100">
+              <div class="fw-bold small mb-2"><i class="bi bi-pie-chart-fill text-accent me-1"></i>Where Money Went (% Breakdown)</div>
+              ${
+                catSorted.length === 0
+                  ? `<div class="small text-muted">No monetary expense categories in this view.</div>`
+                  : catSorted
+                      .slice(0, 7)
+                      .map(([cat, amt]) => {
+                        const pct = totalSpend > 0 ? Math.max(2, Math.round((amt / totalSpend) * 100)) : 0;
+                        return `
+                          <div class="mb-2">
+                            <div class="d-flex justify-content-between align-items-center" style="font-size:12px;">
+                              <span class="fw-semibold">${window.AppUtils.escapeHtml(cat)}</span>
+                              <span class="mono-num"><strong>${window.AppUtils.formatCurrency(amt)}</strong> <span class="text-muted">(${pct}%)</span></span>
+                            </div>
+                            <div class="progress rounded-pill mt-1" style="height:6px;background:rgba(15,23,42,0.08);">
+                              <div class="progress-bar bg-success" style="width:${pct}%"></div>
+                            </div>
+                          </div>
+                        `;
+                      })
+                      .join("")
+              }
+            </div>
+          </div>
+
+          <div class="col-12 col-lg-5">
+            <div class="glass-inset p-3 h-100">
+              <div class="fw-bold small mb-2"><i class="bi bi-person-check-fill text-primary me-1"></i>Owner / Staff Contribution Share</div>
+              ${
+                subSorted.length === 0
+                  ? `<div class="small text-muted">No owner spend breakdown available yet.</div>`
+                  : subSorted
+                      .map(([who, amt]) => {
+                        const pct = totalSpend > 0 ? Math.max(2, Math.round((amt / totalSpend) * 100)) : 0;
+                        const cnt = filtered.filter((e) => (e.submitted_by || "Staff") === who && Number(e.total_amount || 0) > 0).length;
+                        return `
+                          <div class="mb-2">
+                            <div class="d-flex justify-content-between align-items-center" style="font-size:12px;">
+                              <span class="fw-bold">${window.AppUtils.escapeHtml(who)} <span class="text-muted fw-normal">(${cnt})</span></span>
+                              <span class="mono-num text-primary fw-bold">${window.AppUtils.formatCurrency(amt)} (${pct}%)</span>
+                            </div>
+                            <div class="progress rounded-pill mt-1" style="height:6px;background:rgba(15,23,42,0.08);">
+                              <div class="progress-bar bg-primary" style="width:${pct}%"></div>
+                            </div>
+                          </div>
+                        `;
+                      })
+                      .join("")
+              }
+
+              <hr class="my-2 border-secondary-subtle" />
+              <div class="fw-bold small mb-1"><i class="bi bi-journal-check text-accent me-1"></i>Quick Understanding Notes</div>
+              <ul class="ps-3 mb-0 small text-secondary">
+                ${takeaways.map((t) => `<li class="mb-1">${window.AppUtils.escapeHtml(t)}</li>`).join("")}
+              </ul>
+            </div>
+          </div>
+        </div>
+
+        <!-- C. Monthly Utility Bills & Uploaded Receipts Gallery (All Bills & Receipts) -->
+        <div class="glass-inset p-3">
+          <div class="d-flex align-items-center justify-content-between gap-2 flex-wrap mb-2">
+            <div>
+              <div class="fw-bold small"><i class="bi bi-images text-primary me-1"></i>Monthly Bills &amp; Receipts Gallery (${allMonthBills.length})</div>
+              <div class="text-muted" style="font-size:11px;">All uploaded bill images (Electricity, Water, Wi-Fi, Gas, Other Bills) for ${window.AppUtils.escapeHtml(monthLabel)}</div>
+            </div>
+            ${
+              billTypes.length > 0
+                ? `<div class="d-flex flex-wrap gap-1">
+                    <button type="button" class="btn btn-sm ${this.billGalleryFilter === "all" ? "btn-glass-emerald" : "btn-glass-soft"} py-0 px-2 exp-bill-gal-filter" data-btype="all" style="font-size:10px;">All (${allMonthBills.length})</button>
+                    ${billTypes
+                      .map(
+                        (bt) => `<button type="button" class="btn btn-sm ${this.billGalleryFilter === bt ? "btn-glass-emerald" : "btn-glass-soft"} py-0 px-2 exp-bill-gal-filter" data-btype="${window.AppUtils.escapeHtml(bt)}" style="font-size:10px;">${window.AppUtils.escapeHtml(bt)}</button>`
+                      )
+                      .join("")}
+                  </div>`
+                : ""
+            }
+          </div>
+
+          ${
+            visibleGalleryBills.length === 0
+              ? `<div class="text-center text-muted small py-3">
+                  No bill photos uploaded yet for ${window.AppUtils.escapeHtml(monthLabel)}. Admin can add via <strong>Add Expense &rarr; All Bills &amp; Receipts</strong>.
+                </div>`
+              : `<div class="row g-2">
+                  ${visibleGalleryBills
+                    .map((b) => {
+                      const isPdf = window.AppUtils.isPdfUrl(b.url);
+                      return `
+                        <div class="col-6 col-sm-4 col-lg-3">
+                          <div class="doc-thumb-card p-2 h-100 d-flex flex-column justify-content-between">
+                            <div>
+                              <div class="d-flex justify-content-between align-items-center mb-1">
+                                <span class="pill-badge pill-amber" style="font-size:9px;padding:2px 6px;">${window.AppUtils.escapeHtml(b.label)}</span>
+                                <span class="text-muted" style="font-size:9px;">W${b.item.week_number}</span>
+                              </div>
+                              ${
+                                isPdf
+                                  ? `<div class="rounded-3 bg-light text-center py-4 mb-2 border"><i class="bi bi-file-earmark-pdf-fill text-danger fs-2"></i><div style="font-size:10px;" class="fw-bold text-secondary mt-1">${isAdmin ? "PDF Bill" : "PDF (Admin Only)"}</div></div>`
+                                  : `<img src="${window.AppUtils.escapeHtml(window.AppUtils.getPreviewUrl(b.url))}" alt="${window.AppUtils.escapeHtml(b.label)}" class="doc-preview-frame rounded-3 mb-2" style="height:110px;cursor:pointer;" data-exp-card="${b.item.id}" onerror="this.src='/assets/logo.svg'" />`
+                              }
+                            </div>
+                            <div class="d-flex justify-content-between align-items-center" style="font-size:10px;">
+                              <span class="fw-bold text-truncate">${window.AppUtils.escapeHtml(b.item.submitted_by || "Staff")}</span>
+                              <button type="button" class="btn btn-sm btn-link p-0 fw-bold text-primary text-decoration-none exp-bill-open-btn" data-id="${b.item.id}" style="font-size:10px;">View</button>
+                            </div>
+                          </div>
+                        </div>
+                      `;
+                    })
+                    .join("")}
+                </div>`
+          }
+        </div>
+      </section>
+    `;
+  },
+
   renderExpenseCard(item, isAdmin) {
     const cats = Object.entries(item.category_amounts || {}).filter(([, v]) => Number(v) > 0);
+    const bills = this.getEntryBillsList(item);
     const displayFreq = this.normalizeFrequency(item.expense_frequency);
+    const isBillOnly = Number(item.total_amount || 0) === 0 && bills.length > 0;
+
     return `
       <div class="glass-card glass-card-hover p-3 d-flex flex-column justify-content-between" data-exp-card="${item.id}" style="cursor:pointer;">
         <div>
@@ -566,7 +864,11 @@ window.AppExpenses = {
                 ${item.email ? ` • ${window.AppUtils.escapeHtml(item.email)}` : ""}
               </div>
             </div>
-            <div class="fs-5 fw-bold mono-num text-accent">${window.AppUtils.formatCurrency(item.total_amount)}</div>
+            ${
+              isBillOnly
+                ? `<span class="pill-badge pill-emerald" style="font-size:11px;"><i class="bi bi-images"></i> ${bills.length} Bill${bills.length === 1 ? "" : "s"}</span>`
+                : `<div class="fs-5 fw-bold mono-num text-accent">${window.AppUtils.formatCurrency(item.total_amount)}</div>`
+            }
           </div>
 
           <div class="d-flex flex-wrap gap-1 mb-2">
@@ -580,6 +882,19 @@ window.AppExpenses = {
             `
               )
               .join("")}
+            ${
+              isBillOnly
+                ? bills
+                    .map(
+                      (b) => `
+                  <span class="glass-inset px-2 py-1" style="font-size:11px;">
+                    <i class="bi bi-paperclip text-primary"></i> ${window.AppUtils.escapeHtml(b.label)}
+                  </span>
+                `
+                    )
+                    .join("")
+                : ""
+            }
           </div>
         </div>
 
@@ -605,7 +920,7 @@ window.AppExpenses = {
 
   renderQuickTable(list, isAdmin) {
     return `
-      <div class="glass-card overflow-hidden">
+      <div class="glass-card overflow-hidden mb-3">
         <div class="quick-table-wrap">
           <table class="quick-table">
             <thead>
@@ -615,7 +930,7 @@ window.AppExpenses = {
                 <th>Wk</th>
                 <th>Name</th>
                 <th>Type</th>
-                <th>Items</th>
+                <th>Items / Bills</th>
                 <th>Total</th>
                 <th class="text-end">Action</th>
               </tr>
@@ -623,9 +938,13 @@ window.AppExpenses = {
             <tbody>
               ${list
                 .map((item, idx) => {
-                  const summary = Object.entries(item.category_amounts || {})
-                    .map(([k, v]) => `${k}: ₹${Number(v).toLocaleString("en-IN")}`)
-                    .join(", ");
+                  const bills = this.getEntryBillsList(item);
+                  const isBillOnly = Number(item.total_amount || 0) === 0 && bills.length > 0;
+                  const summary = isBillOnly
+                    ? bills.map((b) => b.label).join(", ")
+                    : Object.entries(item.category_amounts || {})
+                        .map(([k, v]) => `${k}: ₹${Number(v).toLocaleString("en-IN")}`)
+                        .join(", ");
                   return `
                     <tr data-exp-card="${item.id}">
                       <td class="fw-bold">${idx + 1}</td>
@@ -634,7 +953,9 @@ window.AppExpenses = {
                       <td class="fw-bold">${window.AppUtils.escapeHtml(item.submitted_by)}</td>
                       <td class="text-nowrap" style="font-size:11px;">${window.AppUtils.escapeHtml(this.normalizeFrequency(item.expense_frequency))}</td>
                       <td style="min-width:160px;font-size:11px;">${window.AppUtils.escapeHtml(summary)}</td>
-                      <td class="fw-bold text-accent mono-num">${window.AppUtils.formatCurrency(item.total_amount)}</td>
+                      <td class="fw-bold text-accent mono-num">
+                        ${isBillOnly ? `${bills.length} Bill(s)` : window.AppUtils.formatCurrency(item.total_amount)}
+                      </td>
                       <td class="text-end text-nowrap">
                         <button type="button" class="btn btn-glass-soft btn-sm fav-btn exp-fav-btn px-2 py-1 ${item.is_favorite ? "is-saved" : ""}" data-id="${item.id}">
                           <i class="bi ${item.is_favorite ? "bi-bookmark-fill" : "bi-bookmark"}"></i>
@@ -675,6 +996,21 @@ window.AppExpenses = {
       btn.addEventListener("click", () => {
         f.period = btn.dataset.expPeriod;
         rerender();
+      });
+    });
+
+    document.querySelectorAll(".exp-bill-gal-filter").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        this.billGalleryFilter = btn.dataset.btype || "all";
+        rerender();
+      });
+    });
+
+    document.querySelectorAll(".exp-bill-open-btn").forEach((btn) => {
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const item = (window.AppState.expenses || []).find((x) => x.id === Number(btn.dataset.id));
+        if (item) this.openDetailModal(item);
       });
     });
 
@@ -729,6 +1065,7 @@ window.AppExpenses = {
         sortBy: "date_asc",
         favoritesOnly: false,
       };
+      this.billGalleryFilter = "all";
       rerender();
     });
 
@@ -820,7 +1157,11 @@ window.AppExpenses = {
         const id = Number(btn.dataset.id);
         const item = (window.AppState.expenses || []).find((x) => x.id === id);
         if (!item) return;
-        if (!window.confirm(`Delete ₹${item.total_amount} expense by ${item.submitted_by}?`)) return;
+        const label =
+          Number(item.total_amount || 0) > 0
+            ? `₹${item.total_amount} expense by ${item.submitted_by}`
+            : `${this.getEntryBillsList(item).length} uploaded bill(s) by ${item.submitted_by}`;
+        if (!window.confirm(`Delete ${label}?`)) return;
         try {
           await window.apiFetch(`/api/expenses?id=${id}`, { method: "DELETE" });
           await window.AppMain.loadDashboard();
@@ -831,7 +1172,7 @@ window.AppExpenses = {
             "auto_delete"
           );
           this.render();
-          window.AppNotifications.showToast("Expense Deleted", "Updated monthly totals & PDF backup.", "warning");
+          window.AppNotifications.showToast("Entry Deleted", "Updated monthly reports & PDF backup.", "warning");
         } catch (err) {
           window.AppNotifications.showToast("Delete Error", err.message, "danger");
         }
@@ -852,7 +1193,7 @@ window.AppExpenses = {
       });
       window.AppNotifications.showToast(
         nextVal ? "Saved Expense" : "Removed Bookmark",
-        `${item.submitted_by} (₹${item.total_amount})`,
+        `${item.submitted_by}`,
         nextVal ? "success" : "dark"
       );
     } catch {
@@ -864,15 +1205,17 @@ window.AppExpenses = {
   openDetailModal(item) {
     const isAdmin = window.AppState.role === "admin";
     const cats = Object.entries(item.category_amounts || {}).filter(([, v]) => Number(v) > 0);
-    const hasReceipt = Boolean(item.receipt_url);
-    const isPdf = window.AppUtils.isPdfUrl(item.receipt_url);
+    const bills = this.getEntryBillsList(item);
     const displayFreq = this.normalizeFrequency(item.expense_frequency);
 
     window.AppModal.open(`
       <div class="p-3 p-sm-4">
         <div class="d-flex align-items-start justify-content-between gap-2 mb-3">
           <div>
-            <h5 class="fw-bold mb-0">${window.AppUtils.escapeHtml(item.submitted_by)} — ${window.AppUtils.formatCurrency(item.total_amount)}</h5>
+            <h5 class="fw-bold mb-0">
+              ${window.AppUtils.escapeHtml(item.submitted_by)}
+              ${Number(item.total_amount || 0) > 0 ? ` — ${window.AppUtils.formatCurrency(item.total_amount)}` : ` — ${bills.length} Bill(s) Uploaded`}
+            </h5>
             <div class="small text-secondary">
               ${window.AppUtils.escapeHtml(displayFreq)} • Week ${item.week_number} • ${window.AppUtils.formatDateTime(item.expense_timestamp || item.expense_date)}
             </div>
@@ -895,35 +1238,55 @@ window.AppExpenses = {
           </div>
         </div>
 
-        <div class="glass-card p-3 mb-3">
-          <div class="fw-bold small text-accent mb-2">Category Breakdown</div>
-          ${cats
-            .map(
-              ([k, v]) => `
-            <div class="d-flex justify-content-between py-1 border-bottom border-secondary-subtle small">
-              <span>${window.AppUtils.escapeHtml(k)}</span>
-              <strong class="mono-num">${window.AppUtils.formatCurrency(v)}</strong>
-            </div>
-          `
-            )
-            .join("")}
-          <div class="d-flex justify-content-between pt-2 fw-bold">
-            <span>Total Amount</span>
-            <span class="text-accent mono-num fs-5">${window.AppUtils.formatCurrency(item.total_amount)}</span>
-          </div>
-        </div>
+        ${
+          cats.length > 0
+            ? `<div class="glass-card p-3 mb-3">
+                <div class="fw-bold small text-accent mb-2">Category Breakdown</div>
+                ${cats
+                  .map(
+                    ([k, v]) => `
+                  <div class="d-flex justify-content-between py-1 border-bottom border-secondary-subtle small">
+                    <span>${window.AppUtils.escapeHtml(k)}</span>
+                    <strong class="mono-num">${window.AppUtils.formatCurrency(v)}</strong>
+                  </div>
+                `
+                  )
+                  .join("")}
+                <div class="d-flex justify-content-between pt-2 fw-bold">
+                  <span>Total Amount</span>
+                  <span class="text-accent mono-num fs-5">${window.AppUtils.formatCurrency(item.total_amount)}</span>
+                </div>
+              </div>`
+            : ""
+        }
 
         ${
-          hasReceipt
+          bills.length > 0
             ? `<div class="glass-card p-3 mb-3">
-                <div class="fw-bold small mb-2">Attached Bill / Receipt</div>
-                ${
-                  isPdf
-                    ? isAdmin
-                      ? `<a href="${window.AppUtils.escapeHtml(item.receipt_url)}" target="_blank" class="btn btn-glass-soft btn-sm"><i class="bi bi-file-earmark-pdf-fill text-danger me-1"></i>Open PDF Receipt</a>`
-                      : `<div class="small text-muted">PDF Receipt attached (Admin only)</div>`
-                    : `<img src="${window.AppUtils.escapeHtml(window.AppUtils.getPreviewUrl(item.receipt_url))}" class="img-fluid rounded-4" style="max-height:240px;" onerror="this.src='/assets/logo.svg'" />`
-                }
+                <div class="fw-bold small text-primary mb-2"><i class="bi bi-images me-1"></i>Uploaded Bills &amp; Receipts (${bills.length})</div>
+                <div class="row g-2">
+                  ${bills
+                    .map((b) => {
+                      const isPdf = window.AppUtils.isPdfUrl(b.url);
+                      return `
+                        <div class="col-12 col-sm-6">
+                          <div class="glass-inset p-2">
+                            <div class="small fw-bold mb-1">${window.AppUtils.escapeHtml(b.label)}</div>
+                            ${
+                              isPdf
+                                ? isAdmin
+                                  ? `<a href="${window.AppUtils.escapeHtml(b.url)}" target="_blank" class="btn btn-glass-soft btn-sm"><i class="bi bi-file-earmark-pdf-fill text-danger me-1"></i>Open PDF Receipt</a>`
+                                  : `<div class="small text-muted">PDF Receipt attached (Admin only)</div>`
+                                : `<a href="${window.AppUtils.escapeHtml(window.AppUtils.getPreviewUrl(b.url))}" target="_blank" title="Open Full Image">
+                                    <img src="${window.AppUtils.escapeHtml(window.AppUtils.getPreviewUrl(b.url))}" class="img-fluid rounded-3" style="max-height:220px;width:100%;object-fit:cover;" onerror="this.src='/assets/logo.svg'" />
+                                  </a>`
+                            }
+                          </div>
+                        </div>
+                      `;
+                    })
+                    .join("")}
+                </div>
               </div>`
             : ""
         }
@@ -932,7 +1295,7 @@ window.AppExpenses = {
           isAdmin
             ? `<div class="d-flex gap-2">
                 <button type="button" id="expDetailEditBtn" class="btn btn-glass-emerald btn-sm flex-grow-1 py-2">
-                  <i class="bi bi-pencil-square me-1"></i>Edit Expense
+                  <i class="bi bi-pencil-square me-1"></i>Edit Entry / Upload Bills
                 </button>
               </div>`
             : ""
@@ -947,7 +1310,6 @@ window.AppExpenses = {
 
   /**
    * Admin Modal: Add / Remove Expense Columns per Entry Type & Manage Owners/Workers List
-   * Persists directly to Supabase mgmt_settings so changes work across laptop & phone!
    */
   openSchemaManagerModal() {
     let activeGroup = "Daily Expense";
@@ -962,12 +1324,11 @@ window.AppExpenses = {
           <div class="d-flex align-items-start justify-content-between gap-2 mb-3">
             <div>
               <h5 class="fw-bold mb-0"><i class="bi bi-sliders text-accent me-1"></i>Manage Columns &amp; Owners</h5>
-              <div class="small text-secondary">Add or remove Excel columns &amp; Owners anytime — syncs automatically across devices.</div>
+              <div class="small text-secondary">Add or remove columns &amp; Owners anytime — syncs automatically across devices.</div>
             </div>
             <button type="button" class="btn btn-glass-soft btn-sm px-2" data-close-modal="1"><i class="bi bi-x-lg"></i></button>
           </div>
 
-          <!-- Google Form Link Shortcut -->
           <div class="glass-inset p-2 px-3 mb-3 d-flex align-items-center justify-content-between gap-2 flex-wrap">
             <span class="small fw-semibold"><i class="bi bi-link-45deg text-primary me-1"></i>Linked Google Form (Daily / Monthly / Bills)</span>
             <a href="${this.GOOGLE_FORM_URL}" target="_blank" class="btn btn-glass-dark btn-sm py-1 px-2" style="font-size:11px;">
@@ -975,10 +1336,9 @@ window.AppExpenses = {
             </a>
           </div>
 
-          <!-- Section 1: Expense Columns per Type -->
           <div class="glass-card p-3 mb-3">
             <div class="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-2">
-              <span class="fw-bold small text-accent">1. Customize Expense Columns</span>
+              <span class="fw-bold small text-accent">1. Customize Expense &amp; Bill Columns</span>
               <button type="button" id="resetDefaultColsBtn" class="btn btn-glass-soft btn-sm py-0 px-2" style="font-size:10px;">Restore Defaults</button>
             </div>
 
@@ -1014,12 +1374,11 @@ window.AppExpenses = {
             </div>
 
             <div class="input-group input-group-sm">
-              <input type="text" id="schemaNewColInput" class="form-control glass-input" placeholder="New column name (e.g. Security / Diesel / Maintenance)" />
+              <input type="text" id="schemaNewColInput" class="form-control glass-input" placeholder="New column name (e.g. Security / Diesel / Inverter Bill)" />
               <button type="button" id="schemaAddColBtn" class="btn btn-glass-emerald px-3">+ Add Column</button>
             </div>
           </div>
 
-          <!-- Section 2: Owners / Workers List -->
           <div class="glass-card p-3">
             <div class="fw-bold small text-primary mb-2">2. Manage Owners / Workers (${owners.length} Active)</div>
             <div class="d-flex flex-wrap gap-2 mb-3">
@@ -1092,7 +1451,7 @@ window.AppExpenses = {
       });
 
       document.getElementById("resetDefaultColsBtn")?.addEventListener("click", async () => {
-        if (!window.confirm("Restore default Daily, Monthly & Bills columns?")) return;
+        if (!window.confirm("Restore default Daily, Monthly & All Bills columns?")) return;
         if (await this.persistColumnsSchema(null)) {
           window.AppNotifications.showToast("Restored", "Default columns restored.", "success");
           renderModalBody();
@@ -1150,15 +1509,17 @@ window.AppExpenses = {
           submitted_by: "",
           email: "",
           category_amounts: {},
+          bill_files: {},
           receipt_url: "",
           notes: "",
         };
 
-    const buildCatInputHtml = (cat, amount) => `
+    // Numeric Rupee Input (Daily Expense & Monthly Expense)
+    const buildNumericColHtml = (cat, amount) => `
       <div class="col-6 col-sm-4 exp-cat-box" data-cat-wrap="${window.AppUtils.escapeHtml(cat)}">
         <div class="d-flex align-items-center justify-content-between mb-1">
           <label class="form-label mb-0 text-truncate" title="${window.AppUtils.escapeHtml(cat)}" style="font-size:11px;font-weight:700;">${window.AppUtils.escapeHtml(cat)} (₹)</label>
-          <button type="button" class="btn btn-sm p-0 border-0 bg-transparent text-danger exp-remove-col-btn" data-cat="${window.AppUtils.escapeHtml(cat)}" title="Remove column from list" style="font-size:11px;line-height:1;">
+          <button type="button" class="btn btn-sm p-0 border-0 bg-transparent text-danger exp-remove-col-btn" data-cat="${window.AppUtils.escapeHtml(cat)}" title="Remove column" style="font-size:11px;line-height:1;">
             <i class="bi bi-x-circle"></i>
           </button>
         </div>
@@ -1166,19 +1527,90 @@ window.AppExpenses = {
       </div>
     `;
 
-    const renderCategoryInputs = (freq, currentAmounts = {}) => {
+    // File / Image Upload Slot (For "All Bills & Receipts" — NO rupee amount inputs!)
+    const buildBillUploadColHtml = (billLabel, existingUrl = "") => {
+      const safeLabel = window.AppUtils.escapeHtml(billLabel);
+      const safeUrl = window.AppUtils.escapeHtml(existingUrl || "");
+      return `
+        <div class="col-12 col-sm-6 exp-cat-box" data-cat-wrap="${safeLabel}">
+          <div class="glass-card p-2">
+            <div class="d-flex align-items-center justify-content-between mb-1">
+              <label class="form-label mb-0 fw-bold" style="font-size:11px;"><i class="bi bi-image text-primary me-1"></i>${safeLabel}</label>
+              <button type="button" class="btn btn-sm p-0 border-0 bg-transparent text-danger exp-remove-col-btn" data-cat="${safeLabel}" title="Remove bill slot" style="font-size:11px;line-height:1;">
+                <i class="bi bi-x-circle"></i>
+              </button>
+            </div>
+            <div class="input-group input-group-sm">
+              <input type="text" class="form-control glass-input exp-bill-file-input" data-bill="${safeLabel}" value="${safeUrl}" placeholder="Upload image/PDF or paste URL" />
+              <label class="btn btn-glass-dark mb-0" title="Upload Photo or PDF">
+                <i class="bi bi-upload me-1"></i>File
+                <input type="file" accept="image/*,.pdf" class="d-none exp-slot-file-picker" data-bill="${safeLabel}" />
+              </label>
+            </div>
+          </div>
+        </div>
+      `;
+    };
+
+    const renderDynamicFieldsSection = (freq, currentAmounts = {}, currentBills = {}) => {
       const liveGroups = this.getCategoryGroups();
       const base = liveGroups[freq] || liveGroups["Daily Expense"] || [];
-      const merged = Array.from(new Set([...base, ...Object.keys(currentAmounts || {})]));
-      return merged.map((cat) => buildCatInputHtml(cat, currentAmounts[cat])).join("");
+
+      if (freq === "All Bills & Receipts") {
+        const mergedBills = Array.from(new Set([...base, ...Object.keys(currentBills || {})]));
+        return `
+          <div class="d-flex justify-content-between align-items-center mb-2">
+            <span class="fw-bold small text-primary"><i class="bi bi-cloud-upload-fill me-1"></i>Upload Monthly Bills (Image / PDF Only — No Amount Required)</span>
+          </div>
+          <div id="ef_cat_grid" class="row g-2">
+            ${mergedBills.map((bLabel) => buildBillUploadColHtml(bLabel, currentBills[bLabel] || "")).join("")}
+          </div>
+          <div class="mt-3 pt-2 border-top border-secondary-subtle">
+            <div class="small fw-bold text-secondary mb-1">+ Add New Bill Upload Slot</div>
+            <div class="row g-1">
+              <div class="col-9">
+                <input type="text" id="ef_new_col_name" class="form-control form-control-sm glass-input" placeholder="e.g. Generator Bill / Maintenance Receipt" />
+              </div>
+              <div class="col-3">
+                <button type="button" id="ef_add_col_btn" class="btn btn-glass-dark btn-sm w-100">+ Add</button>
+              </div>
+            </div>
+          </div>
+        `;
+      }
+
+      const mergedCats = Array.from(new Set([...base, ...Object.keys(currentAmounts || {})]));
+      return `
+        <div class="d-flex justify-content-between align-items-center mb-2">
+          <span class="fw-bold small text-accent">Enter Category Amounts (₹)</span>
+          <span class="fw-bold mono-num" id="ef_live_total">Total: ₹0</span>
+        </div>
+        <div id="ef_cat_grid" class="row g-2">
+          ${mergedCats.map((cat) => buildNumericColHtml(cat, currentAmounts[cat])).join("")}
+        </div>
+        <div class="mt-3 pt-2 border-top border-secondary-subtle">
+          <div class="small fw-bold text-secondary mb-1">+ Add New Column (Saves for Future Reports)</div>
+          <div class="row g-1">
+            <div class="col-6">
+              <input type="text" id="ef_new_col_name" class="form-control form-control-sm glass-input" placeholder="Column name (e.g. RO Filter)" />
+            </div>
+            <div class="col-3">
+              <input type="number" min="0" step="1" id="ef_new_col_val" class="form-control form-control-sm glass-input" placeholder="₹ 0" />
+            </div>
+            <div class="col-3">
+              <button type="button" id="ef_add_col_btn" class="btn btn-glass-dark btn-sm w-100">+ Add</button>
+            </div>
+          </div>
+        </div>
+      `;
     };
 
     window.AppModal.open(`
       <div class="p-3 p-sm-4">
         <div class="d-flex align-items-center justify-content-between mb-3">
           <div>
-            <h5 class="fw-bold mb-0">${existing ? "Edit Expense Entry" : "Add New Expense"}</h5>
-            <div class="small text-secondary">Daily (Weekly + Daily), Monthly &amp; Bills Entry • Editable Columns &amp; Owners</div>
+            <h5 class="fw-bold mb-0">${existing ? "Edit Entry" : "Add New Expense / Upload Bills"}</h5>
+            <div class="small text-secondary">Daily &amp; Monthly (₹ Amounts) • All Bills &amp; Receipts (Images/PDFs Only)</div>
           </div>
           <button type="button" class="btn btn-glass-soft btn-sm px-2" data-close-modal="1"><i class="bi bi-x-lg"></i></button>
         </div>
@@ -1193,7 +1625,7 @@ window.AppExpenses = {
             </select>
           </div>
           <div class="col-6">
-            <label class="form-label small fw-bold mb-1">Expense Type (3 Options)</label>
+            <label class="form-label small fw-bold mb-1">Expense Frequency *</label>
             <select id="ef_freq" class="form-select form-select-sm glass-input">
               ${Object.keys(groups)
                 .map(
@@ -1204,7 +1636,7 @@ window.AppExpenses = {
           </div>
 
           <div class="col-6">
-            <label class="form-label small fw-bold mb-1">Expense Date *</label>
+            <label class="form-label small fw-bold mb-1">Date *</label>
             <input type="date" id="ef_date" class="form-control form-control-sm glass-input" value="${window.AppUtils.escapeHtml(eData.expense_date || "")}" required />
           </div>
           <div class="col-6">
@@ -1236,8 +1668,8 @@ window.AppExpenses = {
           </div>
 
           <div class="col-6">
-            <label class="form-label small fw-bold mb-1">Owner / Your Name *</label>
-            <input type="text" id="ef_name" class="form-control form-control-sm glass-input" value="${window.AppUtils.escapeHtml(eData.submitted_by || "")}" placeholder="e.g. Vishal / Owner" required />
+            <label class="form-label small fw-bold mb-1">Your Name (Owner / Staff) *</label>
+            <input type="text" id="ef_name" class="form-control form-control-sm glass-input" value="${window.AppUtils.escapeHtml(eData.submitted_by || "")}" placeholder="e.g. Vishal / Rachit / Dev" required />
           </div>
           <div class="col-6">
             <label class="form-label small fw-bold mb-1">Email Address</label>
@@ -1245,34 +1677,12 @@ window.AppExpenses = {
           </div>
 
           <div class="col-12 mt-2">
-            <div class="glass-inset p-3">
-              <div class="d-flex justify-content-between align-items-center mb-2">
-                <span class="fw-bold small text-accent">Enter Category Amounts</span>
-                <span class="fw-bold mono-num" id="ef_live_total">Total: ₹0</span>
-              </div>
-              <div id="ef_cat_grid" class="row g-2">
-                ${renderCategoryInputs(eData.expense_frequency, eData.category_amounts)}
-              </div>
-
-              <!-- Quick Inline Add Column (Saves to Admin Schema!) -->
-              <div class="mt-3 pt-2 border-top border-secondary-subtle">
-                <div class="small fw-bold text-secondary mb-1">+ Add New Column (Saves for Future Reports)</div>
-                <div class="row g-1">
-                  <div class="col-6">
-                    <input type="text" id="ef_new_col_name" class="form-control form-control-sm glass-input" placeholder="Column name (e.g. RO Filter)" />
-                  </div>
-                  <div class="col-3">
-                    <input type="number" min="0" step="1" id="ef_new_col_val" class="form-control form-control-sm glass-input" placeholder="₹ 0" />
-                  </div>
-                  <div class="col-3">
-                    <button type="button" id="ef_add_col_btn" class="btn btn-glass-dark btn-sm w-100">+ Add</button>
-                  </div>
-                </div>
-              </div>
+            <div id="ef_dynamic_wrap" class="glass-inset p-3">
+              ${renderDynamicFieldsSection(eData.expense_frequency, eData.category_amounts, eData.bill_files)}
             </div>
           </div>
 
-          <div class="col-12 col-sm-6">
+          <div class="col-12 col-sm-6" id="ef_single_receipt_wrap" style="${eData.expense_frequency === "All Bills & Receipts" ? "display:none;" : ""}">
             <label class="form-label small fw-bold mb-1">Bill / Receipt (Image or PDF)</label>
             <div class="input-group input-group-sm">
               <input type="text" id="ef_receipt" class="form-control glass-input" value="${window.AppUtils.escapeHtml(eData.receipt_url || "")}" placeholder="Paste URL or upload" />
@@ -1282,111 +1692,21 @@ window.AppExpenses = {
               </label>
             </div>
           </div>
-          <div class="col-12 col-sm-6">
+          <div class="col-12 col-sm-${eData.expense_frequency === "All Bills & Receipts" ? "12" : "6"}" id="ef_notes_wrap">
             <label class="form-label small fw-bold mb-1">Notes</label>
             <input type="text" id="ef_notes" class="form-control form-control-sm glass-input" value="${window.AppUtils.escapeHtml(eData.notes || "")}" placeholder="Optional note" />
           </div>
 
           <div class="col-12 mt-3">
             <button type="submit" id="saveExpenseBtn" class="btn btn-glass-emerald w-100 py-2">
-              <i class="bi bi-check2-circle me-1"></i>${existing ? "Update Expense & Sync Report" : "Save Expense & Sync Report"}
+              <i class="bi bi-check2-circle me-1"></i>${existing ? "Update & Sync Report" : "Save & Sync Report"}
             </button>
           </div>
         </form>
       </div>
     `);
 
-    const updateLiveTotal = () => {
-      let sum = 0;
-      document.querySelectorAll(".exp-cat-input").forEach((inp) => {
-        sum += Math.max(0, Number(inp.value || 0));
-      });
-      const el = document.getElementById("ef_live_total");
-      if (el) el.textContent = `Total: ₹${sum.toLocaleString("en-IN")}`;
-    };
-
-    const bindCatControls = () => {
-      document.querySelectorAll(".exp-cat-input").forEach((inp) => {
-        inp.addEventListener("input", updateLiveTotal);
-      });
-      document.querySelectorAll(".exp-remove-col-btn").forEach((btn) => {
-        btn.addEventListener("click", async () => {
-          const catName = btn.dataset.cat;
-          const activeType = document.getElementById("ef_freq").value;
-          if (!window.confirm(`Remove "${catName}" column from ${activeType} template?`)) return;
-          const next = this.getCategoryGroups();
-          next[activeType] = (next[activeType] || []).filter((c) => c !== catName);
-          await this.persistColumnsSchema(next);
-          btn.closest(".exp-cat-box")?.remove();
-          updateLiveTotal();
-          window.AppNotifications.showToast("Column Removed", `"${catName}" removed from ${activeType}.`, "warning");
-        });
-      });
-      updateLiveTotal();
-    };
-    bindCatControls();
-
-    document.querySelectorAll(".ef-owner-chip").forEach((chip) => {
-      chip.addEventListener("click", () => {
-        document.getElementById("ef_name").value = chip.dataset.name || "";
-        if (chip.dataset.email) document.getElementById("ef_email").value = chip.dataset.email;
-        document.querySelectorAll(".ef-owner-chip").forEach((c) => {
-          c.classList.remove("btn-glass-emerald");
-          c.classList.add("btn-glass-soft");
-        });
-        chip.classList.remove("btn-glass-soft");
-        chip.classList.add("btn-glass-emerald");
-      });
-    });
-
-    document.getElementById("ef_add_col_btn")?.addEventListener("click", async () => {
-      const nameInp = document.getElementById("ef_new_col_name");
-      const valInp = document.getElementById("ef_new_col_val");
-      const colName = String(nameInp?.value || "").trim();
-      const colVal = Number(valInp?.value || 0);
-      if (!colName) return;
-
-      const activeType = document.getElementById("ef_freq").value;
-      const next = this.getCategoryGroups();
-      const curList = next[activeType] || [];
-      if (!curList.some((c) => c.toLowerCase() === colName.toLowerCase())) {
-        curList.push(colName);
-        next[activeType] = curList;
-        await this.persistColumnsSchema(next);
-      }
-
-      const existingInp = Array.from(document.querySelectorAll(".exp-cat-input")).find(
-        (i) => i.dataset.cat.toLowerCase() === colName.toLowerCase()
-      );
-      if (existingInp) {
-        if (colVal > 0) existingInp.value = colVal;
-      } else {
-        document.getElementById("ef_cat_grid").insertAdjacentHTML("beforeend", buildCatInputHtml(colName, colVal));
-        bindCatControls();
-      }
-      nameInp.value = "";
-      valInp.value = "";
-      updateLiveTotal();
-      window.AppNotifications.showToast("Column Added", `"${colName}" saved to ${activeType}.`, "success");
-    });
-
-    document.getElementById("ef_date")?.addEventListener("change", (e) => {
-      const day = Number(String(e.target.value || "").split("-")[2] || 1);
-      const wk = day <= 7 ? "1" : day <= 14 ? "2" : day <= 21 ? "3" : "4";
-      document.getElementById("ef_week").value = wk;
-    });
-
-    document.getElementById("ef_freq")?.addEventListener("change", (e) => {
-      const grid = document.getElementById("ef_cat_grid");
-      if (grid) {
-        grid.innerHTML = renderCategoryInputs(e.target.value, {});
-        bindCatControls();
-      }
-    });
-
-    document.getElementById("ef_receipt_upload")?.addEventListener("change", async (e) => {
-      const file = e.target.files?.[0];
-      if (!file) return;
+    const uploadFileToStorage = async (file, onDoneUrl) => {
       try {
         window.AppNotifications.showToast("Uploading...", `Uploading ${file.name}...`, "dark");
         const base64Data = await new Promise((resolve, reject) => {
@@ -1404,25 +1724,169 @@ window.AppExpenses = {
             base64Data,
           }),
         });
-        document.getElementById("ef_receipt").value = res.url;
-        window.AppNotifications.showToast("Uploaded!", "Receipt attached.", "success");
+        onDoneUrl(res.url);
+        window.AppNotifications.showToast("Uploaded!", `${file.name} attached.`, "success");
       } catch (err) {
         window.AppNotifications.showToast("Upload Failed", err.message, "danger");
       }
+    };
+
+    const updateLiveTotal = () => {
+      let sum = 0;
+      document.querySelectorAll(".exp-cat-input").forEach((inp) => {
+        sum += Math.max(0, Number(inp.value || 0));
+      });
+      const el = document.getElementById("ef_live_total");
+      if (el) el.textContent = `Total: ₹${sum.toLocaleString("en-IN")}`;
+    };
+
+    const bindDynamicControls = () => {
+      document.querySelectorAll(".exp-cat-input").forEach((inp) => {
+        inp.addEventListener("input", updateLiveTotal);
+      });
+
+      document.querySelectorAll(".exp-slot-file-picker").forEach((picker) => {
+        picker.addEventListener("change", async (e) => {
+          const file = e.target.files?.[0];
+          if (!file) return;
+          const targetLabel = picker.dataset.bill;
+          await uploadFileToStorage(file, (url) => {
+            const urlInp = Array.from(document.querySelectorAll(".exp-bill-file-input")).find(
+              (el) => el.dataset.bill === targetLabel
+            );
+            if (urlInp) urlInp.value = url;
+          });
+        });
+      });
+
+      document.querySelectorAll(".exp-remove-col-btn").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          const catName = btn.dataset.cat;
+          const activeType = document.getElementById("ef_freq").value;
+          if (!window.confirm(`Remove "${catName}" from ${activeType}?`)) return;
+          const next = this.getCategoryGroups();
+          next[activeType] = (next[activeType] || []).filter((c) => c !== catName);
+          await this.persistColumnsSchema(next);
+          btn.closest(".exp-cat-box")?.remove();
+          updateLiveTotal();
+          window.AppNotifications.showToast("Removed", `"${catName}" removed from ${activeType}.`, "warning");
+        });
+      });
+
+      document.getElementById("ef_add_col_btn")?.addEventListener("click", async () => {
+        const nameInp = document.getElementById("ef_new_col_name");
+        const valInp = document.getElementById("ef_new_col_val");
+        const colName = String(nameInp?.value || "").trim();
+        const colVal = Number(valInp?.value || 0);
+        if (!colName) return;
+
+        const activeType = document.getElementById("ef_freq").value;
+        const next = this.getCategoryGroups();
+        const curList = next[activeType] || [];
+        if (!curList.some((c) => c.toLowerCase() === colName.toLowerCase())) {
+          curList.push(colName);
+          next[activeType] = curList;
+          await this.persistColumnsSchema(next);
+        }
+
+        if (activeType === "All Bills & Receipts") {
+          const exists = Array.from(document.querySelectorAll(".exp-bill-file-input")).some(
+            (i) => i.dataset.bill.toLowerCase() === colName.toLowerCase()
+          );
+          if (!exists) {
+            document.getElementById("ef_cat_grid").insertAdjacentHTML("beforeend", buildBillUploadColHtml(colName, ""));
+            bindDynamicControls();
+          }
+        } else {
+          const existingInp = Array.from(document.querySelectorAll(".exp-cat-input")).find(
+            (i) => i.dataset.cat.toLowerCase() === colName.toLowerCase()
+          );
+          if (existingInp) {
+            if (colVal > 0) existingInp.value = colVal;
+          } else {
+            document.getElementById("ef_cat_grid").insertAdjacentHTML("beforeend", buildNumericColHtml(colName, colVal));
+            bindDynamicControls();
+          }
+        }
+        nameInp.value = "";
+        if (valInp) valInp.value = "";
+        updateLiveTotal();
+        window.AppNotifications.showToast("Column Added", `"${colName}" saved to ${activeType}.`, "success");
+      });
+
+      updateLiveTotal();
+    };
+    bindDynamicControls();
+
+    document.querySelectorAll(".ef-owner-chip").forEach((chip) => {
+      chip.addEventListener("click", () => {
+        document.getElementById("ef_name").value = chip.dataset.name || "";
+        if (chip.dataset.email) document.getElementById("ef_email").value = chip.dataset.email;
+        document.querySelectorAll(".ef-owner-chip").forEach((c) => {
+          c.classList.remove("btn-glass-emerald");
+          c.classList.add("btn-glass-soft");
+        });
+        chip.classList.remove("btn-glass-soft");
+        chip.classList.add("btn-glass-emerald");
+      });
+    });
+
+    document.getElementById("ef_date")?.addEventListener("change", (e) => {
+      const day = Number(String(e.target.value || "").split("-")[2] || 1);
+      const wk = day <= 7 ? "1" : day <= 14 ? "2" : day <= 21 ? "3" : "4";
+      document.getElementById("ef_week").value = wk;
+    });
+
+    document.getElementById("ef_freq")?.addEventListener("change", (e) => {
+      const freq = e.target.value;
+      const wrap = document.getElementById("ef_dynamic_wrap");
+      const singleRec = document.getElementById("ef_single_receipt_wrap");
+      const notesWrap = document.getElementById("ef_notes_wrap");
+
+      if (wrap) {
+        wrap.innerHTML = renderDynamicFieldsSection(freq, {}, {});
+        bindDynamicControls();
+      }
+      if (singleRec && notesWrap) {
+        if (freq === "All Bills & Receipts") {
+          singleRec.style.display = "none";
+          notesWrap.className = "col-12";
+        } else {
+          singleRec.style.display = "";
+          notesWrap.className = "col-12 col-sm-6";
+        }
+      }
+    });
+
+    document.getElementById("ef_receipt_upload")?.addEventListener("change", async (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      await uploadFileToStorage(file, (url) => {
+        document.getElementById("ef_receipt").value = url;
+      });
     });
 
     document.getElementById("expenseEntryForm")?.addEventListener("submit", async (e) => {
       e.preventDefault();
+      const freq = document.getElementById("ef_freq").value;
       const catAmounts = {};
-      document.querySelectorAll(".exp-cat-input").forEach((inp) => {
-        const val = Number(inp.value || 0);
-        if (val > 0) catAmounts[inp.dataset.cat] = val;
-      });
+      const billFiles = {};
+
+      if (freq === "All Bills & Receipts") {
+        document.querySelectorAll(".exp-bill-file-input").forEach((inp) => {
+          const url = String(inp.value || "").trim();
+          if (url) billFiles[inp.dataset.bill] = url;
+        });
+      } else {
+        document.querySelectorAll(".exp-cat-input").forEach((inp) => {
+          const val = Number(inp.value || 0);
+          if (val > 0) catAmounts[inp.dataset.cat] = val;
+        });
+      }
 
       const submittedName = document.getElementById("ef_name").value.trim();
       const submittedEmail = document.getElementById("ef_email").value.trim();
 
-      // Remember new owner if not yet in saved expense_owners
       const savedOwners = Array.isArray(window.AppState.settings?.expense_owners)
         ? [...window.AppState.settings.expense_owners]
         : [...this.DEFAULT_OWNERS];
@@ -1435,17 +1899,22 @@ window.AppExpenses = {
       btn.disabled = true;
       btn.innerHTML = `<span class="spinner-border spinner-border-sm me-1"></span>Saving...`;
 
+      const firstBillUrl = Object.values(billFiles)[0] || "";
+      const receiptUrl =
+        freq === "All Bills & Receipts" ? firstBillUrl : document.getElementById("ef_receipt").value.trim();
+
       const payload = {
         ...(existing ? { id: existing.id } : {}),
         billing_month: document.getElementById("ef_month").value,
         expense_date: document.getElementById("ef_date").value,
         expense_timestamp: new Date(document.getElementById("ef_date").value + "T12:00:00").toISOString(),
         week_number: Number(document.getElementById("ef_week").value),
-        expense_frequency: document.getElementById("ef_freq").value,
+        expense_frequency: freq,
         submitted_by: submittedName,
         email: submittedEmail,
         category_amounts: catAmounts,
-        receipt_url: document.getElementById("ef_receipt").value.trim(),
+        bill_files: billFiles,
+        receipt_url: receiptUrl,
         notes: document.getElementById("ef_notes").value.trim(),
       };
 
@@ -1466,7 +1935,7 @@ window.AppExpenses = {
         );
         window.AppModal.close();
         this.render();
-        window.AppNotifications.showToast("Expense Saved!", "Weekly & Monthly reports updated.", "success");
+        window.AppNotifications.showToast("Saved!", "Expense & Bills reports updated.", "success");
       } catch (err) {
         window.AppNotifications.showToast("Save Error", err.message, "danger");
         btn.disabled = false;
@@ -1475,18 +1944,13 @@ window.AppExpenses = {
     });
   },
 
-  /**
-   * Smart Google Sheet / Excel Importer:
-   * - If Header Row is pasted, dynamically parses ALL columns (even added/removed/REPEATED headers like "Your Name" or "Electricity Bill"!)
-   * - If pasted without headers, handles the user's 40-column Sheet format & merges Weekly into Daily Expense cleanly!
-   */
   openPasteModal() {
     window.AppModal.open(`
       <div class="p-3 p-sm-4">
         <div class="d-flex align-items-start justify-content-between mb-3 gap-2">
           <div>
             <h5 class="fw-bold mb-0"><i class="bi bi-table text-accent me-2"></i>Paste Rows from Expense Sheet</h5>
-            <div class="small text-secondary">Handles repeated columns, newly added columns &amp; any number of owners/workers automatically!</div>
+            <div class="small text-secondary">Handles Daily/Monthly amounts, All Bills file links, repeated columns &amp; any number of owners automatically!</div>
           </div>
           <button type="button" class="btn btn-glass-soft btn-sm px-2" data-close-modal="1"><i class="bi bi-x-lg"></i></button>
         </div>
@@ -1500,10 +1964,10 @@ window.AppExpenses = {
 
         <textarea id="bulkExpenseText" rows="7" class="form-control glass-input mb-2 mono-num" style="font-size:11px;" placeholder="Copy from Google Sheets (with or without Row 1 header) and paste here..."></textarea>
         <div class="small text-muted mb-3">
-          Tip: If you add or remove columns in Excel/Google Sheets later, copy <strong>Row 1 Headers + Data Rows</strong> together so the portal auto-adapts to your new columns (including repeated headers)!
+          Tip: If you add or remove columns in Google Sheets, copy <strong>Row 1 Headers + Data Rows</strong> together. For <strong>All Bills &amp; Receipts</strong> rows, uploaded file URLs are automatically saved in the Bills Gallery!
         </div>
         <button type="button" id="importExpenseRowsBtn" class="btn btn-glass-emerald w-100 py-2">
-          <i class="bi bi-cloud-upload-fill me-1"></i>Import Expense Rows
+          <i class="bi bi-cloud-upload-fill me-1"></i>Import Expense &amp; Bill Rows
         </button>
       </div>
     `);
@@ -1517,13 +1981,12 @@ window.AppExpenses = {
 
       const firstCols = lines[0].split("\t").map((c) => c.trim());
       const hasHeader = firstCols.some((c) =>
-        /timestamp|email address|expense frequency|your name|petrol|property rent/i.test(c)
+        /timestamp|email address|expense frequency|your name|petrol|property rent|electricity bill/i.test(c)
       );
 
       const rows = [];
 
       if (hasHeader) {
-        // HEADER-DRIVEN DYNAMIC PARSER (Handles Added, Removed & REPEATED Columns!)
         const headers = firstCols;
         for (let r = 1; r < lines.length; r++) {
           const cols = lines[r].split("\t");
@@ -1535,6 +1998,7 @@ window.AppExpenses = {
           const nameCandidates = [];
           const receiptCandidates = [];
           const catAmounts = {};
+          const billFiles = {};
 
           for (let c = 0; c < headers.length; c++) {
             const h = String(headers[c] || "").trim();
@@ -1550,18 +2014,25 @@ window.AppExpenses = {
               freqRaw = valRaw;
             } else if (hl.includes("your name") || hl.includes("submitted by") || hl === "name" || hl === "owner") {
               nameCandidates.push(valRaw);
-            } else if (hl.includes("receipt") || hl.includes("bill / receipt") || /^https?:\/\//i.test(valRaw)) {
-              if (/^https?:\/\//i.test(valRaw)) receiptCandidates.push(valRaw);
+            } else if (/^https?:\/\//i.test(valRaw)) {
+              // File URL (Bill upload column or general receipt column)
+              if (/electricity|water|internet|wi-fi|wifi|gas|lpg|bill/i.test(hl) && !hl.includes("food service")) {
+                billFiles[h] = valRaw;
+              }
+              receiptCandidates.push(valRaw);
             } else {
               const num = Number(valRaw.replace(/[^\d.]/g, ""));
               if (Number.isFinite(num) && num > 0) {
-                // Accumulate safely even if header names repeat in the sheet
                 catAmounts[h] = (catAmounts[h] || 0) + num;
               }
             }
           }
 
-          if (Object.keys(catAmounts).length === 0) continue;
+          const freq = this.normalizeFrequency(freqRaw);
+          if (Object.keys(catAmounts).length === 0 && Object.keys(billFiles).length === 0 && receiptCandidates.length === 0) {
+            continue;
+          }
+
           const parsedDate = new Date(tsRaw);
           const validDate = !Number.isNaN(parsedDate.getTime()) ? parsedDate : new Date();
           const yyyy = validDate.getFullYear();
@@ -1573,14 +2044,14 @@ window.AppExpenses = {
             expense_timestamp: validDate.toISOString(),
             expense_date: `${yyyy}-${mm}-${dd}`,
             email: emailVal,
-            expense_frequency: this.normalizeFrequency(freqRaw),
+            expense_frequency: freq,
             submitted_by: nameCandidates.find(Boolean) || "Staff",
             category_amounts: catAmounts,
+            bill_files: billFiles,
             receipt_url: receiptCandidates.find(Boolean) || "",
           });
         }
       } else {
-        // FALLBACK 40-COLUMN INDEX PARSER (merges Weekly into Daily Expense automatically)
         const colMap = {
           monthly: [
             [4, "Property Rent"], [5, "Electricity Bill"], [6, "Water Bill"], [7, "Internet / Wi-Fi"],
@@ -1632,15 +2103,22 @@ window.AppExpenses = {
           }
 
           const catAmounts = {};
+          const billFiles = {};
           for (const [idx, label] of branchCols) {
-            const val = Number(String(cols[idx] || "").replace(/[^\d.]/g, ""));
-            if (Number.isFinite(val) && val > 0) {
-              catAmounts[label] = (catAmounts[label] || 0) + val;
+            const rawCell = String(cols[idx] || "").trim();
+            if (!rawCell) continue;
+            if (/^https?:\/\//i.test(rawCell)) {
+              billFiles[label] = rawCell;
+            } else {
+              const val = Number(rawCell.replace(/[^\d.]/g, ""));
+              if (Number.isFinite(val) && val > 0) {
+                catAmounts[label] = (catAmounts[label] || 0) + val;
+              }
             }
           }
 
           const name = String(cols[nameIdx] || cols[3] || cols[18] || cols[25] || cols[34] || "Staff").trim();
-          if (Object.keys(catAmounts).length === 0) continue;
+          if (Object.keys(catAmounts).length === 0 && Object.keys(billFiles).length === 0) continue;
 
           rows.push({
             billing_month: `${yyyy}-${mm}`,
@@ -1650,13 +2128,14 @@ window.AppExpenses = {
             expense_frequency: normalizedFreq,
             submitted_by: name,
             category_amounts: catAmounts,
-            receipt_url: String(cols[receiptIdx] || cols[17] || cols[24] || cols[33] || "").trim(),
+            bill_files: billFiles,
+            receipt_url: String(cols[receiptIdx] || cols[17] || cols[24] || cols[33] || Object.values(billFiles)[0] || "").trim(),
           });
         }
       }
 
       if (rows.length === 0) {
-        window.AppNotifications.showToast("Nothing to Import", "No valid expense rows found.", "warning");
+        window.AppNotifications.showToast("Nothing to Import", "No valid expense or bill rows found.", "warning");
         return;
       }
 
@@ -1674,7 +2153,7 @@ window.AppExpenses = {
         );
         window.AppModal.close();
         this.render();
-        window.AppNotifications.showToast("Expenses Imported!", `${res.inserted} rows imported & synced.`, "success");
+        window.AppNotifications.showToast("Imported!", `${res.inserted} rows imported & synced.`, "success");
       } catch (err) {
         window.AppNotifications.showToast("Import Failed", err.message, "danger");
       }

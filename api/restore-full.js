@@ -185,9 +185,11 @@ module.exports = async function handler(req, res) {
         const eDate = cleanDate(eItem?.expense_date) || `${bm}-01`;
         const subBy = String(eItem?.submitted_by || "Admin").trim();
         const totalAmt = num(eItem?.total_amount);
-        if (totalAmt <= 0) continue;
+        const billFiles = eItem?.bill_files && typeof eItem.bill_files === "object" ? eItem.bill_files : {};
+        const hasBills = Object.keys(billFiles).length > 0 || Boolean(eItem?.receipt_url);
+        if (totalAmt <= 0 && !hasBills) continue;
 
-        const key = `${bm}|${eDate}|${subBy.toLowerCase()}|${totalAmt}`;
+        const key = `${bm}|${eDate}|${subBy.toLowerCase()}|${totalAmt}|${Object.keys(billFiles).length}`;
         if (mode === "merge" && existingExpKeys.has(key)) continue;
         existingExpKeys.add(key);
 
@@ -203,6 +205,7 @@ module.exports = async function handler(req, res) {
           expense_frequency: String(eItem?.expense_frequency || "Daily Expense"),
           submitted_by: subBy,
           category_amounts: eItem?.category_amounts || {},
+          bill_files: billFiles,
           total_amount: totalAmt,
           receipt_url: String(eItem?.receipt_url || "").trim(),
           notes: String(eItem?.notes || "").trim(),

@@ -86,6 +86,7 @@ create table if not exists public.mgmt_expenses (
     check (expense_frequency in ('Daily Expense', 'Monthly Expense', 'All Bills & Receipts', 'Weekly Expense', 'Utility / Bill')),
   submitted_by text not null default '',
   category_amounts jsonb not null default '{}'::jsonb,
+  bill_files jsonb not null default '{}'::jsonb,
   total_amount numeric(12,2) not null default 0,
   receipt_url text not null default '',
   notes text not null default '',

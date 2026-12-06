@@ -105,7 +105,7 @@ function doPost(e) {
       expSheet.clearContents();
       var expHeaders = [
         "Billing Month", "Date", "Week", "Timestamp", "Email Address",
-        "Expense Frequency", "Submitted By", "Total Amount (Rs)", "Category Breakdown", "Receipt URL", "Notes"
+        "Expense Frequency", "Submitted By", "Total Amount (Rs)", "Category Breakdown", "Bill Files", "Receipt URL", "Notes"
       ];
       var expRows = [expHeaders];
       for (var j = 0; j < expenses.length; j++) {
@@ -113,7 +113,7 @@ function doPost(e) {
         expRows.push([
           ex.billing_month || "", ex.expense_date || "", ex.week_number || 1, ex.expense_timestamp || "",
           ex.email || "", ex.expense_frequency || "", ex.submitted_by || "", Number(ex.total_amount || 0),
-          JSON.stringify(ex.category_amounts || {}), ex.receipt_url || "", ex.notes || ""
+          JSON.stringify(ex.category_amounts || {}), JSON.stringify(ex.bill_files || {}), ex.receipt_url || "", ex.notes || ""
         ]);
       }
       expSheet.getRange(1, 1, expRows.length, expHeaders.length).setValues(expRows);
