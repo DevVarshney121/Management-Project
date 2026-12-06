@@ -534,20 +534,20 @@ window.AppExport = {
     doc.setFillColor(11, 44, 94);
     doc.roundedRect(12, 10, 273, 24, 4, 4, "F");
     doc.setFillColor(251, 191, 36);
-    doc.roundedRect(110, 18, 86, 9, 3, 3, "F");
+    doc.roundedRect(98, 18, 110, 9, 3, 3, "F");
 
     doc.setTextColor(255, 255, 255);
     doc.setFont("helvetica", "bold");
-    doc.setFontSize(14);
+    doc.setFontSize(13.5);
     doc.text(`${pgName} — Expense Report`, 18, 18);
     doc.setFont("helvetica", "normal");
-    doc.setFontSize(9);
+    doc.setFontSize(8.5);
     doc.text(`Total Submissions: ${(entries || []).length}  |  Generated: ${new Date().toLocaleString("en-IN")}`, 18, 28);
 
     doc.setTextColor(15, 23, 42);
     doc.setFont("helvetica", "bold");
-    doc.setFontSize(9.5);
-    doc.text(periodLabel, 153, 24, { align: "center" });
+    doc.setFontSize(9);
+    doc.text(periodLabel, 153, 24, { align: "center", maxWidth: 106 });
 
     // Top 6 dynamic categories + Other Categories if more
     const displayCols = activeCategories.slice(0, 6);
@@ -574,7 +574,7 @@ window.AppExport = {
       }
       return [
         idx + 1,
-        window.AppUtils.formatDateTime(e.expense_timestamp || e.expense_date),
+        window.AppUtils.formatDate(e.expense_date),
         e.email || "-",
         e.expense_frequency || "-",
         e.submitted_by || "-",
@@ -588,21 +588,23 @@ window.AppExport = {
       startY: 38,
       head: [headRow],
       body: bodyRows.length ? bodyRows : [["-", "No expenses recorded for this period", "-", "-", "-", "Rs. 0"]],
-      styles: { fontSize: 7.5, cellPadding: 2.2, overflow: "linebreak" },
+      styles: { fontSize: 7.2, cellPadding: 2, overflow: "linebreak" },
       headStyles: { fillColor: [11, 44, 94], textColor: 255, fontStyle: "bold" },
       alternateRowStyles: { fillColor: [248, 250, 252] },
       margin: { left: 12, right: 12 },
     });
 
+    const subSorted = Object.entries(submitterTotals).sort((a, b) => b[1] - a[1]).slice(0, 6);
+    const boxH = Math.max(30, 14 + subSorted.length * 4.8);
     let y = (doc.lastAutoTable?.finalY || 90) + 8;
-    if (y > 165) {
+    if (y + boxH > 196) {
       doc.addPage();
       y = 18;
     }
 
     // Bottom Summary Cards in PDF
     doc.setFillColor(254, 243, 199);
-    doc.roundedRect(12, y, 68, 28, 3, 3, "F");
+    doc.roundedRect(12, y, 68, boxH, 3, 3, "F");
     doc.setFillColor(11, 44, 94);
     doc.roundedRect(12, y, 68, 8, 2, 2, "F");
     doc.setTextColor(255, 255, 255);
@@ -611,11 +613,11 @@ window.AppExport = {
     doc.text("Total Expense", 46, y + 5.5, { align: "center" });
     doc.setTextColor(15, 23, 42);
     doc.setFontSize(15);
-    doc.text(window.AppUtils.formatRs(totalAmount), 46, y + 21, { align: "center" });
+    doc.text(window.AppUtils.formatRs(totalAmount), 46, y + 20, { align: "center", maxWidth: 62 });
 
     // Category Summary
     doc.setFillColor(248, 250, 252);
-    doc.roundedRect(84, y, 125, 28, 3, 3, "FD");
+    doc.roundedRect(84, y, 125, boxH, 3, 3, "FD");
     doc.setFillColor(11, 44, 94);
     doc.roundedRect(84, y, 125, 8, 2, 2, "F");
     doc.setTextColor(255, 255, 255);
@@ -623,17 +625,17 @@ window.AppExport = {
     doc.text("Category-wise Total (Rs.)", 146, y + 5.5, { align: "center" });
     doc.setTextColor(15, 23, 42);
     doc.setFont("helvetica", "normal");
-    doc.setFontSize(7.8);
+    doc.setFontSize(7.6);
     const catSummaryLine = Object.entries(categoryTotals)
       .sort((a, b) => b[1] - a[1])
-      .slice(0, 8)
+      .slice(0, 10)
       .map(([k, v]) => `${k}: Rs.${Number(v).toLocaleString("en-IN")}`)
       .join("   |   ");
-    doc.text(catSummaryLine || "No categories", 88, y + 15, { maxWidth: 117 });
+    doc.text(catSummaryLine || "No categories", 88, y + 14, { maxWidth: 117 });
 
     // Submitter Summary
     doc.setFillColor(248, 250, 252);
-    doc.roundedRect(213, y, 72, 28, 3, 3, "FD");
+    doc.roundedRect(213, y, 72, boxH, 3, 3, "FD");
     doc.setFillColor(11, 44, 94);
     doc.roundedRect(213, y, 72, 8, 2, 2, "F");
     doc.setTextColor(255, 255, 255);
@@ -642,11 +644,11 @@ window.AppExport = {
     doc.text("Submitted By", 249, y + 5.5, { align: "center" });
     doc.setTextColor(15, 23, 42);
     doc.setFont("helvetica", "normal");
-    doc.setFontSize(8.5);
-    let sy = y + 14;
-    for (const [person, amt] of Object.entries(submitterTotals).sort((a, b) => b[1] - a[1]).slice(0, 4)) {
-      doc.text(`${person}: ${window.AppUtils.formatRs(amt)}`, 217, sy);
-      sy += 4.5;
+    doc.setFontSize(8.2);
+    let sy = y + 13.5;
+    for (const [person, amt] of subSorted) {
+      doc.text(`${person}: ${window.AppUtils.formatRs(amt)}`, 217, sy, { maxWidth: 64 });
+      sy += 4.6;
     }
 
     return { doc, totalAmount };
@@ -697,7 +699,8 @@ window.AppExport = {
   },
 
   /**
-   * Renders the Owner Expense Report PNG Infographic matching the exact Navy & Gold design.
+   * Renders the Owner Expense Report PNG Infographic matching the Navy & Gold design
+   * with strict cell clipping, wrapped headers, and dynamic widths so columns NEVER overlap.
    */
   downloadExpenseReportImage(entries, meta = {}) {
     const list = entries || [];
@@ -709,92 +712,163 @@ window.AppExport = {
     const hasExtra = activeCategories.length > 6;
     const catCols = hasExtra ? [...displayCols, "Other Cats"] : displayCols;
 
-    const rowHeight = 56;
-    const tableHeaderH = 74;
-    const tableBodyH = Math.max(1, list.length) * rowHeight;
-    const catEntries = Object.entries(categoryTotals).sort((a, b) => b[1] - a[1]);
-    const subEntries = Object.entries(submitterTotals).sort((a, b) => b[1] - a[1]);
-    const footerRows = Math.max(Math.ceil(catEntries.length / 4), subEntries.length, 2);
-    const footerH = Math.max(200, 70 + footerRows * 46);
+    // Fixed column widths + guaranteed >= 155px per category column so labels never overlap
+    const fixedWidths = [64, 175, 250, 155, 138]; // S.No., Date, Email, Type, Name
+    const totalColW = 148;
+    const minCatColW = 155;
+    const minNeededTableW =
+      fixedWidths.reduce((a, b) => a + b, 0) + totalColW + Math.max(1, catCols.length) * minCatColW;
+    const W = Math.max(1720, minNeededTableW + 72);
+    const tableW = W - 72;
+    const fixedSum = fixedWidths.reduce((a, b) => a + b, 0) + totalColW;
+    const remainingW = tableW - fixedSum;
+    const catColW = catCols.length > 0 ? Math.floor(remainingW / catCols.length) : remainingW;
 
-    const W = 1600;
-    const H = 180 + tableHeaderH + tableBodyH + footerH + 70;
+    const rowHeight = 58;
+    const tableHeaderH = 88;
+    const tableBodyH = Math.max(1, list.length) * rowHeight;
+
+    const catEntries = Object.entries(categoryTotals).sort((a, b) => b[1] - a[1]).slice(0, 16);
+    const subEntries = Object.entries(submitterTotals).sort((a, b) => b[1] - a[1]).slice(0, 8);
+    const catPerRow = Math.min(4, Math.max(2, catEntries.length || 2));
+    const catGridRows = Math.max(1, Math.ceil(catEntries.length / catPerRow));
+    const footerContentH = Math.max(catGridRows * 74 + 34, subEntries.length * 46 + 24, 140);
+    const footerH = 68 + footerContentH + 22;
+
+    const H = 180 + tableHeaderH + tableBodyH + 30 + footerH + 36;
 
     const canvas = document.createElement("canvas");
     canvas.width = W;
     canvas.height = H;
     const ctx = canvas.getContext("2d");
 
-    // Soft Clean Off-White Canvas
+    // Canvas text helpers: strict clipping + word wrap + ellipsis so text never spills across borders
+    const fitText = (text, maxW) => {
+      let s = String(text || "");
+      if (ctx.measureText(s).width <= maxW) return s;
+      while (s.length > 2 && ctx.measureText(s + "...").width > maxW) {
+        s = s.slice(0, -1);
+      }
+      return s + "...";
+    };
+
+    const wrapLines = (text, maxW, maxLines = 2) => {
+      const words = String(text || "").trim().split(/\s+/);
+      const lines = [];
+      let cur = "";
+      for (const word of words) {
+        const test = cur ? `${cur} ${word}` : word;
+        if (ctx.measureText(test).width <= maxW) {
+          cur = test;
+        } else {
+          if (cur) lines.push(cur);
+          cur = word;
+          if (lines.length === maxLines - 1) break;
+        }
+      }
+      if (cur) lines.push(cur);
+      return lines.slice(0, maxLines).map((l) => fitText(l, maxW));
+    };
+
+    const drawClippedText = (text, x, y, w, h, align, font, color, multiLine = false) => {
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(x + 4, y + 2, Math.max(4, w - 8), Math.max(4, h - 4));
+      ctx.clip();
+      ctx.font = font;
+      ctx.fillStyle = color;
+      const pad = 10;
+      const maxW = Math.max(20, w - pad * 2);
+
+      if (multiLine) {
+        const lines = wrapLines(text, maxW, 2);
+        const lineH = 22;
+        const startY = y + h / 2 - ((lines.length - 1) * lineH) / 2 + 6;
+        ctx.textAlign = "center";
+        lines.forEach((line, idx) => {
+          ctx.fillText(line, x + w / 2, startY + idx * lineH);
+        });
+      } else {
+        const s = fitText(text, maxW);
+        const ty = y + h / 2 + 6;
+        if (align === "right") {
+          ctx.textAlign = "right";
+          ctx.fillText(s, x + w - pad, ty);
+        } else if (align === "left") {
+          ctx.textAlign = "left";
+          ctx.fillText(s, x + pad, ty);
+        } else {
+          ctx.textAlign = "center";
+          ctx.fillText(s, x + w / 2, ty);
+        }
+      }
+      ctx.restore();
+    };
+
+    // Soft Off-White Background
     ctx.fillStyle = "#f4f7fb";
     ctx.fillRect(0, 0, W, H);
 
     // 1. Top Navy Blue Banner with Gold Accent Curve
     ctx.fillStyle = "#0a2a5c";
-    ctx.fillRect(0, 0, W, 148);
+    ctx.fillRect(0, 0, W, 152);
     ctx.fillStyle = "#f59e0b";
     ctx.beginPath();
     ctx.moveTo(0, 0);
-    ctx.lineTo(130, 0);
-    ctx.quadraticCurveTo(60, 80, 0, 148);
+    ctx.lineTo(136, 0);
+    ctx.quadraticCurveTo(64, 82, 0, 152);
     ctx.closePath();
     ctx.fill();
 
-    // PG Logo Text Left
+    // PG Logo Title Left
     ctx.fillStyle = "#ffffff";
-    ctx.font = "bold 34px sans-serif";
-    ctx.fillText(pgName, 145, 72);
+    ctx.font = "bold 32px sans-serif";
+    ctx.textAlign = "left";
+    ctx.fillText(fitText(pgName, 440), 145, 70);
     ctx.fillStyle = "#cbd5e1";
-    ctx.font = "20px sans-serif";
-    ctx.fillText("PG & Hostel Management", 145, 108);
+    ctx.font = "19px sans-serif";
+    ctx.fillText("PG & Hostel Expense Report", 145, 106);
 
     // Center Title + Gold Period Pill
     ctx.fillStyle = "#ffffff";
-    ctx.font = "bold 44px sans-serif";
+    ctx.font = "bold 42px sans-serif";
     ctx.textAlign = "center";
-    ctx.fillText("Expense Report", W / 2, 62);
+    ctx.fillText("Owner Expense Report", W / 2, 60);
 
+    const pillW = Math.min(540, Math.max(400, ctx.measureText(periodLabel).width + 90));
     ctx.fillStyle = "#fbbf24";
     ctx.beginPath();
-    ctx.roundRect(W / 2 - 220, 82, 440, 44, 22);
+    ctx.roundRect(W / 2 - pillW / 2, 82, pillW, 46, 23);
     ctx.fill();
     ctx.fillStyle = "#0f172a";
-    ctx.font = "bold 22px sans-serif";
-    ctx.fillText(periodLabel, W / 2, 111);
+    ctx.font = "bold 21px sans-serif";
+    ctx.fillText(fitText(periodLabel, pillW - 36), W / 2, 112);
 
     // Right Total Submissions Pill
-    ctx.textAlign = "left";
+    ctx.textAlign = "center";
     ctx.fillStyle = "#ffffff";
     ctx.beginPath();
-    ctx.roundRect(W - 365, 42, 325, 64, 18);
+    ctx.roundRect(W - 355, 44, 315, 64, 18);
     ctx.fill();
     ctx.fillStyle = "#0a2a5c";
-    ctx.font = "bold 24px sans-serif";
-    ctx.fillText(`Total Submissions: ${list.length}`, W - 340, 83);
+    ctx.font = "bold 23px sans-serif";
+    ctx.fillText(`Total Entries: ${list.length}`, W - 355 + 157, 84);
 
-    // 2. Main Table Container
+    // 2. Main Table
     const tableX = 36;
-    const tableY = 176;
-    const tableW = W - 72;
-
-    // Column widths calculation
-    const fixedWidths = [68, 210, 275, 165, 130]; // S.No, Timestamp, Email, Freq, Name
-    const totalColW = 140;
-    const fixedSum = fixedWidths.reduce((a, b) => a + b, 0) + totalColW;
-    const remainingW = tableW - fixedSum;
-    const catColW = catCols.length > 0 ? Math.floor(remainingW / catCols.length) : remainingW;
+    const tableY = 178;
 
     const cols = [
       { title: "S.No.", w: fixedWidths[0], align: "center" },
-      { title: "Date & Time", w: fixedWidths[1], align: "left" },
-      { title: "Submitted By (Email)", w: fixedWidths[2], align: "left" },
-      { title: "Frequency", w: fixedWidths[3], align: "center" },
+      { title: "Date", w: fixedWidths[1], align: "center" },
+      { title: "Worker Email", w: fixedWidths[2], align: "left" },
+      { title: "Type", w: fixedWidths[3], align: "center" },
       { title: "Name", w: fixedWidths[4], align: "center" },
       ...catCols.map((c) => ({ title: c, w: catColW, align: "center" })),
       { title: "Total (₹)", w: totalColW, align: "right", isTotal: true },
     ];
 
-    // Table Outer Border
+    // Table Outer Container
     ctx.fillStyle = "#ffffff";
     ctx.strokeStyle = "#cbd5e1";
     ctx.lineWidth = 2;
@@ -803,26 +877,34 @@ window.AppExport = {
     ctx.fill();
     ctx.stroke();
 
-    // Table Header Bar
+    // Table Header Bar (Word-wrapped + Clipped!)
     let cx = tableX;
     for (let i = 0; i < cols.length; i++) {
       const col = cols[i];
       ctx.fillStyle = col.isTotal ? "#fde68a" : "#0b2e63";
       ctx.fillRect(cx, tableY, col.w, tableHeaderH);
       ctx.strokeStyle = "rgba(255,255,255,0.22)";
+      ctx.lineWidth = 1;
       ctx.beginPath();
       ctx.moveTo(cx + col.w, tableY);
       ctx.lineTo(cx + col.w, tableY + tableHeaderH);
       ctx.stroke();
 
-      ctx.fillStyle = col.isTotal ? "#0f172a" : "#ffffff";
-      ctx.font = "bold 17px sans-serif";
-      ctx.textAlign = "center";
-      ctx.fillText(String(col.title).slice(0, 20), cx + col.w / 2, tableY + 44);
+      drawClippedText(
+        col.title,
+        cx,
+        tableY,
+        col.w,
+        tableHeaderH,
+        "center",
+        "bold 16px sans-serif",
+        col.isTotal ? "#0f172a" : "#ffffff",
+        true
+      );
       cx += col.w;
     }
 
-    // Table Rows
+    // Table Body Rows
     if (list.length === 0) {
       ctx.fillStyle = "#64748b";
       ctx.font = "22px sans-serif";
@@ -842,13 +924,13 @@ window.AppExport = {
 
         const vals = [
           String(r + 1),
-          window.AppUtils.formatDateTime(item.expense_timestamp || item.expense_date),
-          String(item.email || "-").slice(0, 28),
+          window.AppUtils.formatDate(item.expense_date || item.expense_timestamp),
+          String(item.email || "-"),
           item.expense_frequency || "-",
           item.submitted_by || "-",
           ...displayCols.map((c) => (Number(cats[c] || 0) > 0 ? Number(cats[c]).toLocaleString("en-IN") : "-")),
           ...(hasExtra ? [extraSum > 0 ? extraSum.toLocaleString("en-IN") : "-"] : []),
-          Number(item.total_amount || 0).toLocaleString("en-IN"),
+          `₹${Number(item.total_amount || 0).toLocaleString("en-IN")}`,
         ];
 
         cx = tableX;
@@ -861,53 +943,57 @@ window.AppExport = {
           ctx.lineWidth = 1;
           ctx.strokeRect(cx, ry, col.w, rowHeight);
 
-          ctx.fillStyle = "#0f172a";
-          ctx.font = col.isTotal || c === 0 ? "bold 18px sans-serif" : "17px sans-serif";
-          if (col.align === "right") {
-            ctx.textAlign = "right";
-            ctx.fillText(vals[c], cx + col.w - 14, ry + 35);
-          } else if (col.align === "left") {
-            ctx.textAlign = "left";
-            ctx.fillText(vals[c], cx + 12, ry + 35);
-          } else {
-            ctx.textAlign = "center";
-            ctx.fillText(vals[c], cx + col.w / 2, ry + 35);
-          }
+          drawClippedText(
+            vals[c],
+            cx,
+            ry,
+            col.w,
+            rowHeight,
+            col.align,
+            col.isTotal || c === 0 ? "bold 17px sans-serif" : "16px sans-serif",
+            "#0f172a",
+            false
+          );
           cx += col.w;
         }
       }
     }
 
-    // 3. Bottom 3 Summary Cards (Total Expense | Category-wise Total | Submitted By)
-    const footY = tableY + tableHeaderH + tableBodyH + 28;
-    const card1W = 360;
-    const card2W = 790;
-    const card3W = W - 72 - card1W - card2W - 44;
+    // 3. Bottom 3 Summary Cards (Proportional widths & dynamic height)
+    const footY = tableY + tableHeaderH + tableBodyH + 30;
+    const gap = 22;
+    const card1W = Math.round((tableW - gap * 2) * 0.22);
+    const card2W = Math.round((tableW - gap * 2) * 0.50);
+    const card3W = tableW - gap * 2 - card1W - card2W;
 
-    // Card 1: Total Expense (Navy Header + Gold Body)
+    // Card 1: Total Expense
     ctx.fillStyle = "#fde68a";
     ctx.strokeStyle = "#0a2a5c";
     ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.roundRect(36, footY, card1W, footerH, 18);
+    ctx.roundRect(tableX, footY, card1W, footerH, 18);
     ctx.fill();
     ctx.stroke();
 
     ctx.fillStyle = "#0a2a5c";
     ctx.beginPath();
-    ctx.roundRect(36, footY, card1W, 52, [16, 16, 0, 0]);
+    ctx.roundRect(tableX, footY, card1W, 54, [16, 16, 0, 0]);
     ctx.fill();
-    ctx.fillStyle = "#ffffff";
-    ctx.font = "bold 24px sans-serif";
-    ctx.textAlign = "center";
-    ctx.fillText("Total Expense", 36 + card1W / 2, footY + 34);
-
-    ctx.fillStyle = "#0a2a5c";
-    ctx.font = "bold 54px sans-serif";
-    ctx.fillText(`₹${Number(totalAmount).toLocaleString("en-IN")}`, 36 + card1W / 2, footY + footerH / 2 + 34);
+    drawClippedText("Total Expense", tableX, footY, card1W, 54, "center", "bold 22px sans-serif", "#ffffff", false);
+    drawClippedText(
+      `₹${Number(totalAmount).toLocaleString("en-IN")}`,
+      tableX,
+      footY + 54,
+      card1W,
+      footerH - 54,
+      "center",
+      "bold 48px sans-serif",
+      "#0a2a5c",
+      false
+    );
 
     // Card 2: Category-wise Total (₹)
-    const c2X = 36 + card1W + 22;
+    const c2X = tableX + card1W + gap;
     ctx.fillStyle = "#ffffff";
     ctx.strokeStyle = "#0a2a5c";
     ctx.beginPath();
@@ -917,36 +1003,37 @@ window.AppExport = {
 
     ctx.fillStyle = "#0a2a5c";
     ctx.beginPath();
-    ctx.roundRect(c2X, footY, card2W, 52, [16, 16, 0, 0]);
+    ctx.roundRect(c2X, footY, card2W, 54, [16, 16, 0, 0]);
     ctx.fill();
-    ctx.fillStyle = "#ffffff";
-    ctx.font = "bold 24px sans-serif";
-    ctx.textAlign = "center";
-    ctx.fillText("Category-wise Total (₹)", c2X + card2W / 2, footY + 34);
+    drawClippedText("Category-wise Total (₹)", c2X, footY, card2W, 54, "center", "bold 22px sans-serif", "#ffffff", false);
 
     if (catEntries.length === 0) {
-      ctx.fillStyle = "#64748b";
-      ctx.font = "20px sans-serif";
-      ctx.fillText("No category data", c2X + card2W / 2, footY + 125);
+      drawClippedText("No category data", c2X, footY + 54, card2W, footerH - 54, "center", "20px sans-serif", "#64748b", false);
     } else {
-      const perRow = Math.min(4, Math.max(2, catEntries.length));
-      const cellW = (card2W - 32) / perRow;
-      catEntries.slice(0, 12).forEach(([catName, amt], idx) => {
-        const colIdx = idx % perRow;
-        const rowIdx = Math.floor(idx / perRow);
-        const bx = c2X + 16 + colIdx * cellW + cellW / 2;
-        const by = footY + 92 + rowIdx * 64;
-        ctx.fillStyle = "#475569";
-        ctx.font = "bold 15px sans-serif";
-        ctx.fillText(String(catName).slice(0, 18), bx, by);
-        ctx.fillStyle = "#0a2a5c";
-        ctx.font = "bold 24px sans-serif";
-        ctx.fillText(`₹${Number(amt).toLocaleString("en-IN")}`, bx, by + 28);
+      const cellW = (card2W - 32) / catPerRow;
+      catEntries.forEach(([catName, amt], idx) => {
+        const colIdx = idx % catPerRow;
+        const rowIdx = Math.floor(idx / catPerRow);
+        const cellX = c2X + 16 + colIdx * cellW;
+        const cellY = footY + 72 + rowIdx * 74;
+
+        drawClippedText(catName, cellX, cellY, cellW, 38, "center", "bold 14px sans-serif", "#475569", true);
+        drawClippedText(
+          `₹${Number(amt).toLocaleString("en-IN")}`,
+          cellX,
+          cellY + 34,
+          cellW,
+          34,
+          "center",
+          "bold 21px sans-serif",
+          "#0a2a5c",
+          false
+        );
       });
     }
 
-    // Card 3: Submitted By
-    const c3X = c2X + card2W + 22;
+    // Card 3: Submitted By / Workers
+    const c3X = c2X + card2W + gap;
     ctx.fillStyle = "#ffffff";
     ctx.strokeStyle = "#0a2a5c";
     ctx.beginPath();
@@ -956,26 +1043,29 @@ window.AppExport = {
 
     ctx.fillStyle = "#0a2a5c";
     ctx.beginPath();
-    ctx.roundRect(c3X, footY, card3W, 52, [16, 16, 0, 0]);
+    ctx.roundRect(c3X, footY, card3W, 54, [16, 16, 0, 0]);
     ctx.fill();
-    ctx.fillStyle = "#ffffff";
-    ctx.font = "bold 24px sans-serif";
-    ctx.textAlign = "center";
-    ctx.fillText("Submitted By", c3X + card3W / 2, footY + 34);
+    drawClippedText("Submitted By", c3X, footY, card3W, 54, "center", "bold 22px sans-serif", "#ffffff", false);
 
-    let sy = footY + 92;
-    for (const [person, amt] of subEntries.slice(0, 5)) {
-      ctx.textAlign = "left";
-      ctx.fillStyle = "#1e293b";
-      ctx.font = "bold 22px sans-serif";
-      ctx.fillText(`${person}:`, c3X + 24, sy);
-      ctx.textAlign = "right";
-      ctx.fillStyle = "#0a2a5c";
-      ctx.fillText(`₹${Number(amt).toLocaleString("en-IN")}`, c3X + card3W - 24, sy);
+    let sy = footY + 72;
+    for (const [person, amt] of subEntries) {
+      const leftW = Math.max(120, card3W - 160);
+      drawClippedText(`${person}:`, c3X + 10, sy - 6, leftW, 34, "left", "bold 20px sans-serif", "#1e293b", false);
+      drawClippedText(
+        `₹${Number(amt).toLocaleString("en-IN")}`,
+        c3X + leftW,
+        sy - 6,
+        card3W - leftW - 10,
+        34,
+        "right",
+        "bold 20px sans-serif",
+        "#0a2a5c",
+        false
+      );
       ctx.strokeStyle = "#e2e8f0";
       ctx.beginPath();
-      ctx.moveTo(c3X + 20, sy + 14);
-      ctx.lineTo(c3X + card3W - 20, sy + 14);
+      ctx.moveTo(c3X + 20, sy + 32);
+      ctx.lineTo(c3X + card3W - 20, sy + 32);
       ctx.stroke();
       sy += 46;
     }

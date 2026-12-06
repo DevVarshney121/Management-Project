@@ -958,3 +958,132 @@ body {
 .fav-btn:active {
   transform: scale(1.22);
 }
+
+/* ==========================================================================
+   CLIENT-FRIENDLY EXPENSE REPORT BREAKDOWN (MATCHES CLEAN REFERENCE LAYOUT)
+   ========================================================================== */
+
+.exp-hero-banner {
+  background: linear-gradient(135deg, rgba(37, 99, 235, 0.1) 0%, rgba(14, 165, 233, 0.08) 100%);
+  border: 1px solid rgba(37, 99, 235, 0.18);
+  border-radius: 18px;
+  padding: 14px 16px;
+}
+
+[data-theme="bw"] .exp-hero-banner {
+  background: linear-gradient(135deg, rgba(37, 99, 235, 0.24) 0%, rgba(15, 23, 42, 0.9) 100%);
+  border-color: rgba(59, 130, 246, 0.35);
+}
+
+.exp-weeks-strip {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.laptop-expanded .exp-weeks-strip {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.exp-week-tile {
+  border-radius: 16px;
+  padding: 10px 12px;
+  text-align: left;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  background: rgba(255, 255, 255, 0.72);
+  cursor: pointer;
+  transition: transform 160ms ease, border-color 160ms ease, background 160ms ease;
+}
+
+.exp-week-tile:hover {
+  transform: translateY(-1px);
+  border-color: rgba(37, 99, 235, 0.35);
+}
+
+.exp-week-tile.active {
+  background: rgba(37, 99, 235, 0.12);
+  border-color: #2563eb;
+  box-shadow: 0 6px 16px -6px rgba(37, 99, 235, 0.35);
+}
+
+[data-theme="bw"] .exp-week-tile {
+  background: rgba(15, 23, 42, 0.85);
+  border-color: rgba(59, 130, 246, 0.22);
+}
+
+[data-theme="bw"] .exp-week-tile.active {
+  background: rgba(37, 99, 235, 0.28);
+  border-color: #60a5fa;
+}
+
+.exp-split-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 12px;
+}
+
+.laptop-expanded .exp-split-grid {
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
+  align-items: start;
+}
+
+.exp-clean-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border-bottom: 1px solid rgba(15, 23, 42, 0.06);
+  font-size: 13px;
+}
+
+.exp-clean-row:nth-child(even) {
+  background: rgba(37, 99, 235, 0.03);
+}
+
+[data-theme="bw"] .exp-clean-row {
+  border-bottom-color: rgba(59, 130, 246, 0.14);
+}
+
+[data-theme="bw"] .exp-clean-row:nth-child(even) {
+  background: rgba(37, 99, 235, 0.08);
+}
+
+.exp-clean-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 14px;
+  background: rgba(15, 23, 42, 0.04);
+  font-weight: 800;
+  font-size: 14px;
+  border-top: 2px solid rgba(15, 23, 42, 0.08);
+}
+
+[data-theme="bw"] .exp-clean-footer {
+  background: rgba(37, 99, 235, 0.18);
+  border-top-color: rgba(59, 130, 246, 0.3);
+}
+
+.worker-chip-btn {
+  border: 1px solid rgba(15, 23, 42, 0.12);
+  background: rgba(255, 255, 255, 0.8);
+  color: var(--ink-primary);
+  border-radius: 999px;
+  padding: 4px 10px;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.worker-chip-btn.active {
+  background: #2563eb;
+  color: #ffffff;
+  border-color: #2563eb;
+}
+
+[data-theme="bw"] .worker-chip-btn {
+  background: rgba(15, 23, 42, 0.9);
+  border-color: rgba(59, 130, 246, 0.35);
+  color: #e2e8f0;
+}
