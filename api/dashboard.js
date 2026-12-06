@@ -1,6 +1,7 @@
 const { getQuery, sendJson } = require("../lib/http");
 const { requireAuth } = require("../lib/auth");
 const { signInStatelessAdmin } = require("../lib/supabase");
+const { getEmailProviderStatus } = require("../lib/mailer");
 
 const ALLOWED_MONTHS = [
   "2026-12",
@@ -183,13 +184,16 @@ module.exports = async function handler(req, res) {
       remainingSeconds: session.remainingSeconds,
       expiresAt: session.exp,
       month,
-      settings: settingsRes.data || {
-        pg_name: "The Elite Stay PG",
-        owner_phone: "918006234586",
-        client_phone: "",
-        whatsapp_mode: "web",
-        payment_due_day: 5,
-        payment_penalty_per_day: 100,
+      settings: {
+        ...(settingsRes.data || {
+          pg_name: "The Elite Stay PG",
+          owner_phone: "918006234586",
+          client_phone: "",
+          whatsapp_mode: "web",
+          payment_due_day: 5,
+          payment_penalty_per_day: 100,
+        }),
+        email_provider: getEmailProviderStatus(settingsRes.data || {}),
       },
       profiles: profilesRes.data || [],
       monthlyTrends: Object.values(monthlyMap),

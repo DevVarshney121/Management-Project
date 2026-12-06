@@ -89,7 +89,8 @@ window.AppMain = {
           );
         } else if (
           window.AppState.activeTab === "payments" &&
-          window.AppState.paymentViewMode === "cards"
+          window.AppState.paymentViewMode === "cards" &&
+          window.AppState.showPaymentCharts
         ) {
           window.AppCharts.renderPaymentCharts(
             window.AppState.payments,

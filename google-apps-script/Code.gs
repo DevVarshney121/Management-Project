@@ -15,6 +15,32 @@
 function doPost(e) {
   try {
     var payload = JSON.parse(e.postData.contents || "{}");
+
+    // 1-Click Free Gmail Sender Action (up to ~100/day via MailApp)
+    if (payload.action === "send_emails") {
+      var emails = payload.emails || [];
+      var sent = 0;
+      var errors = [];
+      for (var k = 0; k < emails.length; k++) {
+        var em = emails[k];
+        if (!em || !em.to) continue;
+        try {
+          MailApp.sendEmail({
+            to: String(em.to),
+            subject: String(em.subject || "The Elite Stay PG — Rent Notification"),
+            body: String(em.text || ""),
+            htmlBody: String(em.html || "")
+          });
+          sent += 1;
+        } catch (mailErr) {
+          errors.push({ to: em.to, error: String(mailErr) });
+        }
+      }
+      return ContentService
+        .createTextOutput(JSON.stringify({ ok: true, sent: sent, errors: errors }))
+        .setMimeType(ContentService.MimeType.JSON);
+    }
+
     var profiles = payload.profiles || [];
     var ss = SpreadsheetApp.getActiveSpreadsheet();
     var sheet = ss.getSheetByName("Backup_Profiles") || ss.insertSheet("Backup_Profiles");

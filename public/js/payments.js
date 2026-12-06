@@ -76,6 +76,7 @@ window.AppPayments = {
 
     const isAdmin = window.AppState.role === "admin";
     const isTableMode = window.AppState.paymentViewMode === "table";
+    const showCharts = Boolean(window.AppState.showPaymentCharts);
     const month = window.AppState.month;
     const monthLabel = window.AppUtils.getMonthLabel(month);
     const allMonthPayments = window.AppState.payments || [];
@@ -98,25 +99,31 @@ window.AppPayments = {
     const pendingList = allMonthPayments.filter((p) => p.payment_status !== "Paid");
     const savedCount = allMonthPayments.filter((p) => Boolean(p.is_favorite)).length;
     const colRate = sum.expectedRent > 0 ? Math.round((sum.totalCollected / sum.expectedRent) * 100) : 0;
+    const emailProvLabel = settings?.email_provider?.label || "Preview & mailto: Mode";
 
     container.innerHTML = `
-      <!-- Top Header, Mode Switch & Admin Exports Bar -->
+      <!-- Clean Unified Owner Report Header & Controls (No Duplicate Buttons) -->
       <div class="glass-card p-3 mb-3">
         <div class="d-flex align-items-center justify-content-between gap-2 flex-wrap">
           <div class="d-flex align-items-center gap-2 flex-wrap">
-            <h2 class="h6 fw-bold mb-0"><i class="bi bi-wallet2 text-accent me-1"></i>Payment Reports</h2>
+            <h2 class="h6 fw-bold mb-0"><i class="bi bi-wallet2 text-accent me-1"></i>Owner Report</h2>
             <span class="pill-badge pill-emerald">${window.AppUtils.escapeHtml(monthLabel)}</span>
+            <span class="text-secondary small fw-semibold d-none d-sm-inline">${colRate}% Collected</span>
           </div>
 
           <div class="d-flex align-items-center gap-2 flex-wrap">
             <div class="view-mode-switch">
               <button type="button" class="view-mode-btn ${!isTableMode ? "active" : ""}" data-pay-view="cards">
-                <i class="bi bi-grid-1x2-fill me-1"></i>Analytics
+                <i class="bi bi-grid-1x2-fill me-1"></i>Cards
               </button>
               <button type="button" class="view-mode-btn ${isTableMode ? "active" : ""}" data-pay-view="table">
                 <i class="bi bi-table me-1"></i>Quick View
               </button>
             </div>
+
+            <button type="button" id="togglePayChartsBtn" class="btn ${showCharts && !isTableMode ? "btn-glass-dark" : "btn-glass-soft"} btn-sm px-2 py-1" title="Show / Hide Analytics Charts &amp; Vault">
+              <i class="bi bi-bar-chart-line-fill me-1"></i>Charts${showCharts && !isTableMode ? " (On)" : ""}
+            </button>
 
             <button type="button" id="togglePaySavedBtn" class="btn btn-glass-soft btn-sm fav-btn px-2 py-1 ${f.favoritesOnly ? "is-saved" : ""}">
               <i class="bi ${f.favoritesOnly ? "bi-bookmark-fill" : "bi-bookmark"} me-1"></i>Saved (${savedCount})
@@ -124,43 +131,25 @@ window.AppPayments = {
 
             ${
               isAdmin
-                ? `
-                <button type="button" id="dlPayPngBtn" class="btn btn-glass-dark btn-sm px-2 py-1" title="Admin Only: Payment PNG Infographic">
-                  <i class="bi bi-image-fill me-1"></i>Report PNG
-                </button>
-                <button type="button" id="dlPayPdfBtn" class="btn btn-glass-soft btn-sm px-2 py-1" title="Admin Only: Normal Payment PDF">
-                  <i class="bi bi-file-earmark-pdf-fill text-danger me-1"></i>Report PDF
-                </button>
-                <button type="button" id="dlPayDetailedPdfBtn" class="btn btn-glass-soft btn-sm px-2 py-1" title="Admin Only: Complete All-Sections Detailed PDF">
-                  <i class="bi bi-journal-richtext text-primary me-1"></i>Detailed PDF
-                </button>
-                <button type="button" id="dlPayExcelPdfBtn" class="btn btn-glass-soft btn-sm px-2 py-1" title="Admin Only: A3 Column-Wise Excel Sheet PDF">
-                  <i class="bi bi-file-earmark-spreadsheet-fill text-success me-1"></i>Excel Sheet PDF
-                </button>
-                <button type="button" id="openPayReminderHubBtn" class="btn btn-glass-emerald btn-sm px-2 py-1" title="1-Click WhatsApp & App Notifications">
-                  <i class="bi bi-whatsapp me-1"></i>Reminders (${pendingList.length})
-                </button>
-                <button type="button" id="addPaymentBtn" class="btn btn-glass-emerald btn-sm px-3 py-1">
-                  <i class="bi bi-plus-lg me-1"></i>Add Payment
-                </button>
-              `
+                ? `<button type="button" id="addPaymentBtn" class="btn btn-glass-emerald btn-sm px-3 py-1">
+                    <i class="bi bi-person-plus-fill me-1"></i>Add
+                  </button>`
                 : ""
             }
           </div>
         </div>
 
-        <!-- Status Pill Filter Strip -->
+        <!-- Clean Segmented Filter Pills + Compact Exports & Admin Tools -->
         <div class="d-flex align-items-center justify-content-between gap-2 flex-wrap mt-3 pt-2 border-top border-secondary-subtle">
-          <div class="d-flex align-items-center gap-1 flex-wrap">
+          <div class="view-mode-switch">
             ${[
-              ["all", `All (${allMonthPayments.length})`],
+              ["all", `Both (${allMonthPayments.length})`],
+              ["pending_any", `Unpaid (${sum.partialCount + sum.unpaidCount})`],
               ["Paid", `Paid (${sum.paidCount})`],
-              ["Partial", `Partial (${sum.partialCount})`],
-              ["pending_any", `Unpaid / Delayed (${sum.partialCount + sum.unpaidCount})`],
             ]
               .map(
                 ([val, lbl]) => `
-              <button type="button" class="btn btn-sm ${f.status === val ? "btn-glass-emerald" : "btn-glass-soft"} py-1 px-2 pay-status-pill" data-status="${val}" style="font-size:11px;">
+              <button type="button" class="view-mode-btn pay-status-pill ${f.status === val ? "active" : ""}" data-status="${val}">
                 ${lbl}
               </button>
             `
@@ -171,13 +160,25 @@ window.AppPayments = {
           ${
             isAdmin
               ? `<div class="d-flex align-items-center gap-1 flex-wrap">
-                  <button type="button" id="syncPayFromProfilesBtn" class="btn btn-glass-soft btn-sm py-1 px-2" style="font-size:11px;" title="Auto-add Unpaid Rent entries for all active Profiles this month">
-                    <i class="bi bi-people-fill text-primary me-1"></i>Sync Profiles
+                  <button type="button" id="dlPayPdfBtn" class="btn btn-glass-soft btn-sm py-1 px-2" style="font-size:11px;" title="Normal Payment PDF">
+                    <i class="bi bi-file-earmark-pdf-fill text-danger me-1"></i>PDF
                   </button>
-                  <button type="button" id="applyPayPenaltiesBtn" class="btn btn-glass-soft btn-sm py-1 px-2" style="font-size:11px;" title="Auto-calculate delay days & penalty for Unpaid residents">
-                    <i class="bi bi-calculator text-warning me-1"></i>Calc Penalty (₹${Number(settings.payment_penalty_per_day || 100)}/d)
+                  <button type="button" id="dlPayDetailedPdfBtn" class="btn btn-glass-soft btn-sm py-1 px-2" style="font-size:11px;" title="Complete All-Sections Detailed PDF">
+                    <i class="bi bi-journal-richtext text-primary me-1"></i>Detailed
                   </button>
-                  <button type="button" id="payPenaltySettingsBtn" class="btn btn-glass-soft btn-sm py-1 px-2" style="font-size:11px;" title="Configure Due Day & Daily Late Penalty">
+                  <button type="button" id="dlPayExcelPdfBtn" class="btn btn-glass-soft btn-sm py-1 px-2" style="font-size:11px;" title="A3 Column-Wise Excel Sheet PDF">
+                    <i class="bi bi-file-earmark-spreadsheet-fill text-success me-1"></i>Excel
+                  </button>
+                  <button type="button" id="dlPayPngBtn" class="btn btn-glass-soft btn-sm py-1 px-2" style="font-size:11px;" title="Payment PNG Infographic">
+                    <i class="bi bi-image-fill text-primary me-1"></i>Image
+                  </button>
+                  <button type="button" id="syncPayFromProfilesBtn" class="btn btn-glass-soft btn-sm py-1 px-2" style="font-size:11px;" title="Auto-add Unpaid entries from Resident Profiles">
+                    <i class="bi bi-people-fill text-accent me-1"></i>Sync
+                  </button>
+                  <button type="button" id="applyPayPenaltiesBtn" class="btn btn-glass-soft btn-sm py-1 px-2" style="font-size:11px;" title="Auto-calculate delay days & penalty">
+                    <i class="bi bi-calculator text-warning me-1"></i>Penalty (₹${Number(settings.payment_penalty_per_day || 100)}/d)
+                  </button>
+                  <button type="button" id="payPenaltySettingsBtn" class="btn btn-glass-soft btn-sm py-1 px-2" style="font-size:11px;" title="Due Day &amp; Late Penalty Settings">
                     <i class="bi bi-sliders"></i>
                   </button>
                 </div>`
@@ -189,31 +190,30 @@ window.AppPayments = {
       ${
         isAdmin
           ? `
-          <!-- 1-CLICK WHATSAPP & 2-DAY PRE-MONTH REMINDER BAR -->
-          <div class="glass-card p-3 mb-3 border border-success-subtle">
+          <!-- Single Clean 1-Click Email + WhatsApp Reminder Bar (No Repeat / Duplicate Controls) -->
+          <div class="glass-card p-3 mb-3">
             <div class="d-flex align-items-center justify-content-between gap-2 flex-wrap">
               <div>
-                <div class="fw-bold small"><i class="bi bi-bell-fill text-success me-1"></i>Smart Payment Reminder &amp; Penalty Control</div>
-                <div class="text-secondary" style="font-size:11px;">
+                <div class="fw-bold small d-flex align-items-center gap-2 flex-wrap">
+                  <span><i class="bi bi-send-check-fill text-accent me-1"></i>1-Click Student Reminders (Email &amp; WhatsApp)</span>
+                  <span class="pill-badge pill-indigo" style="font-size:10px;">${window.AppUtils.escapeHtml(emailProvLabel)}</span>
+                </div>
+                <div class="text-secondary mt-1" style="font-size:11px;">
                   ${
                     pendingList.length > 0
-                      ? `<strong class="text-danger">${pendingList.length} resident(s)</strong> pending/delayed • Due: <strong class="mono-num">${window.AppUtils.formatCurrency(sum.totalBalance)}</strong> + Penalty: <strong class="mono-num text-danger">${window.AppUtils.formatCurrency(sum.totalPenalty)}</strong>`
-                      : `All ${sum.paidCount} resident(s) PAID for ${window.AppUtils.escapeHtml(monthLabel)}! Send upcoming month (2-day prior) alert in 1 click.`
+                      ? `<strong class="text-danger">${pendingList.length} pending</strong> (Due ${window.AppUtils.formatCurrency(sum.totalBalance)} + Penalty ${window.AppUtils.formatCurrency(sum.totalPenalty)}) • Auto-skips already reminded today`
+                      : `All ${sum.paidCount} resident(s) PAID for ${window.AppUtils.escapeHtml(monthLabel)} • Send Paid Receipt, New Month Alert, or Custom Notice (Max 50/batch, No Repeat)`
                   }
                 </div>
               </div>
 
               <div class="d-flex align-items-center gap-2 flex-wrap">
-                <button type="button" id="preMonth2DayAlertBtn" class="btn btn-glass-dark btn-sm px-3 py-1" style="font-size:11px;">
-                  <i class="bi bi-calendar2-event-fill text-warning me-1"></i>2-Day New Month Alert
+                <button type="button" id="openEmailReminderHubBtn" class="btn btn-glass-dark btn-sm px-3 py-1" style="font-size:11px;">
+                  <i class="bi bi-envelope-fill me-1"></i>1-Click Email
                 </button>
-                ${
-                  pendingList.length > 0
-                    ? `<button type="button" id="remindAllPendingBtn" class="btn btn-glass-emerald btn-sm px-3 py-1" style="font-size:11px;">
-                        <i class="bi bi-whatsapp me-1"></i>Remind Unpaid + Penalty (${pendingList.length})
-                      </button>`
-                    : ""
-                }
+                <button type="button" id="openWaReminderHubBtn" class="btn btn-glass-emerald btn-sm px-3 py-1" style="font-size:11px;">
+                  <i class="bi bi-whatsapp me-1"></i>WhatsApp
+                </button>
               </div>
             </div>
           </div>
@@ -224,105 +224,111 @@ window.AppPayments = {
       ${
         !isTableMode
           ? `
-          <!-- 4 Summary KPI Cards -->
+          <!-- Compact 4 Summary KPI Cards -->
           <div class="kpi-grid mb-3">
             <div class="glass-card p-3">
               <div class="text-muted fw-bold" style="font-size:11px;">TOTAL COLLECTED</div>
               <div class="fs-4 fw-bold mono-num text-accent mt-1">${window.AppUtils.formatCurrency(sum.totalCollected)}</div>
-              <div class="text-secondary" style="font-size:11px;">${sum.paidCount} Paid • ${colRate}% collection rate</div>
+              <div class="text-secondary" style="font-size:11px;">${sum.paidCount} Paid • ${colRate}% rate</div>
             </div>
             <div class="glass-card p-3">
               <div class="text-muted fw-bold" style="font-size:11px;">EXPECTED RENT</div>
               <div class="fs-4 fw-bold mono-num text-primary mt-1">${window.AppUtils.formatCurrency(sum.expectedRent)}</div>
-              <div class="text-secondary" style="font-size:11px;">${allMonthPayments.length} total entries</div>
+              <div class="text-secondary" style="font-size:11px;">${allMonthPayments.length} residents</div>
             </div>
             <div class="glass-card p-3 pay-status-pill" data-status="pending_any" style="cursor:pointer;">
-              <div class="text-muted fw-bold" style="font-size:11px;">PENDING DUE BALANCE</div>
+              <div class="text-muted fw-bold" style="font-size:11px;">PENDING DUE</div>
               <div class="fs-4 fw-bold mono-num ${sum.totalBalance > 0 ? "text-danger" : "text-success"} mt-1">${window.AppUtils.formatCurrency(sum.totalBalance)}</div>
-              <div class="text-secondary" style="font-size:11px;">${sum.partialCount + sum.unpaidCount} Pending / Unpaid</div>
+              <div class="text-secondary" style="font-size:11px;">${sum.partialCount + sum.unpaidCount} Unpaid / Partial</div>
             </div>
             <div class="glass-card p-3">
-              <div class="text-muted fw-bold" style="font-size:11px;">LATE PENALTY &amp; RATING</div>
+              <div class="text-muted fw-bold" style="font-size:11px;">PENALTY &amp; RATING</div>
               <div class="fs-5 fw-bold mono-num ${sum.totalPenalty > 0 ? "text-warning" : "text-accent"} mt-1">${window.AppUtils.formatCurrency(sum.totalPenalty)}</div>
               <div class="text-secondary" style="font-size:11px;">Avg Rating: <strong class="text-warning">${sum.avgRating} ★</strong></div>
             </div>
           </div>
 
-          <!-- Charts + Admin Payment PDF Safety Vault -->
-          <div class="charts-grid mb-3">
-            <div class="glass-card p-3">
-              <div class="d-flex align-items-center justify-content-between mb-2">
-                <span class="fw-bold small"><i class="bi bi-pie-chart-fill text-accent me-1"></i>Paid vs Pending Split</span>
-                <span class="text-muted" style="font-size:10px;">${window.AppUtils.escapeHtml(monthLabel)}</span>
-              </div>
-              <div style="height:185px;"><canvas id="chartPaymentStatus"></canvas></div>
-            </div>
-
-            <div class="glass-card p-3">
-              <div class="d-flex align-items-center justify-content-between mb-2">
-                <span class="fw-bold small"><i class="bi bi-bar-chart-fill text-primary me-1"></i>Rent by Room Sharing</span>
-                <span class="text-muted" style="font-size:10px;">Collected Amount</span>
-              </div>
-              <div style="height:185px;"><canvas id="chartPaymentRooms"></canvas></div>
-            </div>
-
-            <div class="glass-card p-3">
-              <div class="d-flex align-items-center justify-content-between mb-2">
-                <span class="fw-bold small"><i class="bi bi-graph-up-arrow text-warning me-1"></i>Dec 2026 – Dec 2027 Rent Trend</span>
-                <span class="text-muted" style="font-size:10px;">Collected vs Expected</span>
-              </div>
-              <div style="height:180px;"><canvas id="chartPaymentMonthlyTrend"></canvas></div>
-            </div>
-
-            ${
-              isAdmin
-                ? `
-                <div class="glass-card p-3 d-flex flex-column justify-content-between">
-                  <div>
-                    <div class="d-flex align-items-center justify-content-between mb-2">
-                      <span class="fw-bold small"><i class="bi bi-shield-fill-check text-accent me-1"></i>Payment PDF Safety Vault</span>
-                      <span class="pill-badge pill-emerald" style="font-size:10px;">${payBackups.length} Saved</span>
-                    </div>
-                    <p class="text-secondary mb-2" style="font-size:11px;">
-                      Auto-saves <strong>Normal PDF + Excel Sheet PDF</strong> snapshots in cloud storage (showing latest ${Math.min(visibleLimit, payBackups.length || 5)}).
-                    </p>
-                    <div style="max-height:130px;overflow-y:auto;">
-                      ${
-                        visibleBackups.length === 0
-                          ? `<div class="glass-inset p-2 text-center text-muted" style="font-size:11px;">No payment PDF backup yet for ${window.AppUtils.escapeHtml(monthLabel)}.</div>`
-                          : visibleBackups
-                              .map((b) => {
-                                const isExcel = /excel/i.test(String(b.file_name || "") + " " + String(b.trigger_event || ""));
-                                return `
-                                  <div class="glass-inset px-2 py-1 mb-1 d-flex align-items-center justify-content-between gap-2" style="font-size:11px;">
-                                    <div class="text-truncate">
-                                      <span class="badge ${isExcel ? "bg-success" : "bg-primary"} me-1" style="font-size:9px;">${isExcel ? "Excel PDF" : "Normal PDF"}</span>
-                                      <strong>${b.record_count} Rows</strong> • ${window.AppUtils.formatDateTime(b.created_at)}
-                                    </div>
-                                    <a href="${b.download_url}" class="btn btn-sm btn-link text-accent fw-bold p-0 text-decoration-none">Download</a>
-                                  </div>
-                                `;
-                              })
-                              .join("")
-                      }
-                    </div>
-                    ${
-                      payBackups.length > 5
-                        ? `<div class="d-flex justify-content-center gap-2 mt-2">
-                            ${visibleLimit < payBackups.length ? `<button type="button" id="payVaultMoreBtn" class="btn btn-glass-soft btn-sm py-1 px-3" style="font-size:11px;">Show More (${payBackups.length - visibleLimit} left)</button>` : ""}
-                            ${visibleLimit > 5 ? `<button type="button" id="payVaultLessBtn" class="btn btn-glass-soft btn-sm py-1 px-3" style="font-size:11px;">Show Less</button>` : ""}
-                          </div>`
-                        : ""
-                    }
+          ${
+            showCharts
+              ? `
+              <!-- Collapsible Charts & Admin Payment PDF Safety Vault (Shown only when Charts button is clicked) -->
+              <div id="payChartsSection" class="charts-grid mb-3">
+                <div class="glass-card p-3">
+                  <div class="d-flex align-items-center justify-content-between mb-2">
+                    <span class="fw-bold small"><i class="bi bi-pie-chart-fill text-accent me-1"></i>Paid vs Pending Split</span>
+                    <span class="text-muted" style="font-size:10px;">${window.AppUtils.escapeHtml(monthLabel)}</span>
                   </div>
-                  <button type="button" id="savePayBackupNowBtn" class="btn btn-glass-dark btn-sm w-100 mt-2 py-2">
-                    <i class="bi bi-cloud-arrow-up-fill me-1"></i>Save Monthly Payment PDF Backup
-                  </button>
+                  <div style="height:185px;"><canvas id="chartPaymentStatus"></canvas></div>
                 </div>
-              `
-                : ""
-            }
-          </div>
+
+                <div class="glass-card p-3">
+                  <div class="d-flex align-items-center justify-content-between mb-2">
+                    <span class="fw-bold small"><i class="bi bi-bar-chart-fill text-primary me-1"></i>Rent by Room Sharing</span>
+                    <span class="text-muted" style="font-size:10px;">Collected Amount</span>
+                  </div>
+                  <div style="height:185px;"><canvas id="chartPaymentRooms"></canvas></div>
+                </div>
+
+                <div class="glass-card p-3">
+                  <div class="d-flex align-items-center justify-content-between mb-2">
+                    <span class="fw-bold small"><i class="bi bi-graph-up-arrow text-warning me-1"></i>Dec 2026 – Dec 2027 Rent Trend</span>
+                    <span class="text-muted" style="font-size:10px;">Collected vs Expected</span>
+                  </div>
+                  <div style="height:180px;"><canvas id="chartPaymentMonthlyTrend"></canvas></div>
+                </div>
+
+                ${
+                  isAdmin
+                    ? `
+                    <div class="glass-card p-3 d-flex flex-column justify-content-between">
+                      <div>
+                        <div class="d-flex align-items-center justify-content-between mb-2">
+                          <span class="fw-bold small"><i class="bi bi-shield-fill-check text-accent me-1"></i>Payment PDF Safety Vault</span>
+                          <span class="pill-badge pill-emerald" style="font-size:10px;">${payBackups.length} Saved</span>
+                        </div>
+                        <p class="text-secondary mb-2" style="font-size:11px;">
+                          Auto-saves <strong>Normal PDF + Excel Sheet PDF</strong> snapshots in cloud storage (showing latest ${Math.min(visibleLimit, payBackups.length || 5)}).
+                        </p>
+                        <div style="max-height:130px;overflow-y:auto;">
+                          ${
+                            visibleBackups.length === 0
+                              ? `<div class="glass-inset p-2 text-center text-muted" style="font-size:11px;">No payment PDF backup yet for ${window.AppUtils.escapeHtml(monthLabel)}.</div>`
+                              : visibleBackups
+                                  .map((b) => {
+                                    const isExcel = /excel/i.test(String(b.file_name || "") + " " + String(b.trigger_event || ""));
+                                    return `
+                                      <div class="glass-inset px-2 py-1 mb-1 d-flex align-items-center justify-content-between gap-2" style="font-size:11px;">
+                                        <div class="text-truncate">
+                                          <span class="badge ${isExcel ? "bg-success" : "bg-primary"} me-1" style="font-size:9px;">${isExcel ? "Excel PDF" : "Normal PDF"}</span>
+                                          <strong>${b.record_count} Rows</strong> • ${window.AppUtils.formatDateTime(b.created_at)}
+                                        </div>
+                                        <a href="${b.download_url}" class="btn btn-sm btn-link text-accent fw-bold p-0 text-decoration-none">Download</a>
+                                      </div>
+                                    `;
+                                  })
+                                  .join("")
+                          }
+                        </div>
+                        ${
+                          payBackups.length > 5
+                            ? `<div class="d-flex justify-content-center gap-2 mt-2">
+                                ${visibleLimit < payBackups.length ? `<button type="button" id="payVaultMoreBtn" class="btn btn-glass-soft btn-sm py-1 px-3" style="font-size:11px;">Show More (${payBackups.length - visibleLimit} left)</button>` : ""}
+                                ${visibleLimit > 5 ? `<button type="button" id="payVaultLessBtn" class="btn btn-glass-soft btn-sm py-1 px-3" style="font-size:11px;">Show Less</button>` : ""}
+                              </div>`
+                            : ""
+                        }
+                      </div>
+                      <button type="button" id="savePayBackupNowBtn" class="btn btn-glass-dark btn-sm w-100 mt-2 py-2">
+                        <i class="bi bi-cloud-arrow-up-fill me-1"></i>Save Monthly Payment PDF Backup
+                      </button>
+                    </div>
+                  `
+                    : ""
+                }
+              </div>
+            `
+              : ""
+          }
         `
           : ""
       }
@@ -431,7 +437,7 @@ window.AppPayments = {
 
     this.bindEvents();
     this.ensureCompareMonthsLoaded();
-    if (!isTableMode) {
+    if (!isTableMode && showCharts) {
       window.AppCharts.renderPaymentCharts(allMonthPayments, window.AppState.paymentTrends);
     } else {
       window.AppCharts.destroyAll();
@@ -497,7 +503,10 @@ window.AppPayments = {
           ${
             isAdmin
               ? `
-              <button type="button" class="btn btn-glass-emerald btn-sm pay-wa-btn px-2" data-id="${p.id}" title="1-Click WhatsApp / Reminder">
+              <button type="button" class="btn btn-glass-soft btn-sm pay-email-btn px-2" data-id="${p.id}" title="1-Click Email Reminder">
+                <i class="bi bi-envelope-fill text-primary"></i>
+              </button>
+              <button type="button" class="btn btn-glass-emerald btn-sm pay-wa-btn px-2" data-id="${p.id}" title="1-Click WhatsApp Reminder">
                 <i class="bi bi-whatsapp"></i>
               </button>
               ${
@@ -564,6 +573,7 @@ window.AppPayments = {
                         ${
                           isAdmin
                             ? `
+                            <button type="button" class="btn btn-glass-soft btn-sm pay-email-btn px-2 py-1" data-id="${p.id}" title="1-Click Email"><i class="bi bi-envelope-fill text-primary"></i></button>
                             <button type="button" class="btn btn-glass-emerald btn-sm pay-wa-btn px-2 py-1" data-id="${p.id}" title="WhatsApp"><i class="bi bi-whatsapp"></i></button>
                             ${p.payment_status !== "Paid" ? `<button type="button" class="btn btn-glass-soft btn-sm pay-mark-paid-btn px-2 py-1" data-id="${p.id}" title="Mark Paid"><i class="bi bi-check-circle-fill text-success"></i></button>` : ""}
                             <button type="button" class="btn btn-glass-soft btn-sm pay-edit-btn px-2 py-1" data-id="${p.id}"><i class="bi bi-pencil-square"></i></button>
@@ -977,6 +987,16 @@ window.AppPayments = {
       });
     });
 
+    document.getElementById("togglePayChartsBtn")?.addEventListener("click", () => {
+      if (window.AppState.paymentViewMode === "table") {
+        window.AppState.paymentViewMode = "cards";
+        window.AppState.showPaymentCharts = true;
+      } else {
+        window.AppState.showPaymentCharts = !Boolean(window.AppState.showPaymentCharts);
+      }
+      rerender();
+    });
+
     document.getElementById("togglePaySavedBtn")?.addEventListener("click", () => {
       f.favoritesOnly = !f.favoritesOnly;
       rerender();
@@ -1130,9 +1150,14 @@ window.AppPayments = {
     document.getElementById("addPaymentBtn")?.addEventListener("click", () => this.openFormModal(null));
     document.getElementById("emptyAddPaymentBtn")?.addEventListener("click", () => this.openFormModal(null));
 
-    document.getElementById("openPayReminderHubBtn")?.addEventListener("click", () => this.openReminderModal(null, "auto"));
-    document.getElementById("preMonth2DayAlertBtn")?.addEventListener("click", () => this.openReminderModal(null, "pre_month_2days"));
-    document.getElementById("remindAllPendingBtn")?.addEventListener("click", () => this.openReminderModal(null, "unpaid"));
+    document.getElementById("openEmailReminderHubBtn")?.addEventListener("click", () => {
+      const pending = (window.AppState.payments || []).some((p) => p.payment_status !== "Paid");
+      this.openReminderModal(null, pending ? "unpaid" : "pre_month_2days", "email");
+    });
+    document.getElementById("openWaReminderHubBtn")?.addEventListener("click", () => {
+      const pending = (window.AppState.payments || []).some((p) => p.payment_status !== "Paid");
+      this.openReminderModal(null, pending ? "unpaid" : "pre_month_2days", "whatsapp");
+    });
 
     document.querySelectorAll(".pay-fav-btn").forEach((b) => {
       b.addEventListener("click", async (e) => {
@@ -1141,11 +1166,31 @@ window.AppPayments = {
       });
     });
 
+    document.querySelectorAll(".pay-email-btn").forEach((b) => {
+      b.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const item = (window.AppState.payments || []).find((x) => x.id === Number(b.dataset.id));
+        if (item) {
+          this.openReminderModal(
+            item,
+            item.payment_status === "Paid" ? "paid_receipt" : Number(item.penalty_amount || 0) > 0 ? "penalty" : "unpaid",
+            "email"
+          );
+        }
+      });
+    });
+
     document.querySelectorAll(".pay-wa-btn").forEach((b) => {
       b.addEventListener("click", (e) => {
         e.stopPropagation();
         const item = (window.AppState.payments || []).find((x) => x.id === Number(b.dataset.id));
-        if (item) this.openReminderModal(item, item.payment_status === "Paid" ? "paid_receipt" : Number(item.penalty_amount || 0) > 0 ? "penalty" : "unpaid");
+        if (item) {
+          this.openReminderModal(
+            item,
+            item.payment_status === "Paid" ? "paid_receipt" : Number(item.penalty_amount || 0) > 0 ? "penalty" : "unpaid",
+            "whatsapp"
+          );
+        }
       });
     });
 
@@ -1210,6 +1255,7 @@ window.AppPayments = {
           e.target.closest(".pay-edit-btn") ||
           e.target.closest(".pay-del-btn") ||
           e.target.closest(".pay-fav-btn") ||
+          e.target.closest(".pay-email-btn") ||
           e.target.closest(".pay-wa-btn") ||
           e.target.closest(".pay-mark-paid-btn")
         )
@@ -1283,12 +1329,17 @@ window.AppPayments = {
   },
 
   /**
-   * 1-Click WhatsApp & App Notification Composer Hub
-   * Supports: Single resident OR Bulk All / Pending / 2-Day Pre-Month / Late Penalty / Paid Receipt / Custom Message!
+   * Unified 1-Click Email + WhatsApp & Notification Hub
+   * - Supports Channel: 1-Click Email | WhatsApp | Both
+   * - Supports All 5 Templates: 2 Days Before Month, Unpaid, Late Penalty, Paid Receipt, Custom
+   * - Free-Tier Batch Cap (25 / 50 / 100) + Strict No-Repeat Today filter
    */
-  openReminderModal(singleResident = null, initialTemplate = "auto") {
+  openReminderModal(singleResident = null, initialTemplate = "auto", initialChannel = "whatsapp") {
     const all = window.AppState.payments || [];
+    let selectedChannel = ["email", "whatsapp", "both"].includes(initialChannel) ? initialChannel : "whatsapp";
     let selectedTemplate = initialTemplate || "auto";
+    let skipRemindedToday = !singleResident;
+    let maxBatchSize = 50;
     let scope = singleResident
       ? "single"
       : initialTemplate === "pre_month_2days"
@@ -1296,9 +1347,23 @@ window.AppPayments = {
       : initialTemplate === "paid_receipt"
       ? "paid"
       : "pending";
+    let savedCustomMsg = null;
+
+    const getIstDay = (val) => {
+      const d = val ? new Date(val) : new Date();
+      if (Number.isNaN(d.getTime())) return "";
+      return new Date(d.getTime() + 330 * 60 * 1000).toISOString().slice(0, 10);
+    };
+    const todayIst = getIstDay();
+    const isDummyEmail = (em) => {
+      const s = String(em || "").trim().toLowerCase();
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s)) return true;
+      const dom = s.split("@")[1] || "";
+      return ["example.com", "example.org", "example.net", "test.com", "demo.local", "dummy.com", "localhost"].includes(dom);
+    };
 
     const buildBody = () => {
-      const targetList = singleResident
+      const baseList = singleResident
         ? [singleResident]
         : scope === "all"
         ? all
@@ -1306,7 +1371,18 @@ window.AppPayments = {
         ? all.filter((p) => p.payment_status === "Paid")
         : all.filter((p) => p.payment_status !== "Paid");
 
-      const sampleTarget = targetList[0] || {
+      const alreadyRemindedTodayCount = baseList.filter((p) => getIstDay(p.last_reminded_at) === todayIst).length;
+      const nonRepeatList = skipRemindedToday
+        ? baseList.filter((p) => getIstDay(p.last_reminded_at) !== todayIst)
+        : baseList;
+
+      const wantsEmail = selectedChannel === "email" || selectedChannel === "both";
+      const wantsWa = selectedChannel === "whatsapp" || selectedChannel === "both";
+      const targetBatch = wantsEmail ? nonRepeatList.slice(0, maxBatchSize) : nonRepeatList;
+      const dummyEmailCount = targetBatch.filter((p) => isDummyEmail(p.email)).length;
+      const realEmailCount = Math.max(0, targetBatch.length - dummyEmailCount);
+
+      const sampleTarget = targetBatch[0] || baseList[0] || {
         full_name: "Student",
         room_number: "101",
         monthly_rent: 12000,
@@ -1315,18 +1391,46 @@ window.AppPayments = {
         delay_days: 3,
         billing_month: window.AppState.month,
       };
-      const defaultCustomMsg = `Namaste {name} (Room {room}), aapka {month} rent ₹{balance}${Number(sampleTarget.penalty_amount || 0) > 0 ? " + Penalty ₹{penalty} = Total ₹{total_due}" : ""} reminder hai. Kripya jaldi clear karein. — {pg_name}`;
+      if (savedCustomMsg === null) {
+        savedCustomMsg = `Namaste {name} (Room {room}), aapka {month} rent ₹{balance}${Number(sampleTarget.penalty_amount || 0) > 0 ? " + Penalty ₹{penalty} = Total ₹{total_due}" : ""} reminder hai. Kripya jaldi clear karein. — {pg_name}`;
+      }
+
+      const emailProv = window.AppState.settings?.email_provider || {};
 
       window.AppModal.open(`
         <div class="p-3 p-sm-4">
           <div class="d-flex align-items-start justify-content-between gap-2 mb-3">
             <div>
-              <h5 class="fw-bold mb-0"><i class="bi bi-whatsapp text-success me-1"></i>1-Click WhatsApp &amp; Notification Hub</h5>
+              <h5 class="fw-bold mb-0">
+                <i class="bi ${selectedChannel === "email" ? "bi-envelope-fill text-primary" : selectedChannel === "both" ? "bi-send-check-fill text-accent" : "bi-whatsapp text-success"} me-1"></i>
+                1-Click Reminder Hub
+              </h5>
               <div class="small text-secondary">
-                ${singleResident ? `Sending to: <strong>${window.AppUtils.escapeHtml(singleResident.full_name)}</strong> (${window.AppUtils.escapeHtml(singleResident.mobile_number)})` : `Send directly to student mobile numbers + App Bell Notification`}
+                ${
+                  singleResident
+                    ? `Sending to: <strong>${window.AppUtils.escapeHtml(singleResident.full_name)}</strong> (${window.AppUtils.escapeHtml(singleResident.email || singleResident.mobile_number)})`
+                    : `Send personalized Rent, Paid, Unpaid, Penalty, or Custom notices without duplicates`
+                }
               </div>
             </div>
             <button type="button" class="btn btn-glass-soft btn-sm px-2" data-close-modal="1"><i class="bi bi-x-lg"></i></button>
+          </div>
+
+          <!-- Channel Picker: 1-Click Email | WhatsApp | Both -->
+          <div class="view-mode-switch w-100 mb-2">
+            ${[
+              ["email", "bi-envelope-fill", "1-Click Email"],
+              ["whatsapp", "bi-whatsapp", "WhatsApp"],
+              ["both", "bi-send-check-fill", "Both"],
+            ]
+              .map(
+                ([ch, ico, lbl]) => `
+              <button type="button" class="view-mode-btn flex-grow-1 ${selectedChannel === ch ? "active" : ""} rem-chan-btn" data-channel="${ch}">
+                <i class="bi ${ico} me-1"></i>${lbl}
+              </button>
+            `
+              )
+              .join("")}
           </div>
 
           ${
@@ -1339,12 +1443,12 @@ window.AppPayments = {
               : ""
           }
 
-          <div class="glass-inset p-2 mb-3">
-            <div class="small fw-bold mb-1">Select Message Template (1-Click):</div>
+          <div class="glass-inset p-2 mb-2">
+            <div class="small fw-bold mb-1">Select Message Template:</div>
             <div class="d-flex flex-wrap gap-1">
               ${[
                 ["pre_month_2days", "2 Days Before New Month"],
-                ["unpaid", "Unpaid / Due Reminder"],
+                ["unpaid", "Unpaid / Due"],
                 ["penalty", "Late Delay + Penalty"],
                 ["paid_receipt", "Paid Confirmation"],
                 ["custom", "Custom Message"],
@@ -1364,47 +1468,105 @@ window.AppPayments = {
             selectedTemplate === "custom"
               ? `<div class="mb-2">
                   <label class="form-label small fw-bold mb-1">Custom Message (Variables: {name}, {room}, {rent}, {paid}, {balance}, {penalty}, {total_due}, {delay_days}, {month}, {next_month})</label>
-                  <textarea id="remCustomText" rows="3" class="form-control form-control-sm glass-input">${window.AppUtils.escapeHtml(defaultCustomMsg)}</textarea>
+                  <textarea id="remCustomText" rows="3" class="form-control form-control-sm glass-input">${window.AppUtils.escapeHtml(savedCustomMsg)}</textarea>
                 </div>`
               : ""
           }
 
-          <div class="form-check form-switch mb-3">
-            <input class="form-check-input" type="checkbox" id="remNotifyOwnerCheck" checked />
-            <label class="form-check-label small" for="remNotifyOwnerCheck">Also save alert to Notification Bell &amp; notify Admin/Client WhatsApp</label>
+          <!-- No-Repeat & Free Batch Controls -->
+          <div class="glass-inset p-2 mb-3">
+            ${
+              wantsEmail
+                ? `<div class="d-flex align-items-center justify-content-between gap-2 flex-wrap mb-1" style="font-size:11px;">
+                    <span><i class="bi bi-envelope-check-fill text-primary me-1"></i><strong>${window.AppUtils.escapeHtml(emailProv.label || "Preview & mailto: Mode")}</strong></span>
+                    <span class="pill-badge pill-amber" style="font-size:10px;">${realEmailCount} Real • ${dummyEmailCount} Dummy (@example.com skipped)</span>
+                  </div>`
+                : ""
+            }
+            <div class="d-flex align-items-center justify-content-between gap-2 flex-wrap">
+              <div class="form-check form-switch mb-0">
+                <input class="form-check-input" type="checkbox" id="remNoRepeatCheck" ${skipRemindedToday ? "checked" : ""} />
+                <label class="form-check-label" style="font-size:11px;" for="remNoRepeatCheck">
+                  Skip already reminded today (No Repeat • ${alreadyRemindedTodayCount} skipped)
+                </label>
+              </div>
+              ${
+                wantsEmail && !singleResident
+                  ? `<div class="d-flex align-items-center gap-1">
+                      <span class="text-muted" style="font-size:10px;">Batch:</span>
+                      <select id="remBatchSizeSelect" class="form-select form-select-sm glass-input py-0 px-2" style="width:auto;font-size:11px;">
+                        ${[25, 50, 100].map((n) => `<option value="${n}" ${maxBatchSize === n ? "selected" : ""}>Max ${n}</option>`).join("")}
+                      </select>
+                    </div>`
+                  : ""
+              }
+            </div>
+            <div class="form-check form-switch mt-1 mb-0">
+              <input class="form-check-input" type="checkbox" id="remNotifyOwnerCheck" checked />
+              <label class="form-check-label" style="font-size:11px;" for="remNotifyOwnerCheck">Log summary to Notification Bell</label>
+            </div>
           </div>
 
-          <button type="button" id="remPrepareLinksBtn" class="btn btn-glass-emerald w-100 py-2 mb-3">
-            <i class="bi bi-send-check-fill me-1"></i>Prepare &amp; Log Notification (${targetList.length} Recipient${targetList.length === 1 ? "" : "s"})
+          <button type="button" id="remPrepareLinksBtn" class="btn ${selectedChannel === "email" ? "btn-glass-dark" : "btn-glass-emerald"} w-100 py-2 mb-2">
+            <i class="bi ${selectedChannel === "email" ? "bi-envelope-fill" : "bi-send-check-fill"} me-1"></i>
+            ${
+              selectedChannel === "email"
+                ? `Send 1-Click Emails (${targetBatch.length} Resident${targetBatch.length === 1 ? "" : "s"})`
+                : selectedChannel === "both"
+                ? `Send Email + Prepare WhatsApp (${targetBatch.length})`
+                : `Prepare WhatsApp & Log (${targetBatch.length} Resident${targetBatch.length === 1 ? "" : "s"})`
+            }
           </button>
 
           <div id="remResultsBox" class="d-none"></div>
         </div>
       `);
 
+      const captureCustomText = () => {
+        const box = document.getElementById("remCustomText");
+        if (box) savedCustomMsg = box.value;
+      };
+
+      document.querySelectorAll(".rem-chan-btn").forEach((b) => {
+        b.addEventListener("click", () => { captureCustomText(); selectedChannel = b.dataset.channel; buildBody(); });
+      });
       document.querySelectorAll(".rem-scope-btn").forEach((b) => {
-        b.addEventListener("click", () => { scope = b.dataset.scope; buildBody(); });
+        b.addEventListener("click", () => { captureCustomText(); scope = b.dataset.scope; buildBody(); });
       });
       document.querySelectorAll(".rem-tpl-btn").forEach((b) => {
-        b.addEventListener("click", () => { selectedTemplate = b.dataset.tpl; buildBody(); });
+        b.addEventListener("click", () => { captureCustomText(); selectedTemplate = b.dataset.tpl; buildBody(); });
+      });
+      document.getElementById("remNoRepeatCheck")?.addEventListener("change", (e) => {
+        captureCustomText();
+        skipRemindedToday = e.target.checked;
+        buildBody();
+      });
+      document.getElementById("remBatchSizeSelect")?.addEventListener("change", (e) => {
+        captureCustomText();
+        maxBatchSize = Number(e.target.value || 50);
+        buildBody();
       });
 
       document.getElementById("remPrepareLinksBtn")?.addEventListener("click", async (e) => {
         const btn = e.currentTarget;
-        if (targetList.length === 0) {
-          window.AppNotifications.showToast("Empty List", "No resident matches this selection.", "warning");
+        captureCustomText();
+        if (targetBatch.length === 0) {
+          window.AppNotifications.showToast("No Eligible Students", "All selected students were already reminded today or none matched.", "warning");
           return;
         }
         btn.disabled = true;
-        btn.innerHTML = `<span class="spinner-border spinner-border-sm me-1"></span>Sending &amp; Logging...`;
+        btn.innerHTML = `<span class="spinner-border spinner-border-sm me-1"></span>Processing (${targetBatch.length})...`;
         try {
           const res = await window.apiFetch("/api/payment-reminder", {
             method: "POST",
             body: JSON.stringify({
-              recipients: targetList,
+              recipients: targetBatch,
+              channel: selectedChannel,
               templateType: selectedTemplate === "auto" ? "unpaid" : selectedTemplate,
-              customMessage: document.getElementById("remCustomText")?.value || "",
+              customMessage: savedCustomMsg || "",
               notifyOwnerToo: document.getElementById("remNotifyOwnerCheck")?.checked,
+              skipAlreadyRemindedToday: skipRemindedToday,
+              maxBatchSize,
             }),
           });
 
@@ -1413,44 +1575,84 @@ window.AppPayments = {
             window.AppNotifications.updateUnreadBadge();
           }
 
+          // Update local last_reminded_at timestamps so repeated clicks respect No Repeat immediately
+          const nowIso = new Date().toISOString();
+          const stampedIds = new Set(
+            (res.results || [])
+              .filter((r) => r.id && ((wantsWa && r.phone_cleaned) || (wantsEmail && (r.emailStatus === "sent" || r.emailStatus === "preview_mailto"))))
+              .map((r) => Number(r.id))
+          );
+          if (stampedIds.size > 0) {
+            for (const p of window.AppState.payments || []) {
+              if (stampedIds.has(Number(p.id))) p.last_reminded_at = nowIso;
+            }
+          }
+
           const box = document.getElementById("remResultsBox");
           if (box) {
             box.classList.remove("d-none");
+            const summaryParts = [];
+            if (wantsEmail) {
+              summaryParts.push(`Emails Sent Live: <strong>${res.emailSentCount || 0}</strong>`);
+              if (res.emailSkippedDummyCount) summaryParts.push(`Dummy Skipped: <strong>${res.emailSkippedDummyCount}</strong>`);
+            }
+            if (wantsWa) {
+              summaryParts.push(res.cloudSentCount > 0 ? `Cloud WhatsApp Sent: <strong>${res.cloudSentCount}</strong>` : `WhatsApp Ready: <strong>${res.count}</strong>`);
+            }
+            if (res.skippedAlreadyRemindedCount) summaryParts.push(`Already Reminded Skipped: <strong>${res.skippedAlreadyRemindedCount}</strong>`);
+            if (res.deferredBatchCount) summaryParts.push(`Next Batch Remaining: <strong>${res.deferredBatchCount}</strong>`);
+
             box.innerHTML = `
               <div class="alert alert-success py-2 small rounded-4 mb-2">
-                <i class="bi bi-check-circle-fill me-1"></i>Logged ${res.count} alert(s)${res.cloudSentCount > 0 ? ` • ${res.cloudSentCount} Cloud WhatsApp delivered!` : " • Tap green WhatsApp buttons below to send on their numbers!"}
+                <i class="bi bi-check-circle-fill me-1"></i>${summaryParts.join(" • ") || `Processed ${res.count} alert(s)`}
+                ${wantsEmail && res.emailProvider === "preview_mailto" ? `<div class="text-muted mt-1" style="font-size:10px;">Testing/Preview Mode: Add <code>BREVO_API_KEY</code>, <code>RESEND_API_KEY</code>, or Apps Script URL for zero-click email delivery. Dummy <code>@example.com</code> emails stay protected.</div>` : ""}
               </div>
               <div style="max-height:220px;overflow-y:auto;">
                 ${(res.results || [])
-                  .map(
-                    (r) => `
-                  <div class="glass-inset p-2 mb-1 d-flex align-items-center justify-content-between gap-2">
-                    <div class="min-w-0">
-                      <div class="fw-bold small text-truncate">${window.AppUtils.escapeHtml(r.full_name)}</div>
-                      <div class="text-muted mono-num" style="font-size:10px;">${window.AppUtils.escapeHtml(r.mobile_number)}</div>
-                    </div>
-                    ${
-                      r.whatsappUrl
-                        ? `<a href="${window.AppUtils.escapeHtml(r.whatsappUrl)}" target="_blank" class="btn btn-glass-emerald btn-sm px-3 py-1 flex-shrink-0">
-                            <i class="bi bi-whatsapp me-1"></i>Send WhatsApp
+                  .map((r) => {
+                    const emailBadge =
+                      r.emailStatus === "sent"
+                        ? `<span class="badge bg-success">Email Sent</span>`
+                        : r.emailStatus === "skipped_dummy"
+                        ? `<span class="badge bg-secondary">Dummy Skipped</span>`
+                        : r.emailStatus === "invalid_email"
+                        ? `<span class="badge bg-danger">No Email</span>`
+                        : r.mailtoUrl && wantsEmail
+                        ? `<a href="${window.AppUtils.escapeHtml(r.mailtoUrl)}" class="btn btn-glass-soft btn-sm px-2 py-1" style="font-size:11px;"><i class="bi bi-envelope me-1"></i>Mail App</a>`
+                        : "";
+                    const waBtn =
+                      wantsWa && r.whatsappUrl
+                        ? `<a href="${window.AppUtils.escapeHtml(r.whatsappUrl)}" target="_blank" class="btn btn-glass-emerald btn-sm px-2 py-1" style="font-size:11px;">
+                            <i class="bi bi-whatsapp me-1"></i>WhatsApp
                           </a>`
-                        : `<span class="text-muted small">No Phone</span>`
-                    }
-                  </div>
-                `
-                  )
+                        : "";
+                    return `
+                      <div class="glass-inset p-2 mb-1 d-flex align-items-center justify-content-between gap-2">
+                        <div class="min-w-0">
+                          <div class="fw-bold small text-truncate">${window.AppUtils.escapeHtml(r.full_name)}</div>
+                          <div class="text-muted mono-num text-truncate" style="font-size:10px;">
+                            ${window.AppUtils.escapeHtml(r.email || "")}${r.email && r.mobile_number ? " • " : ""}${window.AppUtils.escapeHtml(r.mobile_number || "")}
+                          </div>
+                        </div>
+                        <div class="d-flex align-items-center gap-1 flex-shrink-0">
+                          ${emailBadge}
+                          ${waBtn}
+                        </div>
+                      </div>
+                    `;
+                  })
                   .join("")}
               </div>
             `;
           }
 
-          // If single resident, immediately open their WhatsApp link for true 1-click flow
-          if (singleResident && res.results?.[0]?.whatsappUrl) {
+          // If single WhatsApp resident, open WhatsApp directly
+          if (singleResident && selectedChannel === "whatsapp" && res.results?.[0]?.whatsappUrl) {
             window.open(res.results[0].whatsappUrl, "_blank");
           }
 
           btn.disabled = false;
-          btn.innerHTML = `<i class="bi bi-check2-all me-1"></i>Ready! Click WhatsApp Buttons Below`;
+          btn.innerHTML = `<i class="bi bi-check2-all me-1"></i>Done! Run Next Eligible Batch`;
         } catch (err) {
           window.AppNotifications.showToast("Reminder Failed", err.message, "danger");
           btn.disabled = false;
@@ -1509,17 +1711,21 @@ window.AppPayments = {
 
         ${
           isAdmin
-            ? `<div class="d-flex gap-2">
-                <button type="button" id="payDetWaBtn" class="btn btn-glass-emerald btn-sm flex-grow-1 py-2"><i class="bi bi-whatsapp me-1"></i>WhatsApp Reminder</button>
-                <button type="button" id="payDetEditBtn" class="btn btn-glass-dark btn-sm flex-grow-1 py-2"><i class="bi bi-pencil-square me-1"></i>Edit Payment</button>
+            ? `<div class="d-flex gap-2 flex-wrap">
+                <button type="button" id="payDetEmailBtn" class="btn btn-glass-soft btn-sm flex-grow-1 py-2"><i class="bi bi-envelope-fill text-primary me-1"></i>Email</button>
+                <button type="button" id="payDetWaBtn" class="btn btn-glass-emerald btn-sm flex-grow-1 py-2"><i class="bi bi-whatsapp me-1"></i>WhatsApp</button>
+                <button type="button" id="payDetEditBtn" class="btn btn-glass-dark btn-sm flex-grow-1 py-2"><i class="bi bi-pencil-square me-1"></i>Edit</button>
               </div>`
             : ""
         }
       </div>
     `);
 
+    document.getElementById("payDetEmailBtn")?.addEventListener("click", () => {
+      this.openReminderModal(p, p.payment_status === "Paid" ? "paid_receipt" : Number(p.penalty_amount || 0) > 0 ? "penalty" : "unpaid", "email");
+    });
     document.getElementById("payDetWaBtn")?.addEventListener("click", () => {
-      this.openReminderModal(p, p.payment_status === "Paid" ? "paid_receipt" : "auto");
+      this.openReminderModal(p, p.payment_status === "Paid" ? "paid_receipt" : "auto", "whatsapp");
     });
     document.getElementById("payDetEditBtn")?.addEventListener("click", () => {
       this.openFormModal(p);

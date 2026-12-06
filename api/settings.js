@@ -1,6 +1,7 @@
 const { readJsonBody, sendJson } = require("../lib/http");
 const { cleanPhoneNumber, hashSecret, requireAuth } = require("../lib/auth");
 const { signInStatelessAdmin } = require("../lib/supabase");
+const { getEmailProviderStatus } = require("../lib/mailer");
 
 /**
  * /api/settings
@@ -21,7 +22,10 @@ module.exports = async function handler(req, res) {
         .maybeSingle();
 
       if (error) return sendJson(res, 500, { error: error.message });
-      return sendJson(res, 200, { ok: true, settings: data });
+      return sendJson(res, 200, {
+        ok: true,
+        settings: data ? { ...data, email_provider: getEmailProviderStatus(data) } : null,
+      });
     }
 
     if (req.method === "PATCH") {
@@ -141,7 +145,10 @@ module.exports = async function handler(req, res) {
         .single();
 
       if (error) return sendJson(res, 500, { error: error.message });
-      return sendJson(res, 200, { ok: true, settings: data });
+      return sendJson(res, 200, {
+        ok: true,
+        settings: data ? { ...data, email_provider: getEmailProviderStatus(data) } : null,
+      });
     }
 
     return sendJson(res, 405, { error: "Method not allowed." });

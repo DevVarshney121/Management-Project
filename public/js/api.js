@@ -12,6 +12,7 @@ window.AppState = {
   profileViewMode: "cards", // "cards" (Analytics + Cards) | "table" (Quick No-Scroll Table)
   expenseViewMode: "cards", // "cards" | "table"
   paymentViewMode: "cards", // "cards" | "table"
+  showPaymentCharts: false, // Hidden by default; toggled by clicking the Charts button
   vaultShowLimit: 5, // Show 5 PDF backups at a time with "Show More"
   expenseVaultLimit: 5,
   paymentVaultLimit: 5,
@@ -124,6 +125,7 @@ window.AppPreferences = {
       window.AppState.authenticated &&
       window.AppState.activeTab === "payments" &&
       window.AppState.paymentViewMode === "cards" &&
+      window.AppState.showPaymentCharts &&
       window.AppCharts
     ) {
       window.AppCharts.renderPaymentCharts(
