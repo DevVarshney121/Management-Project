@@ -13,6 +13,11 @@ window.AppState = {
   expenseViewMode: "cards", // "cards" | "table"
   vaultShowLimit: 5, // Show 5 PDF backups at a time with "Show More"
   expenseVaultLimit: 5,
+  expenseCardLimit: 6, // Show 6 expense cards at a time with "Show More" (Quick View shows all)
+  billGalleryLimit: 4, // Show 4 bill photos at a time with "Show More"
+  compareMonthA: "2026-12",
+  compareMonthB: "2027-01",
+  compareCatLimit: 8,
   settings: {
     pg_name: "The Elite Stay PG",
     owner_phone: "918006234586",

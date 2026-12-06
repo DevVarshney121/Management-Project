@@ -58,6 +58,8 @@ window.AppExpenses = {
   ],
 
   billGalleryFilter: "all",
+  monthCompareCache: {},
+  compareLoadingMonths: new Set(),
 
   normalizeFrequency(freq) {
     const s = String(freq || "").trim();
@@ -245,6 +247,10 @@ window.AppExpenses = {
 
     // Math summaries
     const monthTotal = allMonthExpenses.reduce((s, e) => s + Number(e.total_amount || 0), 0);
+    // Keep comparison cache synced with live dashboard expenses for current month
+    this.monthCompareCache[month] = allMonthExpenses;
+    if (!window.AppState.compareMonthA) window.AppState.compareMonthA = month;
+    if (!window.AppState.compareMonthB) window.AppState.compareMonthB = month === "2026-12" ? "2027-01" : "2026-12";
     const weekSums = [0, 0, 0, 0];
     const submittersSet = new Set();
     for (const e of allMonthExpenses) {
@@ -555,18 +561,36 @@ window.AppExpenses = {
         `
           : isTableMode
           ? this.renderQuickTable(filtered, isAdmin)
-          : `
-          <div class="profiles-grid mb-3">
-            ${filtered.map((item) => this.renderExpenseCard(item, isAdmin)).join("")}
-          </div>
-        `
+          : (() => {
+              const cardLimit = window.AppState.expenseCardLimit || 6;
+              const visibleCards = filtered.slice(0, cardLimit);
+              return `
+                <div class="profiles-grid mb-2">
+                  ${visibleCards.map((item) => this.renderExpenseCard(item, isAdmin)).join("")}
+                </div>
+                ${
+                  filtered.length > 6
+                    ? `<div class="d-flex align-items-center justify-content-center gap-2 flex-wrap mb-3">
+                        <span class="small text-secondary me-1">Showing ${visibleCards.length} of ${filtered.length}</span>
+                        ${visibleCards.length < filtered.length ? `<button type="button" id="expCardsMoreBtn" class="btn btn-glass-soft btn-sm px-3 py-1"><i class="bi bi-chevron-down me-1"></i>Show More (${filtered.length - visibleCards.length} left)</button>` : ""}
+                        ${visibleCards.length < filtered.length ? `<button type="button" id="expCardsAllBtn" class="btn btn-glass-soft btn-sm px-3 py-1">Show All (${filtered.length})</button>` : ""}
+                        ${cardLimit > 6 ? `<button type="button" id="expCardsLessBtn" class="btn btn-glass-soft btn-sm px-3 py-1"><i class="bi bi-chevron-up me-1"></i>Show Less</button>` : ""}
+                      </div>`
+                    : `<div class="mb-3"></div>`
+                }
+              `;
+            })()
       }
 
       <!-- NEW BOTTOM SECTION: CLIENT & OWNER EXPENSE DATA UNDERSTANDING & MONTHLY BILLS GALLERY -->
       ${this.renderBottomClientInsights(allMonthExpenses, filtered, weekSums, monthLabel, periodMeta, isAdmin)}
+
+      <!-- NEW BOTTOM SECTION 2: DETAILED TWO-MONTH COMPARISON (CLIENT + ADMIN) -->
+      ${this.renderTwoMonthComparisonWrapper()}
     `;
 
     this.bindEvents();
+    this.ensureCompareMonthsLoaded();
     if (!isTableMode) {
       window.AppCharts.renderExpenseCharts(allMonthExpenses, window.AppState.expenseTrends);
     } else {
@@ -809,38 +833,540 @@ window.AppExpenses = {
               ? `<div class="text-center text-muted small py-3">
                   No bill photos uploaded yet for ${window.AppUtils.escapeHtml(monthLabel)}. Admin can add via <strong>Add Expense &rarr; All Bills &amp; Receipts</strong>.
                 </div>`
-              : `<div class="row g-2">
-                  ${visibleGalleryBills
-                    .map((b) => {
-                      const isPdf = window.AppUtils.isPdfUrl(b.url);
-                      return `
-                        <div class="col-6 col-sm-4 col-lg-3">
-                          <div class="doc-thumb-card p-2 h-100 d-flex flex-column justify-content-between">
-                            <div>
-                              <div class="d-flex justify-content-between align-items-center mb-1">
-                                <span class="pill-badge pill-amber" style="font-size:9px;padding:2px 6px;">${window.AppUtils.escapeHtml(b.label)}</span>
-                                <span class="text-muted" style="font-size:9px;">W${b.item.week_number}</span>
+              : (() => {
+                  const galLimit = window.AppState.billGalleryLimit || 4;
+                  const shownGalleryBills = visibleGalleryBills.slice(0, galLimit);
+                  return `
+                    <div class="row g-2">
+                      ${shownGalleryBills
+                        .map((b) => {
+                          const isPdf = window.AppUtils.isPdfUrl(b.url);
+                          return `
+                            <div class="col-6 col-sm-4 col-lg-3">
+                              <div class="doc-thumb-card p-2 h-100 d-flex flex-column justify-content-between">
+                                <div>
+                                  <div class="d-flex justify-content-between align-items-center mb-1">
+                                    <span class="pill-badge pill-amber" style="font-size:9px;padding:2px 6px;">${window.AppUtils.escapeHtml(b.label)}</span>
+                                    <span class="text-muted" style="font-size:9px;">W${b.item.week_number}</span>
+                                  </div>
+                                  ${
+                                    isPdf
+                                      ? `<div class="rounded-3 bg-light text-center py-4 mb-2 border"><i class="bi bi-file-earmark-pdf-fill text-danger fs-2"></i><div style="font-size:10px;" class="fw-bold text-secondary mt-1">${isAdmin ? "PDF Bill" : "PDF (Admin Only)"}</div></div>`
+                                      : `<img src="${window.AppUtils.escapeHtml(window.AppUtils.getPreviewUrl(b.url))}" alt="${window.AppUtils.escapeHtml(b.label)}" class="doc-preview-frame rounded-3 mb-2" style="height:110px;cursor:pointer;" data-exp-card="${b.item.id}" onerror="this.src='/assets/logo.svg'" />`
+                                  }
+                                </div>
+                                <div class="d-flex justify-content-between align-items-center" style="font-size:10px;">
+                                  <span class="fw-bold text-truncate">${window.AppUtils.escapeHtml(b.item.submitted_by || "Staff")}</span>
+                                  <button type="button" class="btn btn-sm btn-link p-0 fw-bold text-primary text-decoration-none exp-bill-open-btn" data-id="${b.item.id}" style="font-size:10px;">View</button>
+                                </div>
                               </div>
-                              ${
-                                isPdf
-                                  ? `<div class="rounded-3 bg-light text-center py-4 mb-2 border"><i class="bi bi-file-earmark-pdf-fill text-danger fs-2"></i><div style="font-size:10px;" class="fw-bold text-secondary mt-1">${isAdmin ? "PDF Bill" : "PDF (Admin Only)"}</div></div>`
-                                  : `<img src="${window.AppUtils.escapeHtml(window.AppUtils.getPreviewUrl(b.url))}" alt="${window.AppUtils.escapeHtml(b.label)}" class="doc-preview-frame rounded-3 mb-2" style="height:110px;cursor:pointer;" data-exp-card="${b.item.id}" onerror="this.src='/assets/logo.svg'" />`
-                              }
                             </div>
-                            <div class="d-flex justify-content-between align-items-center" style="font-size:10px;">
-                              <span class="fw-bold text-truncate">${window.AppUtils.escapeHtml(b.item.submitted_by || "Staff")}</span>
-                              <button type="button" class="btn btn-sm btn-link p-0 fw-bold text-primary text-decoration-none exp-bill-open-btn" data-id="${b.item.id}" style="font-size:10px;">View</button>
-                            </div>
-                          </div>
-                        </div>
-                      `;
-                    })
-                    .join("")}
-                </div>`
+                          `;
+                        })
+                        .join("")}
+                    </div>
+                    ${
+                      visibleGalleryBills.length > 4
+                        ? `<div class="d-flex align-items-center justify-content-center gap-2 flex-wrap mt-3">
+                            <span class="small text-secondary me-1">Showing ${shownGalleryBills.length} of ${visibleGalleryBills.length} bills</span>
+                            ${shownGalleryBills.length < visibleGalleryBills.length ? `<button type="button" id="billGalMoreBtn" class="btn btn-glass-soft btn-sm px-3 py-1"><i class="bi bi-chevron-down me-1"></i>Show More (${visibleGalleryBills.length - shownGalleryBills.length} left)</button>` : ""}
+                            ${shownGalleryBills.length < visibleGalleryBills.length ? `<button type="button" id="billGalAllBtn" class="btn btn-glass-soft btn-sm px-3 py-1">Show All (${visibleGalleryBills.length})</button>` : ""}
+                            ${galLimit > 4 ? `<button type="button" id="billGalLessBtn" class="btn btn-glass-soft btn-sm px-3 py-1"><i class="bi bi-chevron-up me-1"></i>Show Less</button>` : ""}
+                          </div>`
+                        : ""
+                    }
+                  `;
+                })()
           }
         </div>
       </section>
     `;
+  },
+
+  /* ========================================================================
+     BOTTOM SECTION 2: DETAILED TWO-MONTH COMPARISON (FOR CLIENT & ADMIN)
+     ======================================================================== */
+
+  renderTwoMonthComparisonWrapper() {
+    return `
+      <section class="glass-card p-3 p-sm-4 mt-3 mb-3 border border-success-subtle">
+        <div id="expCompareContainer">
+          ${this.buildComparisonInnerHtml()}
+        </div>
+      </section>
+    `;
+  },
+
+  async ensureCompareMonthsLoaded() {
+    const mA = window.AppState.compareMonthA || window.AppState.month;
+    const mB = window.AppState.compareMonthB || (mA === "2026-12" ? "2027-01" : "2026-12");
+    const needed = Array.from(new Set([mA, mB])).filter(
+      (m) => m && !Object.prototype.hasOwnProperty.call(this.monthCompareCache, m) && !this.compareLoadingMonths.has(m)
+    );
+    if (needed.length === 0) return;
+
+    for (const m of needed) {
+      this.compareLoadingMonths.add(m);
+    }
+
+    try {
+      await Promise.all(
+        needed.map(async (m) => {
+          try {
+            const res = await window.apiFetch(`/api/expenses?month=${encodeURIComponent(m)}`);
+            this.monthCompareCache[m] = res?.expenses || [];
+          } catch {
+            this.monthCompareCache[m] = [];
+          } finally {
+            this.compareLoadingMonths.delete(m);
+          }
+        })
+      );
+      const wrap = document.getElementById("expCompareContainer");
+      if (wrap) {
+        wrap.innerHTML = this.buildComparisonInnerHtml();
+        this.bindComparisonEvents();
+      }
+    } catch {
+      for (const m of needed) this.compareLoadingMonths.delete(m);
+    }
+  },
+
+  computeMonthStats(entries) {
+    const list = entries || [];
+    const weeks = [1, 2, 3, 4].map((w) => {
+      const wItems = list.filter((e) => Number(e.week_number || 1) === w);
+      return {
+        week: w,
+        total: wItems.reduce((s, e) => s + Number(e.total_amount || 0), 0),
+        count: wItems.length,
+      };
+    });
+
+    const types = {
+      "Monthly Expense": { total: 0, count: 0 },
+      "Daily Expense": { total: 0, count: 0 },
+      "All Bills & Receipts": { total: 0, count: 0, filesCount: 0 },
+    };
+    const categories = {};
+    const owners = {};
+    let totalAmount = 0;
+    let billsCount = 0;
+
+    for (const e of list) {
+      const amt = Number(e.total_amount || 0);
+      totalAmount += amt;
+
+      const fType = this.normalizeFrequency(e.expense_frequency);
+      if (types[fType]) {
+        types[fType].total += amt;
+        types[fType].count += 1;
+      }
+
+      const bList = this.getEntryBillsList(e);
+      billsCount += bList.length;
+      if (fType === "All Bills & Receipts") {
+        types["All Bills & Receipts"].filesCount += bList.length;
+      }
+
+      const who = String(e.submitted_by || "Staff").trim() || "Staff";
+      if (!owners[who]) owners[who] = { total: 0, count: 0, billEntries: 0 };
+      owners[who].total += amt;
+      if (amt > 0) owners[who].count += 1;
+      else owners[who].billEntries += 1;
+
+      for (const [k, v] of Object.entries(e.category_amounts || {})) {
+        const val = Number(v || 0);
+        if (val > 0) {
+          if (!categories[k]) categories[k] = { total: 0, count: 0 };
+          categories[k].total += val;
+          categories[k].count += 1;
+        }
+      }
+    }
+
+    let peakWeek = 1;
+    let peakVal = weeks[0]?.total || 0;
+    for (const w of weeks) {
+      if (w.total > peakVal) {
+        peakVal = w.total;
+        peakWeek = w.week;
+      }
+    }
+
+    return { totalAmount, entryCount: list.length, billsCount, weeks, peakWeek, peakVal, types, categories, owners };
+  },
+
+  buildComparisonInnerHtml() {
+    const mA = window.AppState.compareMonthA || window.AppState.month;
+    const mB = window.AppState.compareMonthB || (mA === "2026-12" ? "2027-01" : "2026-12");
+    const labelA = window.AppUtils.getMonthLabel(mA);
+    const labelB = window.AppUtils.getMonthLabel(mB);
+    const shortA = window.AppConfig.MONTH_OPTIONS.find((m) => m.value === mA)?.short || mA;
+    const shortB = window.AppConfig.MONTH_OPTIONS.find((m) => m.value === mB)?.short || mB;
+
+    const isLoadingA = this.compareLoadingMonths.has(mA) || !Object.prototype.hasOwnProperty.call(this.monthCompareCache, mA);
+    const isLoadingB = this.compareLoadingMonths.has(mB) || !Object.prototype.hasOwnProperty.call(this.monthCompareCache, mB);
+    const entriesA = this.monthCompareCache[mA] || [];
+    const entriesB = this.monthCompareCache[mB] || [];
+
+    const statsA = this.computeMonthStats(entriesA);
+    const statsB = this.computeMonthStats(entriesB);
+
+    const diffTotal = statsB.totalAmount - statsA.totalAmount;
+    const diffPct =
+      statsA.totalAmount > 0
+        ? Math.round((Math.abs(diffTotal) / statsA.totalAmount) * 100)
+        : statsB.totalAmount > 0
+        ? 100
+        : 0;
+
+    const renderDiffBadge = (aVal, bVal, invertGood = true) => {
+      const d = bVal - aVal;
+      if (Math.abs(d) < 0.01) return `<span class="text-muted fw-semibold">₹0 (Same)</span>`;
+      const isUp = d > 0;
+      const cls = invertGood ? (isUp ? "text-danger" : "text-success") : isUp ? "text-success" : "text-danger";
+      const pct = aVal > 0 ? ` (${Math.round((Math.abs(d) / aVal) * 100)}%)` : "";
+      return `<span class="fw-bold mono-num ${cls}">${isUp ? "+" : "−"}${window.AppUtils.formatCurrency(Math.abs(d))}${pct}</span>`;
+    };
+
+    // Categories union across Month A and Month B
+    const allCatNames = Array.from(new Set([...Object.keys(statsA.categories), ...Object.keys(statsB.categories)]));
+    const catCompareRows = allCatNames
+      .map((cat) => {
+        const a = statsA.categories[cat]?.total || 0;
+        const b = statsB.categories[cat]?.total || 0;
+        return { cat, a, b, diff: b - a, maxVal: Math.max(a, b) };
+      })
+      .sort((x, y) => y.maxVal - x.maxVal);
+
+    const catLimit = window.AppState.compareCatLimit || 8;
+    const shownCatRows = catCompareRows.slice(0, catLimit);
+
+    // Owners union across Month A and Month B
+    const allOwnerNames = Array.from(new Set([...Object.keys(statsA.owners), ...Object.keys(statsB.owners)]));
+    const ownerCompareRows = allOwnerNames
+      .map((who) => ({
+        who,
+        a: statsA.owners[who]?.total || 0,
+        aCnt: (statsA.owners[who]?.count || 0) + (statsA.owners[who]?.billEntries || 0),
+        b: statsB.owners[who]?.total || 0,
+        bCnt: (statsB.owners[who]?.count || 0) + (statsB.owners[who]?.billEntries || 0),
+      }))
+      .sort((x, y) => Math.max(y.a, y.b) - Math.max(x.a, x.b));
+
+    // Plain Takeaways between Month A & Month B
+    const biggestIncrease = [...catCompareRows].filter((c) => c.diff > 0).sort((x, y) => y.diff - x.diff)[0];
+    const biggestSaving = [...catCompareRows].filter((c) => c.diff < 0).sort((x, y) => x.diff - y.diff)[0];
+    const weekChanges = [0, 1, 2, 3].map((i) => ({
+      week: i + 1,
+      diff: statsB.weeks[i].total - statsA.weeks[i].total,
+    }));
+    const topWeekShift = [...weekChanges].sort((x, y) => Math.abs(y.diff) - Math.abs(x.diff))[0];
+
+    return `
+      <div class="d-flex align-items-center justify-content-between gap-2 flex-wrap mb-3 pb-2 border-bottom border-secondary-subtle">
+        <div>
+          <h3 class="h6 fw-bold mb-0"><i class="bi bi-arrow-left-right text-accent me-1"></i>Two-Month Detailed Expense Comparison</h3>
+          <div class="text-secondary" style="font-size:11px;">Pick any 2 months to compare Monthly, Weekly (W1–W4), Categories, Bills &amp; Owners side-by-side</div>
+        </div>
+        <span class="pill-badge pill-emerald" style="font-size:10px;">${window.AppUtils.escapeHtml(shortA)} vs ${window.AppUtils.escapeHtml(shortB)}</span>
+      </div>
+
+      <!-- Month A vs Month B Selector Strip -->
+      <div class="glass-inset p-3 mb-3">
+        <div class="row g-2 align-items-end">
+          <div class="col-12 col-sm-5">
+            <label class="form-label mb-1 fw-bold" style="font-size:11px;">Month A (First Month)</label>
+            <select id="cmpMonthASelect" class="form-select form-select-sm glass-input">
+              ${window.AppConfig.MONTH_OPTIONS.map(
+                (m) => `<option value="${m.value}" ${mA === m.value ? "selected" : ""}>${m.label}</option>`
+              ).join("")}
+            </select>
+          </div>
+          <div class="col-12 col-sm-2 text-center">
+            <button type="button" id="swapCompareMonthsBtn" class="btn btn-glass-dark btn-sm w-100" title="Swap Month A & Month B">
+              <i class="bi bi-arrow-left-right me-1"></i>Swap
+            </button>
+          </div>
+          <div class="col-12 col-sm-5">
+            <label class="form-label mb-1 fw-bold" style="font-size:11px;">Month B (Compare With)</label>
+            <select id="cmpMonthBSelect" class="form-select form-select-sm glass-input">
+              ${window.AppConfig.MONTH_OPTIONS.map(
+                (m) => `<option value="${m.value}" ${mB === m.value ? "selected" : ""}>${m.label}</option>`
+              ).join("")}
+            </select>
+          </div>
+        </div>
+
+        <div class="d-flex align-items-center gap-1 flex-wrap mt-2 pt-2 border-top border-secondary-subtle">
+          <span class="text-muted me-1" style="font-size:10px;font-weight:700;">Quick Compare:</span>
+          <button type="button" class="btn btn-glass-soft btn-sm py-0 px-2 cmp-preset-btn" data-ma="2026-12" data-mb="2027-01" style="font-size:10px;">Dec 2026 vs Jan 2027</button>
+          <button type="button" class="btn btn-glass-soft btn-sm py-0 px-2 cmp-preset-btn" data-ma="${window.AppState.month}" data-mb="${window.AppState.month === "2026-12" ? "2027-01" : "2026-12"}" style="font-size:10px;">Current vs Reference</button>
+        </div>
+      </div>
+
+      ${
+        isLoadingA || isLoadingB
+          ? `<div class="text-center py-4 small text-secondary"><span class="spinner-border spinner-border-sm me-2"></span>Loading comparison data for ${window.AppUtils.escapeHtml(labelA)} &amp; ${window.AppUtils.escapeHtml(labelB)}...</div>`
+          : `
+          <!-- 1. Hero Comparison Summary Cards -->
+          <div class="kpi-grid mb-3">
+            <div class="glass-inset p-3">
+              <div class="text-muted fw-bold" style="font-size:10px;">MONTH A: ${window.AppUtils.escapeHtml(shortA.toUpperCase())}</div>
+              <div class="fs-5 fw-bold mono-num text-primary mt-1">${window.AppUtils.formatCurrency(statsA.totalAmount)}</div>
+              <div class="text-secondary" style="font-size:11px;">${statsA.entryCount} entries • ${statsA.billsCount} bill(s)</div>
+            </div>
+            <div class="glass-inset p-3">
+              <div class="text-muted fw-bold" style="font-size:10px;">MONTH B: ${window.AppUtils.escapeHtml(shortB.toUpperCase())}</div>
+              <div class="fs-5 fw-bold mono-num text-accent mt-1">${window.AppUtils.formatCurrency(statsB.totalAmount)}</div>
+              <div class="text-secondary" style="font-size:11px;">${statsB.entryCount} entries • ${statsB.billsCount} bill(s)</div>
+            </div>
+            <div class="glass-inset p-3">
+              <div class="text-muted fw-bold" style="font-size:10px;">NET DIFFERENCE (${window.AppUtils.escapeHtml(shortB)} − ${window.AppUtils.escapeHtml(shortA)})</div>
+              <div class="fs-5 fw-bold mono-num mt-1 ${diffTotal === 0 ? "text-secondary" : diffTotal > 0 ? "text-danger" : "text-success"}">
+                ${diffTotal === 0 ? "₹0" : `${diffTotal > 0 ? "+" : "−"}${window.AppUtils.formatCurrency(Math.abs(diffTotal))}`}
+              </div>
+              <div class="text-secondary" style="font-size:11px;">
+                ${diffTotal === 0 ? "Exact same spend" : diffTotal > 0 ? `↑ ${diffPct}% Higher spend` : `↓ ${diffPct}% Lower (Saved)`}
+              </div>
+            </div>
+            <div class="glass-inset p-3">
+              <div class="text-muted fw-bold" style="font-size:10px;">HIGHEST SPEND WEEK</div>
+              <div class="fw-bold mono-num mt-1" style="font-size:13px;">A: W${statsA.peakWeek} (${window.AppUtils.formatCurrency(statsA.peakVal)})</div>
+              <div class="text-secondary mono-num" style="font-size:12px;">B: W${statsB.peakWeek} (${window.AppUtils.formatCurrency(statsB.peakVal)})</div>
+            </div>
+          </div>
+
+          <!-- 2. Week-by-Week & Type Breakdown Side-by-Side Tables -->
+          <div class="row g-2 mb-3">
+            <div class="col-12 col-lg-7">
+              <div class="glass-inset p-3 h-100">
+                <div class="fw-bold small mb-2"><i class="bi bi-calendar3-week text-primary me-1"></i>Week-wise Comparison (Week 1 to Week 4)</div>
+                <div class="quick-table-wrap">
+                  <table class="quick-table">
+                    <thead>
+                      <tr>
+                        <th>Period</th>
+                        <th>${window.AppUtils.escapeHtml(shortA)}</th>
+                        <th>${window.AppUtils.escapeHtml(shortB)}</th>
+                        <th class="text-end">Difference</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      ${[0, 1, 2, 3]
+                        .map((i) => {
+                          const wA = statsA.weeks[i];
+                          const wB = statsB.weeks[i];
+                          return `
+                            <tr>
+                              <td class="fw-bold text-nowrap">Week ${i + 1} <span class="text-muted fw-normal" style="font-size:10px;">(${i === 0 ? "1–7" : i === 1 ? "8–14" : i === 2 ? "15–21" : "22+"})</span></td>
+                              <td class="mono-num">${window.AppUtils.formatCurrency(wA.total)} <span class="text-muted" style="font-size:10px;">(${wA.count})</span></td>
+                              <td class="mono-num">${window.AppUtils.formatCurrency(wB.total)} <span class="text-muted" style="font-size:10px;">(${wB.count})</span></td>
+                              <td class="text-end text-nowrap">${renderDiffBadge(wA.total, wB.total)}</td>
+                            </tr>
+                          `;
+                        })
+                        .join("")}
+                      <tr class="fw-bold">
+                        <td>Total</td>
+                        <td class="mono-num text-primary">${window.AppUtils.formatCurrency(statsA.totalAmount)}</td>
+                        <td class="mono-num text-accent">${window.AppUtils.formatCurrency(statsB.totalAmount)}</td>
+                        <td class="text-end text-nowrap">${renderDiffBadge(statsA.totalAmount, statsB.totalAmount)}</td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+
+            <div class="col-12 col-lg-5">
+              <div class="glass-inset p-3 h-100">
+                <div class="fw-bold small mb-2"><i class="bi bi-layers-fill text-accent me-1"></i>Expense Type &amp; Bills Comparison</div>
+                <div class="quick-table-wrap">
+                  <table class="quick-table">
+                    <thead>
+                      <tr>
+                        <th>Type</th>
+                        <th>${window.AppUtils.escapeHtml(shortA)}</th>
+                        <th>${window.AppUtils.escapeHtml(shortB)}</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr>
+                        <td class="fw-semibold">Monthly Fixed</td>
+                        <td class="mono-num">${window.AppUtils.formatCurrency(statsA.types["Monthly Expense"].total)} <span class="text-muted" style="font-size:10px;">(${statsA.types["Monthly Expense"].count})</span></td>
+                        <td class="mono-num">${window.AppUtils.formatCurrency(statsB.types["Monthly Expense"].total)} <span class="text-muted" style="font-size:10px;">(${statsB.types["Monthly Expense"].count})</span></td>
+                      </tr>
+                      <tr>
+                        <td class="fw-semibold">Daily Running</td>
+                        <td class="mono-num">${window.AppUtils.formatCurrency(statsA.types["Daily Expense"].total)} <span class="text-muted" style="font-size:10px;">(${statsA.types["Daily Expense"].count})</span></td>
+                        <td class="mono-num">${window.AppUtils.formatCurrency(statsB.types["Daily Expense"].total)} <span class="text-muted" style="font-size:10px;">(${statsB.types["Daily Expense"].count})</span></td>
+                      </tr>
+                      <tr>
+                        <td class="fw-semibold">Uploaded Bills</td>
+                        <td class="mono-num">${statsA.billsCount} file(s)</td>
+                        <td class="mono-num">${statsB.billsCount} file(s)</td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+
+                <hr class="my-2 border-secondary-subtle" />
+                <div class="fw-bold small mb-1"><i class="bi bi-clipboard2-pulse text-warning me-1"></i>Comparison Notes</div>
+                <ul class="ps-3 mb-0 small text-secondary">
+                  ${
+                    biggestIncrease
+                      ? `<li class="mb-1"><strong>Highest Increase:</strong> ${window.AppUtils.escapeHtml(biggestIncrease.cat)} went up by +${window.AppUtils.formatCurrency(biggestIncrease.diff)}.</li>`
+                      : ""
+                  }
+                  ${
+                    biggestSaving
+                      ? `<li class="mb-1"><strong>Biggest Saving:</strong> ${window.AppUtils.escapeHtml(biggestSaving.cat)} dropped by ${window.AppUtils.formatCurrency(Math.abs(biggestSaving.diff))}.</li>`
+                      : ""
+                  }
+                  ${
+                    topWeekShift && Math.abs(topWeekShift.diff) > 0
+                      ? `<li><strong>Biggest Weekly Shift:</strong> Week ${topWeekShift.week} changed by ${topWeekShift.diff > 0 ? "+" : "−"}${window.AppUtils.formatCurrency(Math.abs(topWeekShift.diff))}.</li>`
+                      : `<li>Select any 2 months with records to compare item-level trends.</li>`
+                  }
+                </ul>
+              </div>
+            </div>
+          </div>
+
+          <!-- 3. Detailed Category-wise + Owners/Staff Comparison -->
+          <div class="row g-2">
+            <div class="col-12 col-lg-7">
+              <div class="glass-inset p-3 h-100">
+                <div class="d-flex align-items-center justify-content-between mb-2">
+                  <span class="fw-bold small"><i class="bi bi-tags-fill text-accent me-1"></i>Category-by-Category Comparison (${catCompareRows.length})</span>
+                </div>
+                ${
+                  catCompareRows.length === 0
+                    ? `<div class="small text-muted py-2">No expense categories recorded in ${window.AppUtils.escapeHtml(labelA)} or ${window.AppUtils.escapeHtml(labelB)}.</div>`
+                    : `<div class="quick-table-wrap">
+                        <table class="quick-table">
+                          <thead>
+                            <tr>
+                              <th>Category</th>
+                              <th>${window.AppUtils.escapeHtml(shortA)}</th>
+                              <th>${window.AppUtils.escapeHtml(shortB)}</th>
+                              <th class="text-end">Change</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            ${shownCatRows
+                              .map(
+                                (r) => `
+                              <tr>
+                                <td class="fw-semibold">${window.AppUtils.escapeHtml(r.cat)}</td>
+                                <td class="mono-num">${r.a > 0 ? window.AppUtils.formatCurrency(r.a) : "-"}</td>
+                                <td class="mono-num">${r.b > 0 ? window.AppUtils.formatCurrency(r.b) : "-"}</td>
+                                <td class="text-end text-nowrap">${renderDiffBadge(r.a, r.b)}</td>
+                              </tr>
+                            `
+                              )
+                              .join("")}
+                          </tbody>
+                        </table>
+                      </div>
+                      ${
+                        catCompareRows.length > 8
+                          ? `<div class="d-flex justify-content-center gap-2 mt-2">
+                              ${shownCatRows.length < catCompareRows.length ? `<button type="button" id="cmpCatMoreBtn" class="btn btn-glass-soft btn-sm py-0 px-3" style="font-size:11px;">Show More (${catCompareRows.length - shownCatRows.length} left)</button>` : ""}
+                              ${catLimit > 8 ? `<button type="button" id="cmpCatLessBtn" class="btn btn-glass-soft btn-sm py-0 px-3" style="font-size:11px;">Show Less</button>` : ""}
+                            </div>`
+                          : ""
+                      }`
+                }
+              </div>
+            </div>
+
+            <div class="col-12 col-lg-5">
+              <div class="glass-inset p-3 h-100">
+                <div class="fw-bold small mb-2"><i class="bi bi-people-fill text-primary me-1"></i>Owners / Staff Comparison (${ownerCompareRows.length})</div>
+                ${
+                  ownerCompareRows.length === 0
+                    ? `<div class="small text-muted py-2">No submissions found in either month.</div>`
+                    : `<div class="quick-table-wrap">
+                        <table class="quick-table">
+                          <thead>
+                            <tr>
+                              <th>Owner / Staff</th>
+                              <th>${window.AppUtils.escapeHtml(shortA)}</th>
+                              <th>${window.AppUtils.escapeHtml(shortB)}</th>
+                              <th class="text-end">Diff</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            ${ownerCompareRows
+                              .map(
+                                (ow) => `
+                              <tr>
+                                <td class="fw-bold">${window.AppUtils.escapeHtml(ow.who)}</td>
+                                <td class="mono-num">${ow.a > 0 ? window.AppUtils.formatCurrency(ow.a) : "-"} <span class="text-muted" style="font-size:10px;">(${ow.aCnt})</span></td>
+                                <td class="mono-num">${ow.b > 0 ? window.AppUtils.formatCurrency(ow.b) : "-"} <span class="text-muted" style="font-size:10px;">(${ow.bCnt})</span></td>
+                                <td class="text-end text-nowrap">${renderDiffBadge(ow.a, ow.b)}</td>
+                              </tr>
+                            `
+                              )
+                              .join("")}
+                          </tbody>
+                        </table>
+                      </div>`
+                }
+              </div>
+            </div>
+          </div>
+        `
+      }
+    `;
+  },
+
+  bindComparisonEvents() {
+    const refreshCompare = () => {
+      const wrap = document.getElementById("expCompareContainer");
+      if (wrap) {
+        wrap.innerHTML = this.buildComparisonInnerHtml();
+        this.bindComparisonEvents();
+      }
+      this.ensureCompareMonthsLoaded();
+    };
+
+    document.getElementById("cmpMonthASelect")?.addEventListener("change", (e) => {
+      window.AppState.compareMonthA = e.target.value;
+      window.AppState.compareCatLimit = 8;
+      refreshCompare();
+    });
+    document.getElementById("cmpMonthBSelect")?.addEventListener("change", (e) => {
+      window.AppState.compareMonthB = e.target.value;
+      window.AppState.compareCatLimit = 8;
+      refreshCompare();
+    });
+    document.getElementById("swapCompareMonthsBtn")?.addEventListener("click", () => {
+      const a = window.AppState.compareMonthA;
+      const b = window.AppState.compareMonthB;
+      window.AppState.compareMonthA = b;
+      window.AppState.compareMonthB = a;
+      refreshCompare();
+    });
+    document.querySelectorAll(".cmp-preset-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        window.AppState.compareMonthA = btn.dataset.ma;
+        window.AppState.compareMonthB = btn.dataset.mb;
+        window.AppState.compareCatLimit = 8;
+        refreshCompare();
+      });
+    });
+    document.getElementById("cmpCatMoreBtn")?.addEventListener("click", () => {
+      window.AppState.compareCatLimit = (window.AppState.compareCatLimit || 8) + 12;
+      refreshCompare();
+    });
+    document.getElementById("cmpCatLessBtn")?.addEventListener("click", () => {
+      window.AppState.compareCatLimit = 8;
+      refreshCompare();
+    });
   },
 
   renderExpenseCard(item, isAdmin) {
@@ -1002,9 +1528,38 @@ window.AppExpenses = {
     document.querySelectorAll(".exp-bill-gal-filter").forEach((btn) => {
       btn.addEventListener("click", () => {
         this.billGalleryFilter = btn.dataset.btype || "all";
+        window.AppState.billGalleryLimit = 4;
         rerender();
       });
     });
+
+    document.getElementById("expCardsMoreBtn")?.addEventListener("click", () => {
+      window.AppState.expenseCardLimit = (window.AppState.expenseCardLimit || 6) + 12;
+      rerender();
+    });
+    document.getElementById("expCardsAllBtn")?.addEventListener("click", () => {
+      window.AppState.expenseCardLimit = 9999;
+      rerender();
+    });
+    document.getElementById("expCardsLessBtn")?.addEventListener("click", () => {
+      window.AppState.expenseCardLimit = 6;
+      rerender();
+    });
+
+    document.getElementById("billGalMoreBtn")?.addEventListener("click", () => {
+      window.AppState.billGalleryLimit = (window.AppState.billGalleryLimit || 4) + 8;
+      rerender();
+    });
+    document.getElementById("billGalAllBtn")?.addEventListener("click", () => {
+      window.AppState.billGalleryLimit = 9999;
+      rerender();
+    });
+    document.getElementById("billGalLessBtn")?.addEventListener("click", () => {
+      window.AppState.billGalleryLimit = 4;
+      rerender();
+    });
+
+    this.bindComparisonEvents();
 
     document.querySelectorAll(".exp-bill-open-btn").forEach((btn) => {
       btn.addEventListener("click", (e) => {
@@ -1066,6 +1621,8 @@ window.AppExpenses = {
         favoritesOnly: false,
       };
       this.billGalleryFilter = "all";
+      window.AppState.expenseCardLimit = 6;
+      window.AppState.billGalleryLimit = 4;
       rerender();
     });
 
@@ -1164,6 +1721,7 @@ window.AppExpenses = {
         if (!window.confirm(`Delete ${label}?`)) return;
         try {
           await window.apiFetch(`/api/expenses?id=${id}`, { method: "DELETE" });
+          this.monthCompareCache = {};
           await window.AppMain.loadDashboard();
           await window.AppExport.syncMonthlyExpensePdfBackup(
             window.AppState.month,
@@ -1923,6 +2481,7 @@ window.AppExpenses = {
           method: existing ? "PATCH" : "POST",
           body: JSON.stringify(payload),
         });
+        this.monthCompareCache = {};
         window.AppState.month = payload.billing_month;
         document.getElementById("monthSelect").value = payload.billing_month;
 
@@ -2144,6 +2703,7 @@ window.AppExpenses = {
           method: "POST",
           body: JSON.stringify({ billing_month: window.AppState.month, expenses: rows }),
         });
+        this.monthCompareCache = {};
         await window.AppMain.loadDashboard();
         await window.AppExport.syncMonthlyExpensePdfBackup(
           window.AppState.month,
