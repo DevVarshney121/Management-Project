@@ -1518,4 +1518,655 @@ window.AppExport = {
       window.AppNotifications.showToast("Report Image Saved", "Owner Expense Report PNG downloaded.", "success");
     }, "image/png");
   },
+
+  /* ========================================================================
+     PAYMENT REPORT EXPORTS (OWNER PNG + NORMAL PDF + DETAILED PDF + EXCEL PDF + CLOUD SYNC)
+     ======================================================================== */
+
+  summarizePayments(entries) {
+    let expectedRent = 0;
+    let totalCollected = 0;
+    let totalBalance = 0;
+    let totalPenalty = 0;
+    let paidCount = 0;
+    let partialCount = 0;
+    let unpaidCount = 0;
+    let ratingSum = 0;
+    let ratingCount = 0;
+    const roomTotals = {};
+    const modeTotals = {};
+
+    for (const p of entries || []) {
+      const rent = Number(p.monthly_rent || 0);
+      const paid = Number(p.amount_paid || 0);
+      const pen = Number(p.penalty_amount || 0);
+      const bal = Math.max(0, rent - paid);
+
+      expectedRent += rent;
+      totalCollected += paid;
+      totalBalance += bal;
+      totalPenalty += pen;
+
+      if (p.payment_status === "Paid") paidCount += 1;
+      else if (p.payment_status === "Partial") partialCount += 1;
+      else unpaidCount += 1;
+
+      const rt = Number(p.rating || 0);
+      if (rt > 0) {
+        ratingSum += rt;
+        ratingCount += 1;
+      }
+
+      const rType = p.room_type || "Other";
+      roomTotals[rType] = (roomTotals[rType] || 0) + paid;
+
+      const pMode = p.payment_mode || "UPI";
+      modeTotals[pMode] = (modeTotals[pMode] || 0) + paid;
+    }
+
+    const avgRating = ratingCount > 0 ? (ratingSum / ratingCount).toFixed(1) : "0.0";
+    return {
+      expectedRent,
+      totalCollected,
+      totalBalance,
+      totalPenalty,
+      paidCount,
+      partialCount,
+      unpaidCount,
+      avgRating,
+      roomTotals,
+      modeTotals,
+    };
+  },
+
+  buildPaymentReportPdf(entries, meta = {}) {
+    const { jsPDF } = window.jspdf;
+    const doc = new jsPDF({ orientation: "landscape", unit: "mm", format: "a4" });
+    const list = entries || [];
+    const month = meta.month || "2026-12";
+    const pgName = meta.pgName || "The Elite Stay PG & Hostel";
+    const periodLabel = meta.periodLabel || window.AppUtils.getMonthLabel(month);
+    const sum = this.summarizePayments(list);
+
+    doc.setFillColor(11, 44, 94);
+    doc.roundedRect(12, 10, 273, 24, 4, 4, "F");
+    doc.setFillColor(251, 191, 36);
+    doc.roundedRect(102, 18, 98, 9, 3, 3, "F");
+    doc.setTextColor(255, 255, 255);
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(13.5);
+    doc.text(`${pgName} — Rent & Payment Report`, 18, 18);
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(8.5);
+    doc.text(`Entries: ${list.length} | Paid: ${sum.paidCount} | Pending: ${sum.partialCount + sum.unpaidCount}`, 18, 28);
+    doc.setTextColor(15, 23, 42);
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(9);
+    doc.text(periodLabel, 151, 24, { align: "center", maxWidth: 94 });
+
+    const bodyRows = list.map((p, idx) => {
+      const bal = Math.max(0, Number(p.monthly_rent || 0) - Number(p.amount_paid || 0));
+      return [
+        idx + 1,
+        p.full_name || "-",
+        p.mobile_number || "-",
+        `${p.room_number || "-"} (${p.room_type || "-"})`,
+        window.AppUtils.formatRs(p.monthly_rent),
+        window.AppUtils.formatRs(p.amount_paid),
+        window.AppUtils.formatRs(bal),
+        Number(p.penalty_amount || 0) > 0 ? `${window.AppUtils.formatRs(p.penalty_amount)} (${p.delay_days || 0}d)` : "-",
+        p.payment_status || "Paid",
+        p.payment_mode || "-",
+        p.payment_date ? window.AppUtils.formatDate(p.payment_date) : "-",
+        p.rating ? `${p.rating}/5` : "-",
+      ];
+    });
+
+    doc.autoTable({
+      startY: 38,
+      head: [["#", "Resident Name", "Mobile", "Room", "Rent", "Paid", "Due", "Penalty", "Status", "Mode", "Pay Date", "Rating"]],
+      body: bodyRows.length ? bodyRows : [["-", "No payment records for this month", "-", "-", "-", "-", "-", "-", "-", "-", "-", "-"]],
+      styles: { fontSize: 7.2, cellPadding: 2, overflow: "linebreak" },
+      headStyles: { fillColor: [11, 44, 94], textColor: 255, fontStyle: "bold" },
+      alternateRowStyles: { fillColor: [248, 250, 252] },
+      margin: { left: 12, right: 12 },
+    });
+
+    const y = Math.min(176, (doc.lastAutoTable?.finalY || 90) + 8);
+    doc.setFillColor(254, 243, 199);
+    doc.roundedRect(12, y, 273, 18, 3, 3, "F");
+    doc.setTextColor(15, 23, 42);
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(9.5);
+    doc.text(
+      `Expected Rent: ${window.AppUtils.formatRs(sum.expectedRent)}   |   Collected: ${window.AppUtils.formatRs(sum.totalCollected)}   |   Balance Due: ${window.AppUtils.formatRs(sum.totalBalance)}   |   Penalty: ${window.AppUtils.formatRs(sum.totalPenalty)}   |   Avg Rating: ${sum.avgRating}/5`,
+      148,
+      y + 11,
+      { align: "center" }
+    );
+
+    return { doc, totalCollected: sum.totalCollected };
+  },
+
+  buildDetailedPaymentReportPdf(entries, meta = {}) {
+    const { jsPDF } = window.jspdf;
+    const doc = new jsPDF({ orientation: "landscape", unit: "mm", format: "a4" });
+    const list = entries || [];
+    const month = meta.month || "2026-12";
+    const pgName = meta.pgName || "The Elite Stay PG & Hostel";
+    const periodLabel = meta.periodLabel || window.AppUtils.getMonthLabel(month);
+    const sum = this.summarizePayments(list);
+    const colRate = sum.expectedRent > 0 ? Math.round((sum.totalCollected / sum.expectedRent) * 100) : 0;
+
+    doc.setFillColor(11, 44, 94);
+    doc.roundedRect(12, 10, 273, 24, 4, 4, "F");
+    doc.setFillColor(251, 191, 36);
+    doc.roundedRect(102, 18, 106, 9, 3, 3, "F");
+    doc.setTextColor(255, 255, 255);
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(13);
+    doc.text(`${pgName} — Complete Detailed Payment Report`, 18, 18);
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(8.5);
+    doc.text(`Total Residents: ${list.length} | Collection Rate: ${colRate}% | Generated: ${new Date().toLocaleString("en-IN")}`, 18, 28);
+    doc.setTextColor(15, 23, 42);
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(9);
+    doc.text(periodLabel, 155, 24, { align: "center", maxWidth: 102 });
+
+    doc.setTextColor(11, 44, 94);
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(10);
+    doc.text("1. Payment Collection KPIs, Paid vs Unpaid & Penalty Overview", 12, 41);
+
+    doc.autoTable({
+      startY: 44,
+      head: [["Expected Rent", "Total Collected", "Pending Balance", "Total Penalty", "Paid Count", "Partial", "Unpaid / Overdue", "Avg Rating"]],
+      body: [[
+        window.AppUtils.formatRs(sum.expectedRent),
+        `${window.AppUtils.formatRs(sum.totalCollected)} (${colRate}%)`,
+        window.AppUtils.formatRs(sum.totalBalance),
+        window.AppUtils.formatRs(sum.totalPenalty),
+        sum.paidCount,
+        sum.partialCount,
+        sum.unpaidCount,
+        `${sum.avgRating} / 5`,
+      ]],
+      styles: { fontSize: 7.6, cellPadding: 2.2, halign: "center" },
+      headStyles: { fillColor: [11, 44, 94], textColor: 255, fontStyle: "bold" },
+      margin: { left: 12, right: 12 },
+    });
+
+    let nextY = (doc.lastAutoTable?.finalY || 62) + 7;
+    doc.setTextColor(11, 44, 94);
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(10);
+    doc.text("2. Room Sharing Collection & Payment Mode Breakdown", 12, nextY);
+
+    const roomRows = Object.entries(sum.roomTotals).map(([rt, amt]) => [
+      rt,
+      list.filter((p) => (p.room_type || "Other") === rt).length,
+      window.AppUtils.formatRs(amt),
+    ]);
+    doc.autoTable({
+      startY: nextY + 3,
+      head: [["Room Type", "Residents", "Amount Collected"]],
+      body: roomRows.length ? roomRows : [["-", 0, "Rs. 0"]],
+      styles: { fontSize: 7.5, cellPadding: 2 },
+      headStyles: { fillColor: [15, 138, 95], textColor: 255, fontStyle: "bold" },
+      margin: { left: 12, right: 155 },
+    });
+
+    const modeRows = Object.entries(sum.modeTotals).map(([md, amt]) => [
+      md,
+      list.filter((p) => (p.payment_mode || "UPI") === md).length,
+      window.AppUtils.formatRs(amt),
+    ]);
+    doc.autoTable({
+      startY: nextY + 3,
+      head: [["Payment Mode", "Entries", "Amount Collected"]],
+      body: modeRows.length ? modeRows : [["-", 0, "Rs. 0"]],
+      styles: { fontSize: 7.5, cellPadding: 2 },
+      headStyles: { fillColor: [37, 99, 235], textColor: 255, fontStyle: "bold" },
+      margin: { left: 152, right: 12 },
+    });
+
+    if (meta.compareSummary && meta.compareSummary.labelA && meta.compareSummary.labelB) {
+      const cs = meta.compareSummary;
+      nextY = (doc.lastAutoTable?.finalY || nextY + 30) + 7;
+      if (nextY > 165) { doc.addPage(); nextY = 16; }
+      doc.setTextColor(11, 44, 94);
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(10);
+      doc.text(`3. Two-Month Payment Comparison (${cs.labelA} vs ${cs.labelB})`, 12, nextY);
+      doc.autoTable({
+        startY: nextY + 3,
+        head: [["Metric", cs.labelA, cs.labelB, "Difference"]],
+        body: [
+          ["Collected Rent", window.AppUtils.formatRs(cs.collectedA), window.AppUtils.formatRs(cs.collectedB), cs.diffLabel],
+          ["Pending Balance", window.AppUtils.formatRs(cs.balanceA), window.AppUtils.formatRs(cs.balanceB), cs.balDiffLabel],
+          ["Late Penalty", window.AppUtils.formatRs(cs.penaltyA), window.AppUtils.formatRs(cs.penaltyB), "-"],
+        ],
+        styles: { fontSize: 7.4, cellPadding: 2 },
+        headStyles: { fillColor: [30, 41, 59], textColor: 255, fontStyle: "bold" },
+        margin: { left: 12, right: 12 },
+      });
+    }
+
+    doc.addPage();
+    doc.setTextColor(11, 44, 94);
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(10.5);
+    doc.text("Complete Resident Payment Ledger & Receipts", 12, 16);
+
+    const ledgerRows = list.map((p, idx) => {
+      const bal = Math.max(0, Number(p.monthly_rent || 0) - Number(p.amount_paid || 0));
+      return [
+        idx + 1,
+        p.full_name || "-",
+        p.resident_type || "Student",
+        p.mobile_number || "-",
+        `${p.room_number || "-"} (${p.room_type || "-"})`,
+        p.amount_type || "Monthly Rent",
+        window.AppUtils.formatRs(p.monthly_rent),
+        window.AppUtils.formatRs(p.amount_paid),
+        bal > 0 ? window.AppUtils.formatRs(bal) : "-",
+        Number(p.penalty_amount || 0) > 0 ? `${window.AppUtils.formatRs(p.penalty_amount)} (${p.delay_days || 0}d)` : "-",
+        p.payment_status || "Paid",
+        p.payment_date ? window.AppUtils.formatDate(p.payment_date) : "-",
+        p.rating || "-",
+        p.receipt_url || "-",
+      ];
+    });
+
+    doc.autoTable({
+      startY: 20,
+      head: [["#", "Name", "Type", "Mobile", "Room", "Amt Type", "Rent", "Paid", "Due", "Penalty", "Status", "Pay Date", "Rate", "Receipt URL"]],
+      body: ledgerRows.length ? ledgerRows : [["-", "No records", "-", "-", "-", "-", "-", "-", "-", "-", "-", "-", "-", "-"]],
+      styles: { fontSize: 6.4, cellPadding: 1.7, overflow: "linebreak" },
+      headStyles: { fillColor: [11, 44, 94], textColor: 255, fontStyle: "bold" },
+      alternateRowStyles: { fillColor: [248, 250, 252] },
+      margin: { left: 12, right: 12 },
+    });
+
+    return { doc, totalCollected: sum.totalCollected };
+  },
+
+  buildPaymentExcelPdf(entries, meta = {}) {
+    const { jsPDF } = window.jspdf;
+    const doc = new jsPDF({ orientation: "landscape", unit: "mm", format: "a3" });
+    const list = entries || [];
+    const month = meta.month || "2026-12";
+    const pgName = meta.pgName || "The Elite Stay PG";
+    const periodLabel = meta.periodLabel || window.AppUtils.getMonthLabel(month);
+    const sum = this.summarizePayments(list);
+
+    doc.setFillColor(20, 83, 45);
+    doc.roundedRect(12, 10, 396, 18, 3, 3, "F");
+    doc.setTextColor(255, 255, 255);
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(13);
+    doc.text(`${pgName} — Column-Wise Student Payment Excel Sheet (${periodLabel})`, 18, 18);
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(8.5);
+    doc.text(
+      `Workbook: Payment_Sheet_${month} | Entries: ${list.length} | Collected: ${window.AppUtils.formatRs(sum.totalCollected)} | Due: ${window.AppUtils.formatRs(sum.totalBalance)} | Penalty: ${window.AppUtils.formatRs(sum.totalPenalty)}`,
+      18,
+      24.5
+    );
+
+    const headRow = [
+      "S.No.", "Timestamp", "Email Address", "Student / Emp", "Full Name", "Mobile Number",
+      "Room No.", "Room Type", "Fee Month", "Monthly Rent", "Amount Type", "Amount Paid",
+      "Balance Due", "Penalty", "Delay Days", "Status", "Payment Date", "Payment Mode",
+      "Payment Screenshot / Receipt", "Rating",
+    ];
+
+    const bodyRows = list.map((p, idx) => {
+      const bal = Math.max(0, Number(p.monthly_rent || 0) - Number(p.amount_paid || 0));
+      return [
+        idx + 1,
+        window.AppUtils.formatDateTime(p.payment_timestamp),
+        p.email || "-",
+        p.resident_type || "Student",
+        p.full_name || "-",
+        p.mobile_number || "-",
+        p.room_number || "-",
+        p.room_type || "-",
+        p.fee_month_label || month,
+        Number(p.monthly_rent || 0).toLocaleString("en-IN"),
+        p.amount_type || "Monthly Rent",
+        Number(p.amount_paid || 0).toLocaleString("en-IN"),
+        bal > 0 ? bal.toLocaleString("en-IN") : "0",
+        Number(p.penalty_amount || 0).toLocaleString("en-IN"),
+        p.delay_days || 0,
+        p.payment_status || "Paid",
+        p.payment_date || "-",
+        p.payment_mode || "-",
+        p.receipt_url || "-",
+        p.rating || "-",
+      ];
+    });
+
+    const totalRow = [
+      "TOTAL", `${list.length} Rows`, "-", "-", "-", "-", "-", "-", "-",
+      sum.expectedRent.toLocaleString("en-IN"), "-",
+      sum.totalCollected.toLocaleString("en-IN"),
+      sum.totalBalance.toLocaleString("en-IN"),
+      sum.totalPenalty.toLocaleString("en-IN"),
+      "-", `${sum.paidCount} Paid / ${sum.partialCount + sum.unpaidCount} Due`, "-", "-", "-",
+      `${sum.avgRating}/5`,
+    ];
+
+    doc.autoTable({
+      startY: 32,
+      head: [headRow],
+      body: [...(bodyRows.length ? bodyRows : [["-", "No records", "-", "-", "-", "-", "-", "-", "-", "0", "-", "0", "0", "0", "0", "-", "-", "-", "-", "-"]]), totalRow],
+      theme: "grid",
+      styles: { fontSize: 6.4, cellPadding: 1.6, overflow: "linebreak", lineColor: [203, 213, 225], lineWidth: 0.2 },
+      headStyles: { fillColor: [22, 101, 52], textColor: 255, fontStyle: "bold" },
+      alternateRowStyles: { fillColor: [240, 253, 244] },
+      didParseCell(data) {
+        if (data.section === "body" && data.row.index === bodyRows.length) {
+          data.cell.styles.fillColor = [254, 243, 199];
+          data.cell.styles.fontStyle = "bold";
+          data.cell.styles.textColor = [15, 23, 42];
+        }
+      },
+      margin: { left: 12, right: 12 },
+    });
+
+    return { doc, totalCollected: sum.totalCollected };
+  },
+
+  downloadPaymentReportPdf(entries, meta = {}) {
+    if (window.AppState.role !== "admin") {
+      window.AppNotifications.showToast("Admin Only", "Only Admin can download Payment PDF.", "warning");
+      return;
+    }
+    const { doc } = this.buildPaymentReportPdf(entries, meta);
+    const fileTag = String(meta.fileTag || meta.month || "report").replace(/[^a-zA-Z0-9_-]/g, "_");
+    doc.save(`EliteStay-Payment-Report-${fileTag}.pdf`);
+    window.AppNotifications.showToast("Payment PDF Saved", "Payment report PDF downloaded.", "success");
+  },
+
+  downloadDetailedPaymentReportPdf(entries, meta = {}) {
+    if (window.AppState.role !== "admin") {
+      window.AppNotifications.showToast("Admin Only", "Only Admin can download Detailed Payment PDF.", "warning");
+      return;
+    }
+    const { doc } = this.buildDetailedPaymentReportPdf(entries, meta);
+    const fileTag = String(meta.fileTag || meta.month || "report").replace(/[^a-zA-Z0-9_-]/g, "_");
+    doc.save(`EliteStay-Detailed-Payment-Report-${fileTag}.pdf`);
+    window.AppNotifications.showToast("Detailed PDF Saved", "Complete Payment PDF downloaded.", "success");
+  },
+
+  downloadPaymentExcelPdf(entries, meta = {}) {
+    if (window.AppState.role !== "admin") {
+      window.AppNotifications.showToast("Admin Only", "Only Admin can download Payment Excel PDF.", "warning");
+      return;
+    }
+    const { doc } = this.buildPaymentExcelPdf(entries, meta);
+    const fileTag = String(meta.fileTag || meta.month || "sheet").replace(/[^a-zA-Z0-9_-]/g, "_");
+    doc.save(`EliteStay-Payment-ExcelSheet-${fileTag}.pdf`);
+    window.AppNotifications.showToast("Excel Sheet PDF Saved", "Column-wise Payment Excel PDF downloaded.", "success");
+  },
+
+  async syncMonthlyPaymentPdfBackup(month, allMonthPayments, pgName, triggerEvent = "auto_sync") {
+    if (window.AppState.role !== "admin") return null;
+    try {
+      const mLabel = `${window.AppUtils.getMonthLabel(month)} (Full Month)`;
+      const { doc: normalDoc, totalCollected } = this.buildPaymentReportPdf(allMonthPayments, {
+        month,
+        pgName,
+        periodLabel: mLabel,
+      });
+      const { doc: excelDoc } = this.buildPaymentExcelPdf(allMonthPayments, {
+        month,
+        pgName,
+        periodLabel: mLabel,
+      });
+
+      const [resNormal, resExcel] = await Promise.all([
+        window.apiFetch("/api/backups", {
+          method: "POST",
+          body: JSON.stringify({
+            module: "payments",
+            reportType: "normal",
+            billingMonth: month,
+            recordCount: allMonthPayments.length,
+            totalMonthlyRent: totalCollected,
+            triggerEvent: `${triggerEvent}_normal`,
+            base64Pdf: normalDoc.output("datauristring"),
+          }),
+        }),
+        window.apiFetch("/api/backups", {
+          method: "POST",
+          body: JSON.stringify({
+            module: "payments",
+            reportType: "excel",
+            billingMonth: month,
+            recordCount: allMonthPayments.length,
+            totalMonthlyRent: totalCollected,
+            triggerEvent: `${triggerEvent}_excel`,
+            base64Pdf: excelDoc.output("datauristring"),
+          }),
+        }),
+      ]);
+
+      const added = [resExcel?.backup, resNormal?.backup].filter(Boolean);
+      if (added.length > 0) {
+        const addedIds = new Set(added.map((x) => x.id));
+        window.AppState.backups = [
+          ...added,
+          ...(window.AppState.backups || []).filter((b) => !addedIds.has(b.id)),
+        ];
+      }
+      return resNormal?.backup || resExcel?.backup || null;
+    } catch (err) {
+      console.warn("Payment PDF backup skipped:", err.message);
+      return null;
+    }
+  },
+
+  downloadPaymentReportImage(entries, meta = {}) {
+    if (window.AppState.role !== "admin") {
+      window.AppNotifications.showToast("Admin Only", "Only Admin can download Owner Payment PNG.", "warning");
+      return;
+    }
+    const list = entries || [];
+    const pgName = meta.pgName || "The Elite Stay PG";
+    const periodLabel = meta.periodLabel || window.AppUtils.getMonthLabel(meta.month || "2026-12");
+    const sum = this.summarizePayments(list);
+
+    const rowHeight = 52;
+    const tableHeaderH = 76;
+    const tableBodyH = Math.max(1, list.length) * rowHeight;
+    const footerH = 220;
+    const W = 1860;
+    const H = 180 + tableHeaderH + tableBodyH + 30 + footerH + 36;
+
+    const canvas = document.createElement("canvas");
+    canvas.width = W;
+    canvas.height = H;
+    const ctx = canvas.getContext("2d");
+
+    const fitText = (text, maxW) => {
+      let s = String(text || "");
+      if (ctx.measureText(s).width <= maxW) return s;
+      while (s.length > 2 && ctx.measureText(s + "...").width > maxW) s = s.slice(0, -1);
+      return s + "...";
+    };
+
+    const drawCell = (text, x, y, w, h, align, font, color) => {
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(x + 4, y + 2, Math.max(4, w - 8), Math.max(4, h - 4));
+      ctx.clip();
+      ctx.font = font;
+      ctx.fillStyle = color;
+      const pad = 10;
+      const s = fitText(text, Math.max(20, w - pad * 2));
+      const ty = y + h / 2 + 6;
+      if (align === "right") {
+        ctx.textAlign = "right";
+        ctx.fillText(s, x + w - pad, ty);
+      } else if (align === "left") {
+        ctx.textAlign = "left";
+        ctx.fillText(s, x + pad, ty);
+      } else {
+        ctx.textAlign = "center";
+        ctx.fillText(s, x + w / 2, ty);
+      }
+      ctx.restore();
+    };
+
+    ctx.fillStyle = "#f4f7fb";
+    ctx.fillRect(0, 0, W, H);
+
+    ctx.fillStyle = "#0a2a5c";
+    ctx.fillRect(0, 0, W, 152);
+    ctx.fillStyle = "#f59e0b";
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(136, 0);
+    ctx.quadraticCurveTo(64, 82, 0, 152);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.fillStyle = "#ffffff";
+    ctx.font = "bold 32px sans-serif";
+    ctx.textAlign = "left";
+    ctx.fillText(fitText(pgName, 440), 145, 70);
+    ctx.fillStyle = "#cbd5e1";
+    ctx.font = "19px sans-serif";
+    ctx.fillText("PG Rent & Fee Collection", 145, 106);
+
+    ctx.fillStyle = "#ffffff";
+    ctx.font = "bold 42px sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText("Owner Payment Report", W / 2, 60);
+
+    const pillW = Math.min(520, Math.max(380, ctx.measureText(periodLabel).width + 90));
+    ctx.fillStyle = "#fbbf24";
+    ctx.beginPath();
+    ctx.roundRect(W / 2 - pillW / 2, 82, pillW, 46, 23);
+    ctx.fill();
+    ctx.fillStyle = "#0f172a";
+    ctx.font = "bold 21px sans-serif";
+    ctx.fillText(fitText(periodLabel, pillW - 36), W / 2, 112);
+
+    ctx.fillStyle = "#ffffff";
+    ctx.beginPath();
+    ctx.roundRect(W - 365, 44, 325, 64, 18);
+    ctx.fill();
+    ctx.fillStyle = "#0a2a5c";
+    ctx.font = "bold 22px sans-serif";
+    ctx.fillText(`Paid: ${sum.paidCount} | Due: ${sum.partialCount + sum.unpaidCount}`, W - 365 + 162, 84);
+
+    const tableX = 36;
+    const tableY = 178;
+    const cols = [
+      { title: "S.No.", w: 66, align: "center" },
+      { title: "Resident Name", w: 260, align: "left" },
+      { title: "Mobile", w: 165, align: "center" },
+      { title: "Room", w: 185, align: "center" },
+      { title: "Monthly Rent", w: 160, align: "right" },
+      { title: "Amount Paid", w: 165, align: "right", isPaid: true },
+      { title: "Balance Due", w: 155, align: "right" },
+      { title: "Penalty", w: 145, align: "right" },
+      { title: "Status", w: 145, align: "center" },
+      { title: "Mode / Date", w: 242, align: "center" },
+    ];
+    const tableW = cols.reduce((s, c) => s + c.w, 0);
+
+    ctx.fillStyle = "#ffffff";
+    ctx.strokeStyle = "#cbd5e1";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.roundRect(tableX, tableY, tableW, tableHeaderH + tableBodyH, 14);
+    ctx.fill();
+    ctx.stroke();
+
+    let cx = tableX;
+    for (const col of cols) {
+      ctx.fillStyle = col.isPaid ? "#fde68a" : "#0b2e63";
+      ctx.fillRect(cx, tableY, col.w, tableHeaderH);
+      drawCell(col.title, cx, tableY, col.w, tableHeaderH, "center", "bold 17px sans-serif", col.isPaid ? "#0f172a" : "#ffffff");
+      cx += col.w;
+    }
+
+    for (let r = 0; r < list.length; r++) {
+      const p = list[r];
+      const ry = tableY + tableHeaderH + r * rowHeight;
+      const bal = Math.max(0, Number(p.monthly_rent || 0) - Number(p.amount_paid || 0));
+      const vals = [
+        String(r + 1),
+        p.full_name || "-",
+        p.mobile_number || "-",
+        `${p.room_number || "-"} (${p.room_type || "-"})`,
+        `₹${Number(p.monthly_rent || 0).toLocaleString("en-IN")}`,
+        `₹${Number(p.amount_paid || 0).toLocaleString("en-IN")}`,
+        bal > 0 ? `₹${bal.toLocaleString("en-IN")}` : "-",
+        Number(p.penalty_amount || 0) > 0 ? `₹${Number(p.penalty_amount).toLocaleString("en-IN")}` : "-",
+        p.payment_status || "Paid",
+        `${p.payment_mode || "-"} • ${p.payment_date ? window.AppUtils.formatDate(p.payment_date) : "Unpaid"}`,
+      ];
+
+      cx = tableX;
+      for (let c = 0; c < cols.length; c++) {
+        const col = cols[c];
+        ctx.fillStyle = col.isPaid ? "#fef3c7" : r % 2 === 1 ? "#f8fafc" : "#ffffff";
+        ctx.fillRect(cx, ry, col.w, rowHeight);
+        ctx.strokeStyle = "#e2e8f0";
+        ctx.strokeRect(cx, ry, col.w, rowHeight);
+        const textCol = c === 8 && p.payment_status !== "Paid" ? "#dc2626" : "#0f172a";
+        drawCell(vals[c], cx, ry, col.w, rowHeight, col.align, col.isPaid || c === 8 ? "bold 16px sans-serif" : "15px sans-serif", textCol);
+        cx += col.w;
+      }
+    }
+
+    // Bottom 3 Cards: Total Collected | Pending & Penalty | Status Count
+    const footY = tableY + tableHeaderH + tableBodyH + 30;
+    const gap = 22;
+    const cardW = Math.floor((tableW - gap * 2) / 3);
+    const cards = [
+      { title: "Total Collected Rent", val: `₹${sum.totalCollected.toLocaleString("en-IN")}`, sub: `Expected: ₹${sum.expectedRent.toLocaleString("en-IN")}`, bg: "#fde68a" },
+      { title: "Pending Due & Penalty", val: `₹${(sum.totalBalance + sum.totalPenalty).toLocaleString("en-IN")}`, sub: `Due: ₹${sum.totalBalance.toLocaleString("en-IN")} | Penalty: ₹${sum.totalPenalty.toLocaleString("en-IN")}`, bg: "#ffffff" },
+      { title: "Status & Avg Rating", val: `${sum.paidCount} Paid / ${sum.partialCount + sum.unpaidCount} Due`, sub: `Average Rating: ${sum.avgRating} / 5 ★`, bg: "#ffffff" },
+    ];
+
+    cards.forEach((card, i) => {
+      const fx = tableX + i * (cardW + gap);
+      ctx.fillStyle = card.bg;
+      ctx.strokeStyle = "#0a2a5c";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.roundRect(fx, footY, cardW, footerH, 18);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = "#0a2a5c";
+      ctx.beginPath();
+      ctx.roundRect(fx, footY, cardW, 54, [16, 16, 0, 0]);
+      ctx.fill();
+      drawCell(card.title, fx, footY, cardW, 54, "center", "bold 22px sans-serif", "#ffffff");
+      drawCell(card.val, fx, footY + 66, cardW, 74, "center", "bold 40px sans-serif", "#0a2a5c");
+      drawCell(card.sub, fx, footY + 144, cardW, 46, "center", "bold 18px sans-serif", "#475569");
+    });
+
+    canvas.toBlob((blob) => {
+      if (!blob) return;
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      const fileTag = String(meta.fileTag || meta.month || "report").replace(/[^a-zA-Z0-9_-]/g, "_");
+      a.href = url;
+      a.download = `EliteStay-Payment-Report-${fileTag}.png`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 4000);
+      window.AppNotifications.showToast("Payment PNG Saved", "Owner Payment Report PNG downloaded.", "success");
+    }, "image/png");
+  },
 };

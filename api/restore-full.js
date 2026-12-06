@@ -33,9 +33,10 @@ module.exports = async function handler(req, res) {
     const mode = body?.mode === "replace" ? "replace" : "merge";
     const incomingProfiles = Array.isArray(body?.profiles) ? body.profiles : [];
     const incomingExpenses = Array.isArray(body?.expenses) ? body.expenses : [];
+    const incomingPayments = Array.isArray(body?.payments) ? body.payments : [];
     const incomingSettings = body?.settings || null;
 
-    if (incomingProfiles.length === 0 && incomingExpenses.length === 0 && !incomingSettings) {
+    if (incomingProfiles.length === 0 && incomingExpenses.length === 0 && incomingPayments.length === 0 && !incomingSettings) {
       return sendJson(res, 400, { error: "Backup file contains no records or settings to restore." });
     }
 
@@ -60,6 +61,12 @@ module.exports = async function handler(req, res) {
       }
       if (incomingSettings.expense_owners !== undefined) {
         settingsUpdate.expense_owners = incomingSettings.expense_owners;
+      }
+      if (incomingSettings.payment_due_day !== undefined) {
+        settingsUpdate.payment_due_day = Number(incomingSettings.payment_due_day || 5);
+      }
+      if (incomingSettings.payment_penalty_per_day !== undefined) {
+        settingsUpdate.payment_penalty_per_day = Number(incomingSettings.payment_penalty_per_day || 100);
       }
       await supabase.from("mgmt_settings").update(settingsUpdate).eq("owner_id", userId);
     }
@@ -222,11 +229,79 @@ module.exports = async function handler(req, res) {
       }
     }
 
+    // Restore Payments cleanly (if present in backup)
+    let insertedPayments = 0;
+    if (incomingPayments.length > 0 || mode === "replace") {
+      let existingPayKeys = new Set();
+      if (mode === "merge") {
+        const { data: pyRows } = await supabase
+          .from("mgmt_payments")
+          .select("billing_month, full_name, mobile_number, amount_type")
+          .eq("owner_id", userId);
+        existingPayKeys = new Set(
+          (pyRows || []).map(
+            (r) => `${r.billing_month}|${String(r.full_name).trim().toLowerCase()}|${String(r.mobile_number).trim()}|${String(r.amount_type || "")}`
+          )
+        );
+      } else {
+        await supabase.from("mgmt_payments").delete().eq("owner_id", userId);
+      }
+
+      const payInsertRows = [];
+      for (const pItem of incomingPayments) {
+        const bm = /^\d{4}-\d{2}$/.test(String(pItem?.billing_month || ""))
+          ? String(pItem.billing_month)
+          : "2026-12";
+        const fName = String(pItem?.full_name || "").trim();
+        const mob = String(pItem?.mobile_number || "").trim();
+        if (!fName || !mob) continue;
+        const aType = String(pItem?.amount_type || "Monthly Rent");
+        const key = `${bm}|${fName.toLowerCase()}|${mob}|${aType}`;
+        if (mode === "merge" && existingPayKeys.has(key)) continue;
+        existingPayKeys.add(key);
+
+        payInsertRows.push({
+          owner_id: userId,
+          billing_month: bm,
+          payment_timestamp: pItem?.payment_timestamp ? new Date(pItem.payment_timestamp).toISOString() : new Date().toISOString(),
+          email: String(pItem?.email || "").trim(),
+          resident_type: pItem?.resident_type === "Employee" ? "Employee" : "Student",
+          full_name: fName,
+          mobile_number: mob,
+          room_number: String(pItem?.room_number || "").trim(),
+          room_type: String(pItem?.room_type || "Three sharing").trim(),
+          fee_month_label: String(pItem?.fee_month_label || "").trim(),
+          monthly_rent: num(pItem?.monthly_rent),
+          amount_type: aType,
+          amount_paid: num(pItem?.amount_paid),
+          payment_date: cleanDate(pItem?.payment_date),
+          due_date: cleanDate(pItem?.due_date) || `${bm}-05`,
+          payment_mode: String(pItem?.payment_mode || "UPI"),
+          payment_status: String(pItem?.payment_status || "Paid"),
+          penalty_amount: num(pItem?.penalty_amount),
+          penalty_per_day: num(pItem?.penalty_per_day || 100),
+          delay_days: Math.max(0, Math.floor(Number(pItem?.delay_days || 0))),
+          receipt_url: String(pItem?.receipt_url || "").trim(),
+          rating: Math.min(5, Math.max(0, Number(pItem?.rating || 0))),
+          notes: String(pItem?.notes || "").trim(),
+          is_favorite: Boolean(pItem?.is_favorite),
+          updated_at: new Date().toISOString(),
+        });
+      }
+
+      for (let i = 0; i < payInsertRows.length; i += 50) {
+        const chunk = payInsertRows.slice(i, i + 50);
+        const { error: pyInsErr } = await supabase.from("mgmt_payments").insert(chunk);
+        if (pyInsErr) return sendJson(res, 500, { error: pyInsErr.message });
+        insertedPayments += chunk.length;
+      }
+    }
+
     await supabase.from("mgmt_notifications").insert({
       owner_id: userId,
       billing_month: "",
       title: "Backup Restored Successfully",
-      message: `Restored ${inserted} profile(s) & ${insertedExpenses} expense(s) (${mode} mode, ${skipped} skipped).`,
+      message: `Restored ${inserted} profile(s), ${insertedPayments} payment(s) & ${insertedExpenses} expense(s) (${mode} mode, ${skipped} skipped).`,
       target_role: "admin",
       category: "backup",
     });
@@ -235,6 +310,7 @@ module.exports = async function handler(req, res) {
       ok: true,
       mode,
       inserted,
+      insertedPayments,
       insertedExpenses,
       skipped,
     });

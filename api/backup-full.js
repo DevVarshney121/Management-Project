@@ -18,10 +18,10 @@ module.exports = async function handler(req, res) {
   try {
     const { supabase, userId } = await signInStatelessAdmin();
 
-    const [settingsRes, profilesRes, expensesRes, notifRes, backupsRes] = await Promise.all([
+    const [settingsRes, profilesRes, expensesRes, paymentsRes, notifRes, backupsRes] = await Promise.all([
       supabase
         .from("mgmt_settings")
-        .select("pg_name, owner_phone, client_phone, whatsapp_mode, google_backup_webhook, expense_columns, expense_owners")
+        .select("pg_name, owner_phone, client_phone, whatsapp_mode, google_backup_webhook, expense_columns, expense_owners, payment_due_day, payment_penalty_per_day")
         .eq("owner_id", userId)
         .maybeSingle(),
       supabase
@@ -39,6 +39,13 @@ module.exports = async function handler(req, res) {
         .order("expense_date", { ascending: true })
         .order("id", { ascending: true }),
       supabase
+        .from("mgmt_payments")
+        .select("*")
+        .eq("owner_id", userId)
+        .order("billing_month", { ascending: true })
+        .order("payment_timestamp", { ascending: true })
+        .order("id", { ascending: true }),
+      supabase
         .from("mgmt_notifications")
         .select("billing_month, title, message, target_role, category, created_at")
         .eq("owner_id", userId)
@@ -53,19 +60,20 @@ module.exports = async function handler(req, res) {
     ]);
 
     const firstErr =
-      settingsRes.error || profilesRes.error || expensesRes.error || notifRes.error || backupsRes.error;
+      settingsRes.error || profilesRes.error || expensesRes.error || paymentsRes.error || notifRes.error || backupsRes.error;
     if (firstErr) {
       return sendJson(res, 500, { error: firstErr.message });
     }
 
     return sendJson(res, 200, {
       ok: true,
-      backupVersion: "1.1",
+      backupVersion: "1.2",
       project: "The Elite Stay PG — Management Project",
       exportedAt: new Date().toISOString(),
       settings: settingsRes.data || {},
       profiles: profilesRes.data || [],
       expenses: expensesRes.data || [],
+      payments: paymentsRes.data || [],
       notifications: notifRes.data || [],
       pdfBackups: backupsRes.data || [],
     });

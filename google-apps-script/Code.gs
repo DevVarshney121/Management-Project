@@ -120,6 +120,34 @@ function doPost(e) {
       expSheet.getRange(1, 1, 1, expHeaders.length).setFontWeight("bold").setBackground("#0b2c5e").setFontColor("#ffffff");
     }
 
+    // Also sync Payments sheet (exact Student Payment Excel columns)
+    var payments = payload.payments || [];
+    if (payments.length > 0) {
+      var paySheet = ss.getSheetByName("Backup_Payments") || ss.insertSheet("Backup_Payments");
+      paySheet.clearContents();
+      var payHeaders = [
+        "Billing Month", "Timestamp", "Email Address", "Student or Employee", "Full Name",
+        "Mobile Number", "Room Number", "Room Type", "Fee Month", "Monthly Rent",
+        "Amount Type", "Amount Paid", "Balance Due", "Penalty", "Delay Days",
+        "Status", "Payment Date", "Due Date", "Payment Mode", "Payment Screenshot / Receipt", "Rating", "Notes"
+      ];
+      var payRows = [payHeaders];
+      for (var pIdx = 0; pIdx < payments.length; pIdx++) {
+        var py = payments[pIdx];
+        var bal = Math.max(0, Number(py.monthly_rent || 0) - Number(py.amount_paid || 0));
+        payRows.push([
+          py.billing_month || "", py.payment_timestamp || "", py.email || "", py.resident_type || "",
+          py.full_name || "", py.mobile_number || "", py.room_number || "", py.room_type || "",
+          py.fee_month_label || "", Number(py.monthly_rent || 0), py.amount_type || "",
+          Number(py.amount_paid || 0), bal, Number(py.penalty_amount || 0), Number(py.delay_days || 0),
+          py.payment_status || "", py.payment_date || "", py.due_date || "", py.payment_mode || "",
+          py.receipt_url || "", Number(py.rating || 0), py.notes || ""
+        ]);
+      }
+      paySheet.getRange(1, 1, payRows.length, payHeaders.length).setValues(payRows);
+      paySheet.getRange(1, 1, 1, payHeaders.length).setFontWeight("bold").setBackground("#1d4ed8").setFontColor("#ffffff");
+    }
+
     return ContentService
       .createTextOutput(JSON.stringify({ ok: true, rows: profiles.length }))
       .setMimeType(ContentService.MimeType.JSON);

@@ -1,0 +1,1783 @@
+/* ==========================================================================
+   PAYMENT MANAGEMENT MODULE (PAID / UNPAID / DELAY PENALTY / 1-CLICK WHATSAPP / TWO-MONTH COMPARE)
+   - Matches Student Payment Sheet columns:
+     Timestamp, Email, Student/Employee, Full Name, Mobile Number, Room Number,
+     Room Type, Fee Month, Monthly Rent, Amount Type, Amount Paid, Payment Date,
+     Payment Mode, Payment Screenshot / Receipt, Rating
+   - Includes Delay Days & Auto Penalty Rules + Pre-Month 2-Day Reminder Alert
+   - Includes 1-Click WhatsApp & App Notification Composer (Paid / Unpaid / Penalty / Pre-Month / Custom)
+   - Includes Client Data Guide, Receipt Gallery & Detailed Two-Month Payment Comparison
+   - PNG + Normal PDF + Detailed PDF + A3 Excel Sheet PDF + Cloud Vault: Strictly Admin-Only
+   ========================================================================== */
+
+window.AppPayments = {
+  monthCompareCache: {},
+  compareLoadingMonths: new Set(),
+
+  getStatusBadgeClass(status) {
+    if (status === "Paid") return "pill-emerald";
+    if (status === "Partial") return "pill-amber";
+    if (status === "Overdue") return "pill-rose";
+    return "pill-indigo";
+  },
+
+  getFilteredPayments(list) {
+    const f = window.AppState.paymentFilters;
+    const q = f.search.trim().toLowerCase();
+
+    const filtered = (list || []).filter((p) => {
+      if (f.favoritesOnly && !p.is_favorite) return false;
+      if (f.status === "pending_any") {
+        if (p.payment_status === "Paid") return false;
+      } else if (f.status !== "all" && p.payment_status !== f.status) {
+        return false;
+      }
+      if (f.residentType !== "all" && p.resident_type !== f.residentType) return false;
+      if (f.roomType !== "all" && p.room_type !== f.roomType) return false;
+      if (f.paymentMode !== "all" && p.payment_mode !== f.paymentMode) return false;
+      if (f.amountType !== "all" && p.amount_type !== f.amountType) return false;
+
+      if (q) {
+        const hay = [
+          p.full_name,
+          p.mobile_number,
+          p.room_number,
+          p.room_type,
+          p.email,
+          p.amount_type,
+          p.payment_status,
+          p.notes,
+        ]
+          .join(" ")
+          .toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+
+    filtered.sort((a, b) => {
+      if (f.sortBy === "pending_desc") {
+        const balA = Math.max(0, Number(a.monthly_rent || 0) - Number(a.amount_paid || 0)) + Number(a.penalty_amount || 0);
+        const balB = Math.max(0, Number(b.monthly_rent || 0) - Number(b.amount_paid || 0)) + Number(b.penalty_amount || 0);
+        return balB - balA || b.id - a.id;
+      }
+      if (f.sortBy === "name") return String(a.full_name || "").localeCompare(String(b.full_name || ""));
+      if (f.sortBy === "room") return String(a.room_number || "").localeCompare(String(b.room_number || ""));
+      if (f.sortBy === "rating_desc") return Number(b.rating || 0) - Number(a.rating || 0);
+      return String(b.payment_timestamp || "").localeCompare(String(a.payment_timestamp || "")) || b.id - a.id;
+    });
+
+    return filtered;
+  },
+
+  render() {
+    const container = document.getElementById("tab-payments");
+    if (!container) return;
+
+    const isAdmin = window.AppState.role === "admin";
+    const isTableMode = window.AppState.paymentViewMode === "table";
+    const month = window.AppState.month;
+    const monthLabel = window.AppUtils.getMonthLabel(month);
+    const allMonthPayments = window.AppState.payments || [];
+    const filtered = this.getFilteredPayments(allMonthPayments);
+    const f = window.AppState.paymentFilters;
+    const settings = window.AppState.settings || {};
+
+    this.monthCompareCache[month] = allMonthPayments;
+    if (!window.AppState.payCompareMonthA) window.AppState.payCompareMonthA = month;
+    if (!window.AppState.payCompareMonthB) window.AppState.payCompareMonthB = month === "2026-12" ? "2027-01" : "2026-12";
+
+    const payBackups = (window.AppState.backups || []).filter(
+      (b) => b.billing_month === month && b.module === "payments"
+    );
+    const visibleLimit = window.AppState.paymentVaultLimit || 5;
+    const visibleBackups = payBackups.slice(0, visibleLimit);
+
+    const sum = window.AppExport.summarizePayments(allMonthPayments);
+    const filteredSum = window.AppExport.summarizePayments(filtered);
+    const pendingList = allMonthPayments.filter((p) => p.payment_status !== "Paid");
+    const savedCount = allMonthPayments.filter((p) => Boolean(p.is_favorite)).length;
+    const colRate = sum.expectedRent > 0 ? Math.round((sum.totalCollected / sum.expectedRent) * 100) : 0;
+
+    container.innerHTML = `
+      <!-- Top Header, Mode Switch & Admin Exports Bar -->
+      <div class="glass-card p-3 mb-3">
+        <div class="d-flex align-items-center justify-content-between gap-2 flex-wrap">
+          <div class="d-flex align-items-center gap-2 flex-wrap">
+            <h2 class="h6 fw-bold mb-0"><i class="bi bi-wallet2 text-accent me-1"></i>Payment Reports</h2>
+            <span class="pill-badge pill-emerald">${window.AppUtils.escapeHtml(monthLabel)}</span>
+          </div>
+
+          <div class="d-flex align-items-center gap-2 flex-wrap">
+            <div class="view-mode-switch">
+              <button type="button" class="view-mode-btn ${!isTableMode ? "active" : ""}" data-pay-view="cards">
+                <i class="bi bi-grid-1x2-fill me-1"></i>Analytics
+              </button>
+              <button type="button" class="view-mode-btn ${isTableMode ? "active" : ""}" data-pay-view="table">
+                <i class="bi bi-table me-1"></i>Quick View
+              </button>
+            </div>
+
+            <button type="button" id="togglePaySavedBtn" class="btn btn-glass-soft btn-sm fav-btn px-2 py-1 ${f.favoritesOnly ? "is-saved" : ""}">
+              <i class="bi ${f.favoritesOnly ? "bi-bookmark-fill" : "bi-bookmark"} me-1"></i>Saved (${savedCount})
+            </button>
+
+            ${
+              isAdmin
+                ? `
+                <button type="button" id="dlPayPngBtn" class="btn btn-glass-dark btn-sm px-2 py-1" title="Admin Only: Payment PNG Infographic">
+                  <i class="bi bi-image-fill me-1"></i>Report PNG
+                </button>
+                <button type="button" id="dlPayPdfBtn" class="btn btn-glass-soft btn-sm px-2 py-1" title="Admin Only: Normal Payment PDF">
+                  <i class="bi bi-file-earmark-pdf-fill text-danger me-1"></i>Report PDF
+                </button>
+                <button type="button" id="dlPayDetailedPdfBtn" class="btn btn-glass-soft btn-sm px-2 py-1" title="Admin Only: Complete All-Sections Detailed PDF">
+                  <i class="bi bi-journal-richtext text-primary me-1"></i>Detailed PDF
+                </button>
+                <button type="button" id="dlPayExcelPdfBtn" class="btn btn-glass-soft btn-sm px-2 py-1" title="Admin Only: A3 Column-Wise Excel Sheet PDF">
+                  <i class="bi bi-file-earmark-spreadsheet-fill text-success me-1"></i>Excel Sheet PDF
+                </button>
+                <button type="button" id="openPayReminderHubBtn" class="btn btn-glass-emerald btn-sm px-2 py-1" title="1-Click WhatsApp & App Notifications">
+                  <i class="bi bi-whatsapp me-1"></i>Reminders (${pendingList.length})
+                </button>
+                <button type="button" id="addPaymentBtn" class="btn btn-glass-emerald btn-sm px-3 py-1">
+                  <i class="bi bi-plus-lg me-1"></i>Add Payment
+                </button>
+              `
+                : ""
+            }
+          </div>
+        </div>
+
+        <!-- Status Pill Filter Strip -->
+        <div class="d-flex align-items-center justify-content-between gap-2 flex-wrap mt-3 pt-2 border-top border-secondary-subtle">
+          <div class="d-flex align-items-center gap-1 flex-wrap">
+            ${[
+              ["all", `All (${allMonthPayments.length})`],
+              ["Paid", `Paid (${sum.paidCount})`],
+              ["Partial", `Partial (${sum.partialCount})`],
+              ["pending_any", `Unpaid / Delayed (${sum.partialCount + sum.unpaidCount})`],
+            ]
+              .map(
+                ([val, lbl]) => `
+              <button type="button" class="btn btn-sm ${f.status === val ? "btn-glass-emerald" : "btn-glass-soft"} py-1 px-2 pay-status-pill" data-status="${val}" style="font-size:11px;">
+                ${lbl}
+              </button>
+            `
+              )
+              .join("")}
+          </div>
+
+          ${
+            isAdmin
+              ? `<div class="d-flex align-items-center gap-1 flex-wrap">
+                  <button type="button" id="syncPayFromProfilesBtn" class="btn btn-glass-soft btn-sm py-1 px-2" style="font-size:11px;" title="Auto-add Unpaid Rent entries for all active Profiles this month">
+                    <i class="bi bi-people-fill text-primary me-1"></i>Sync Profiles
+                  </button>
+                  <button type="button" id="applyPayPenaltiesBtn" class="btn btn-glass-soft btn-sm py-1 px-2" style="font-size:11px;" title="Auto-calculate delay days & penalty for Unpaid residents">
+                    <i class="bi bi-calculator text-warning me-1"></i>Calc Penalty (₹${Number(settings.payment_penalty_per_day || 100)}/d)
+                  </button>
+                  <button type="button" id="payPenaltySettingsBtn" class="btn btn-glass-soft btn-sm py-1 px-2" style="font-size:11px;" title="Configure Due Day & Daily Late Penalty">
+                    <i class="bi bi-sliders"></i>
+                  </button>
+                </div>`
+              : ""
+          }
+        </div>
+      </div>
+
+      ${
+        isAdmin
+          ? `
+          <!-- 1-CLICK WHATSAPP & 2-DAY PRE-MONTH REMINDER BAR -->
+          <div class="glass-card p-3 mb-3 border border-success-subtle">
+            <div class="d-flex align-items-center justify-content-between gap-2 flex-wrap">
+              <div>
+                <div class="fw-bold small"><i class="bi bi-bell-fill text-success me-1"></i>Smart Payment Reminder &amp; Penalty Control</div>
+                <div class="text-secondary" style="font-size:11px;">
+                  ${
+                    pendingList.length > 0
+                      ? `<strong class="text-danger">${pendingList.length} resident(s)</strong> pending/delayed • Due: <strong class="mono-num">${window.AppUtils.formatCurrency(sum.totalBalance)}</strong> + Penalty: <strong class="mono-num text-danger">${window.AppUtils.formatCurrency(sum.totalPenalty)}</strong>`
+                      : `All ${sum.paidCount} resident(s) PAID for ${window.AppUtils.escapeHtml(monthLabel)}! Send upcoming month (2-day prior) alert in 1 click.`
+                  }
+                </div>
+              </div>
+
+              <div class="d-flex align-items-center gap-2 flex-wrap">
+                <button type="button" id="preMonth2DayAlertBtn" class="btn btn-glass-dark btn-sm px-3 py-1" style="font-size:11px;">
+                  <i class="bi bi-calendar2-event-fill text-warning me-1"></i>2-Day New Month Alert
+                </button>
+                ${
+                  pendingList.length > 0
+                    ? `<button type="button" id="remindAllPendingBtn" class="btn btn-glass-emerald btn-sm px-3 py-1" style="font-size:11px;">
+                        <i class="bi bi-whatsapp me-1"></i>Remind Unpaid + Penalty (${pendingList.length})
+                      </button>`
+                    : ""
+                }
+              </div>
+            </div>
+          </div>
+        `
+          : ""
+      }
+
+      ${
+        !isTableMode
+          ? `
+          <!-- 4 Summary KPI Cards -->
+          <div class="kpi-grid mb-3">
+            <div class="glass-card p-3">
+              <div class="text-muted fw-bold" style="font-size:11px;">TOTAL COLLECTED</div>
+              <div class="fs-4 fw-bold mono-num text-accent mt-1">${window.AppUtils.formatCurrency(sum.totalCollected)}</div>
+              <div class="text-secondary" style="font-size:11px;">${sum.paidCount} Paid • ${colRate}% collection rate</div>
+            </div>
+            <div class="glass-card p-3">
+              <div class="text-muted fw-bold" style="font-size:11px;">EXPECTED RENT</div>
+              <div class="fs-4 fw-bold mono-num text-primary mt-1">${window.AppUtils.formatCurrency(sum.expectedRent)}</div>
+              <div class="text-secondary" style="font-size:11px;">${allMonthPayments.length} total entries</div>
+            </div>
+            <div class="glass-card p-3 pay-status-pill" data-status="pending_any" style="cursor:pointer;">
+              <div class="text-muted fw-bold" style="font-size:11px;">PENDING DUE BALANCE</div>
+              <div class="fs-4 fw-bold mono-num ${sum.totalBalance > 0 ? "text-danger" : "text-success"} mt-1">${window.AppUtils.formatCurrency(sum.totalBalance)}</div>
+              <div class="text-secondary" style="font-size:11px;">${sum.partialCount + sum.unpaidCount} Pending / Unpaid</div>
+            </div>
+            <div class="glass-card p-3">
+              <div class="text-muted fw-bold" style="font-size:11px;">LATE PENALTY &amp; RATING</div>
+              <div class="fs-5 fw-bold mono-num ${sum.totalPenalty > 0 ? "text-warning" : "text-accent"} mt-1">${window.AppUtils.formatCurrency(sum.totalPenalty)}</div>
+              <div class="text-secondary" style="font-size:11px;">Avg Rating: <strong class="text-warning">${sum.avgRating} ★</strong></div>
+            </div>
+          </div>
+
+          <!-- Charts + Admin Payment PDF Safety Vault -->
+          <div class="charts-grid mb-3">
+            <div class="glass-card p-3">
+              <div class="d-flex align-items-center justify-content-between mb-2">
+                <span class="fw-bold small"><i class="bi bi-pie-chart-fill text-accent me-1"></i>Paid vs Pending Split</span>
+                <span class="text-muted" style="font-size:10px;">${window.AppUtils.escapeHtml(monthLabel)}</span>
+              </div>
+              <div style="height:185px;"><canvas id="chartPaymentStatus"></canvas></div>
+            </div>
+
+            <div class="glass-card p-3">
+              <div class="d-flex align-items-center justify-content-between mb-2">
+                <span class="fw-bold small"><i class="bi bi-bar-chart-fill text-primary me-1"></i>Rent by Room Sharing</span>
+                <span class="text-muted" style="font-size:10px;">Collected Amount</span>
+              </div>
+              <div style="height:185px;"><canvas id="chartPaymentRooms"></canvas></div>
+            </div>
+
+            <div class="glass-card p-3">
+              <div class="d-flex align-items-center justify-content-between mb-2">
+                <span class="fw-bold small"><i class="bi bi-graph-up-arrow text-warning me-1"></i>Dec 2026 – Dec 2027 Rent Trend</span>
+                <span class="text-muted" style="font-size:10px;">Collected vs Expected</span>
+              </div>
+              <div style="height:180px;"><canvas id="chartPaymentMonthlyTrend"></canvas></div>
+            </div>
+
+            ${
+              isAdmin
+                ? `
+                <div class="glass-card p-3 d-flex flex-column justify-content-between">
+                  <div>
+                    <div class="d-flex align-items-center justify-content-between mb-2">
+                      <span class="fw-bold small"><i class="bi bi-shield-fill-check text-accent me-1"></i>Payment PDF Safety Vault</span>
+                      <span class="pill-badge pill-emerald" style="font-size:10px;">${payBackups.length} Saved</span>
+                    </div>
+                    <p class="text-secondary mb-2" style="font-size:11px;">
+                      Auto-saves <strong>Normal PDF + Excel Sheet PDF</strong> snapshots in cloud storage (showing latest ${Math.min(visibleLimit, payBackups.length || 5)}).
+                    </p>
+                    <div style="max-height:130px;overflow-y:auto;">
+                      ${
+                        visibleBackups.length === 0
+                          ? `<div class="glass-inset p-2 text-center text-muted" style="font-size:11px;">No payment PDF backup yet for ${window.AppUtils.escapeHtml(monthLabel)}.</div>`
+                          : visibleBackups
+                              .map((b) => {
+                                const isExcel = /excel/i.test(String(b.file_name || "") + " " + String(b.trigger_event || ""));
+                                return `
+                                  <div class="glass-inset px-2 py-1 mb-1 d-flex align-items-center justify-content-between gap-2" style="font-size:11px;">
+                                    <div class="text-truncate">
+                                      <span class="badge ${isExcel ? "bg-success" : "bg-primary"} me-1" style="font-size:9px;">${isExcel ? "Excel PDF" : "Normal PDF"}</span>
+                                      <strong>${b.record_count} Rows</strong> • ${window.AppUtils.formatDateTime(b.created_at)}
+                                    </div>
+                                    <a href="${b.download_url}" class="btn btn-sm btn-link text-accent fw-bold p-0 text-decoration-none">Download</a>
+                                  </div>
+                                `;
+                              })
+                              .join("")
+                      }
+                    </div>
+                    ${
+                      payBackups.length > 5
+                        ? `<div class="d-flex justify-content-center gap-2 mt-2">
+                            ${visibleLimit < payBackups.length ? `<button type="button" id="payVaultMoreBtn" class="btn btn-glass-soft btn-sm py-1 px-3" style="font-size:11px;">Show More (${payBackups.length - visibleLimit} left)</button>` : ""}
+                            ${visibleLimit > 5 ? `<button type="button" id="payVaultLessBtn" class="btn btn-glass-soft btn-sm py-1 px-3" style="font-size:11px;">Show Less</button>` : ""}
+                          </div>`
+                        : ""
+                    }
+                  </div>
+                  <button type="button" id="savePayBackupNowBtn" class="btn btn-glass-dark btn-sm w-100 mt-2 py-2">
+                    <i class="bi bi-cloud-arrow-up-fill me-1"></i>Save Monthly Payment PDF Backup
+                  </button>
+                </div>
+              `
+                : ""
+            }
+          </div>
+        `
+          : ""
+      }
+
+      <!-- Search & Multi-Filters -->
+      <div class="glass-card p-3 mb-3">
+        <div class="row g-2">
+          <div class="col-12 col-lg-4">
+            <div class="input-group input-group-sm">
+              <span class="input-group-text glass-input border-end-0"><i class="bi bi-search"></i></span>
+              <input type="text" id="paySearch" class="form-control glass-input border-start-0" value="${window.AppUtils.escapeHtml(f.search)}" placeholder="Search name, mobile, room, email..." />
+            </div>
+          </div>
+          <div class="col-6 col-sm-3 col-lg-2">
+            <select id="payStatusFilter" class="form-select form-select-sm glass-input w-100">
+              <option value="all" ${f.status === "all" ? "selected" : ""}>All Status</option>
+              <option value="Paid" ${f.status === "Paid" ? "selected" : ""}>Paid</option>
+              <option value="Partial" ${f.status === "Partial" ? "selected" : ""}>Partial</option>
+              <option value="Unpaid" ${f.status === "Unpaid" ? "selected" : ""}>Unpaid</option>
+              <option value="Overdue" ${f.status === "Overdue" ? "selected" : ""}>Overdue</option>
+            </select>
+          </div>
+          <div class="col-6 col-sm-3 col-lg-2">
+            <select id="payResTypeFilter" class="form-select form-select-sm glass-input w-100">
+              <option value="all" ${f.residentType === "all" ? "selected" : ""}>All Residents</option>
+              <option value="Student" ${f.residentType === "Student" ? "selected" : ""}>Student</option>
+              <option value="Employee" ${f.residentType === "Employee" ? "selected" : ""}>Employee</option>
+            </select>
+          </div>
+          <div class="col-6 col-sm-3 col-lg-2">
+            <select id="payRoomTypeFilter" class="form-select form-select-sm glass-input w-100">
+              <option value="all" ${f.roomType === "all" ? "selected" : ""}>All Rooms</option>
+              <option value="Single" ${f.roomType === "Single" ? "selected" : ""}>Single</option>
+              <option value="Two sharing" ${f.roomType === "Two sharing" ? "selected" : ""}>Two sharing</option>
+              <option value="Three sharing" ${f.roomType === "Three sharing" ? "selected" : ""}>Three sharing</option>
+              <option value="Four sharing" ${f.roomType === "Four sharing" ? "selected" : ""}>Four sharing</option>
+            </select>
+          </div>
+          <div class="col-6 col-sm-3 col-lg-2">
+            <select id="paySortBy" class="form-select form-select-sm glass-input w-100">
+              <option value="newest" ${f.sortBy === "newest" ? "selected" : ""}>Newest First</option>
+              <option value="pending_desc" ${f.sortBy === "pending_desc" ? "selected" : ""}>Due + Penalty High–Low</option>
+              <option value="room" ${f.sortBy === "room" ? "selected" : ""}>Room Number</option>
+              <option value="name" ${f.sortBy === "name" ? "selected" : ""}>Name (A–Z)</option>
+              <option value="rating_desc" ${f.sortBy === "rating_desc" ? "selected" : ""}>Rating High–Low</option>
+            </select>
+          </div>
+        </div>
+        <div class="d-flex align-items-center justify-content-between mt-2">
+          <button type="button" id="payResetFiltersBtn" class="btn btn-glass-soft btn-sm py-1 px-2" style="font-size:11px;">Reset Filters</button>
+          <span class="small fw-bold text-secondary">
+            Showing ${filtered.length} residents • Collected <strong class="text-accent mono-num">${window.AppUtils.formatCurrency(filteredSum.totalCollected)}</strong>
+          </span>
+        </div>
+      </div>
+
+      <!-- Cards View (With Show More Limit) OR Full Quick View Table -->
+      ${
+        filtered.length === 0
+          ? `
+          <div class="glass-card p-5 text-center mb-3">
+            <i class="bi bi-wallet2 fs-1 text-secondary opacity-50"></i>
+            <h6 class="fw-bold mt-2 mb-1">No Payment Records for ${window.AppUtils.escapeHtml(monthLabel)}</h6>
+            <p class="small text-secondary mb-3">
+              ${allMonthPayments.length === 0 ? "No payments added for this month yet." : "Try resetting status or search filters."}
+            </p>
+            ${
+              isAdmin
+                ? `<div class="d-flex justify-content-center gap-2 flex-wrap">
+                    <button type="button" id="emptySyncProfilesBtn" class="btn btn-glass-dark btn-sm px-3 py-2"><i class="bi bi-people-fill me-1"></i>Sync From Profiles</button>
+                    <button type="button" id="emptyAddPaymentBtn" class="btn btn-glass-emerald btn-sm px-4 py-2"><i class="bi bi-plus-lg me-1"></i>Add Payment</button>
+                  </div>`
+                : ""
+            }
+          </div>
+        `
+          : isTableMode
+          ? this.renderQuickTable(filtered, isAdmin)
+          : (() => {
+              const cardLimit = window.AppState.paymentCardLimit || 6;
+              const visibleCards = filtered.slice(0, cardLimit);
+              return `
+                <div class="profiles-grid mb-2">
+                  ${visibleCards.map((p) => this.renderPaymentCard(p, isAdmin)).join("")}
+                </div>
+                ${
+                  filtered.length > 6
+                    ? `<div class="d-flex align-items-center justify-content-center gap-2 flex-wrap mb-3">
+                        <span class="small text-secondary me-1">Showing ${visibleCards.length} of ${filtered.length}</span>
+                        ${visibleCards.length < filtered.length ? `<button type="button" id="payCardsMoreBtn" class="btn btn-glass-soft btn-sm px-3 py-1"><i class="bi bi-chevron-down me-1"></i>Show More (${filtered.length - visibleCards.length} left)</button>` : ""}
+                        ${visibleCards.length < filtered.length ? `<button type="button" id="payCardsAllBtn" class="btn btn-glass-soft btn-sm px-3 py-1">Show All (${filtered.length})</button>` : ""}
+                        ${cardLimit > 6 ? `<button type="button" id="payCardsLessBtn" class="btn btn-glass-soft btn-sm px-3 py-1"><i class="bi bi-chevron-up me-1"></i>Show Less</button>` : ""}
+                      </div>`
+                    : `<div class="mb-3"></div>`
+                }
+              `;
+            })()
+      }
+
+      <!-- BOTTOM SECTION 1: CLIENT & OWNER PAYMENT INSIGHTS + SCREENSHOT GALLERY -->
+      ${this.renderBottomPaymentInsights(allMonthPayments, monthLabel, isAdmin)}
+
+      <!-- BOTTOM SECTION 2: DETAILED TWO-MONTH PAYMENT COMPARISON -->
+      ${this.renderTwoMonthComparisonWrapper()}
+    `;
+
+    this.bindEvents();
+    this.ensureCompareMonthsLoaded();
+    if (!isTableMode) {
+      window.AppCharts.renderPaymentCharts(allMonthPayments, window.AppState.paymentTrends);
+    } else {
+      window.AppCharts.destroyAll();
+    }
+  },
+
+  renderPaymentCard(p, isAdmin) {
+    const rent = Number(p.monthly_rent || 0);
+    const paid = Number(p.amount_paid || 0);
+    const bal = Math.max(0, rent - paid);
+    const pen = Number(p.penalty_amount || 0);
+    const isPaid = p.payment_status === "Paid";
+
+    return `
+      <div class="glass-card glass-card-hover p-3 d-flex flex-column justify-content-between" data-pay-card="${p.id}" style="cursor:pointer;">
+        <div>
+          <div class="d-flex align-items-start justify-content-between gap-2 mb-2">
+            <div class="d-flex align-items-center gap-2 min-w-0">
+              <div class="avatar-circle">${window.AppUtils.getInitials(p.full_name)}</div>
+              <div class="min-w-0">
+                <div class="fw-bold text-truncate">${window.AppUtils.escapeHtml(p.full_name)}</div>
+                <div class="text-muted" style="font-size:11px;">
+                  Room <strong>${window.AppUtils.escapeHtml(p.room_number || "-")}</strong> • ${window.AppUtils.escapeHtml(p.room_type)}
+                </div>
+              </div>
+            </div>
+            <span class="pill-badge ${this.getStatusBadgeClass(p.payment_status)}" style="font-size:10px;">
+              ${window.AppUtils.escapeHtml(p.payment_status)}
+            </span>
+          </div>
+
+          <div class="d-flex flex-wrap gap-1 mb-2">
+            <span class="pill-badge pill-indigo" style="font-size:10px;">${window.AppUtils.escapeHtml(p.resident_type)}</span>
+            <span class="pill-badge pill-amber" style="font-size:10px;">${window.AppUtils.escapeHtml(p.payment_mode || "UPI")}</span>
+            ${Number(p.rating || 0) > 0 ? `<span class="pill-badge pill-emerald" style="font-size:10px;">★ ${p.rating}</span>` : ""}
+          </div>
+
+          <div class="glass-inset p-2 mb-2">
+            <div class="d-flex justify-content-between small">
+              <span class="text-secondary">Rent: <strong class="mono-num">${window.AppUtils.formatCurrency(rent)}</strong></span>
+              <span class="text-accent fw-bold mono-num">Paid: ${window.AppUtils.formatCurrency(paid)}</span>
+            </div>
+            ${
+              bal > 0 || pen > 0
+                ? `<div class="d-flex justify-content-between mt-1 pt-1 border-top border-secondary-subtle" style="font-size:11px;">
+                    <span class="text-danger fw-bold">Due: ${window.AppUtils.formatCurrency(bal)}</span>
+                    ${pen > 0 ? `<span class="text-danger fw-bold">Penalty: +${window.AppUtils.formatCurrency(pen)} (${p.delay_days || 0}d)</span>` : `<span class="text-muted">Due: ${window.AppUtils.formatDate(p.due_date)}</span>`}
+                  </div>`
+                : `<div class="text-muted mt-1" style="font-size:10px;">
+                    <i class="bi bi-telephone-fill me-1"></i>${window.AppUtils.escapeHtml(p.mobile_number)} • Paid ${p.payment_date ? window.AppUtils.formatDate(p.payment_date) : "-"}
+                  </div>`
+            }
+          </div>
+        </div>
+
+        <div class="d-flex align-items-center justify-content-between gap-1 pt-1">
+          <button type="button" class="btn btn-glass-soft btn-sm flex-grow-1" style="font-size:11px;">
+            <i class="bi bi-eye-fill me-1"></i>Receipt
+          </button>
+          <button type="button" class="btn btn-glass-soft btn-sm fav-btn pay-fav-btn px-2 ${p.is_favorite ? "is-saved" : ""}" data-id="${p.id}" title="Save / Bookmark">
+            <i class="bi ${p.is_favorite ? "bi-bookmark-fill" : "bi-bookmark"}"></i>
+          </button>
+          ${
+            isAdmin
+              ? `
+              <button type="button" class="btn btn-glass-emerald btn-sm pay-wa-btn px-2" data-id="${p.id}" title="1-Click WhatsApp / Reminder">
+                <i class="bi bi-whatsapp"></i>
+              </button>
+              ${
+                !isPaid
+                  ? `<button type="button" class="btn btn-glass-soft btn-sm pay-mark-paid-btn px-2" data-id="${p.id}" title="1-Click Mark Paid">
+                      <i class="bi bi-check-circle-fill text-success"></i>
+                    </button>`
+                  : ""
+              }
+              <button type="button" class="btn btn-glass-soft btn-sm pay-edit-btn px-2" data-id="${p.id}" title="Edit"><i class="bi bi-pencil-square text-primary"></i></button>
+              <button type="button" class="btn btn-glass-soft btn-sm pay-del-btn px-2" data-id="${p.id}" title="Delete"><i class="bi bi-trash3-fill text-danger"></i></button>
+            `
+              : ""
+          }
+        </div>
+      </div>
+    `;
+  },
+
+  renderQuickTable(list, isAdmin) {
+    return `
+      <div class="glass-card overflow-hidden mb-3">
+        <div class="quick-table-wrap">
+          <table class="quick-table">
+            <thead>
+              <tr>
+                <th>#</th>
+                <th>Name</th>
+                <th>Room</th>
+                <th>Mobile</th>
+                <th>Rent</th>
+                <th>Paid</th>
+                <th>Due / Pen</th>
+                <th>Status</th>
+                <th>Rate</th>
+                <th class="text-end">Action</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${list
+                .map((p, idx) => {
+                  const bal = Math.max(0, Number(p.monthly_rent || 0) - Number(p.amount_paid || 0));
+                  const pen = Number(p.penalty_amount || 0);
+                  return `
+                    <tr data-pay-card="${p.id}">
+                      <td class="fw-bold">${idx + 1}</td>
+                      <td>
+                        <div class="fw-bold">${window.AppUtils.escapeHtml(p.full_name)}</div>
+                        <div class="text-muted" style="font-size:10px;">${window.AppUtils.escapeHtml(p.amount_type)}</div>
+                      </td>
+                      <td class="text-nowrap">${window.AppUtils.escapeHtml(p.room_number || "-")}</td>
+                      <td class="text-nowrap mono-num" style="font-size:11px;">${window.AppUtils.escapeHtml(p.mobile_number)}</td>
+                      <td class="mono-num">${window.AppUtils.formatCurrency(p.monthly_rent)}</td>
+                      <td class="fw-bold text-accent mono-num">${window.AppUtils.formatCurrency(p.amount_paid)}</td>
+                      <td class="mono-num ${bal + pen > 0 ? "text-danger fw-bold" : "text-muted"}">
+                        ${bal + pen > 0 ? `${window.AppUtils.formatCurrency(bal)}${pen > 0 ? ` (+₹${pen})` : ""}` : "-"}
+                      </td>
+                      <td><span class="pill-badge ${this.getStatusBadgeClass(p.payment_status)}" style="font-size:10px;padding:2px 7px;">${window.AppUtils.escapeHtml(p.payment_status)}</span></td>
+                      <td class="mono-num">${p.rating ? `★${p.rating}` : "-"}</td>
+                      <td class="text-end text-nowrap">
+                        <button type="button" class="btn btn-glass-soft btn-sm fav-btn pay-fav-btn px-2 py-1 ${p.is_favorite ? "is-saved" : ""}" data-id="${p.id}">
+                          <i class="bi ${p.is_favorite ? "bi-bookmark-fill" : "bi-bookmark"}"></i>
+                        </button>
+                        ${
+                          isAdmin
+                            ? `
+                            <button type="button" class="btn btn-glass-emerald btn-sm pay-wa-btn px-2 py-1" data-id="${p.id}" title="WhatsApp"><i class="bi bi-whatsapp"></i></button>
+                            ${p.payment_status !== "Paid" ? `<button type="button" class="btn btn-glass-soft btn-sm pay-mark-paid-btn px-2 py-1" data-id="${p.id}" title="Mark Paid"><i class="bi bi-check-circle-fill text-success"></i></button>` : ""}
+                            <button type="button" class="btn btn-glass-soft btn-sm pay-edit-btn px-2 py-1" data-id="${p.id}"><i class="bi bi-pencil-square"></i></button>
+                            <button type="button" class="btn btn-glass-soft btn-sm pay-del-btn px-2 py-1" data-id="${p.id}"><i class="bi bi-trash3-fill text-danger"></i></button>
+                          `
+                            : ""
+                        }
+                      </td>
+                    </tr>
+                  `;
+                })
+                .join("")}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    `;
+  },
+
+  renderBottomPaymentInsights(allMonthPayments, monthLabel, isAdmin) {
+    const sum = window.AppExport.summarizePayments(allMonthPayments);
+    const colRate = sum.expectedRent > 0 ? Math.min(100, Math.round((sum.totalCollected / sum.expectedRent) * 100)) : 0;
+    const penPct = sum.expectedRent > 0 ? Math.max(0, 100 - colRate) : 0;
+
+    const studentsCount = allMonthPayments.filter((p) => p.resident_type !== "Employee").length;
+    const employeesCount = allMonthPayments.filter((p) => p.resident_type === "Employee").length;
+    const unpaidRows = allMonthPayments.filter((p) => p.payment_status !== "Paid");
+    const receiptEntries = allMonthPayments.filter((p) => String(p.receipt_url || "").trim());
+
+    const galLimit = window.AppState.paymentGalleryLimit || 4;
+    const visibleReceipts = receiptEntries.slice(0, galLimit);
+
+    return `
+      <section class="glass-card p-3 p-sm-4 mt-4 mb-2 border border-primary-subtle">
+        <div class="d-flex align-items-center justify-content-between gap-2 flex-wrap mb-3 pb-2 border-bottom border-secondary-subtle">
+          <div>
+            <h3 class="h6 fw-bold mb-0"><i class="bi bi-lightbulb-fill text-warning me-1"></i>Client &amp; Owner Payment Guide — Collection Summary</h3>
+            <div class="text-secondary" style="font-size:11px;">Simple overview of Paid vs Pending rent, Delayed penalties, Ratings &amp; Payment Screenshots (${window.AppUtils.escapeHtml(monthLabel)})</div>
+          </div>
+          <span class="pill-badge pill-indigo"><i class="bi bi-stars"></i>Clear Insights</span>
+        </div>
+
+        <!-- Collection Rate Bar + Delayed Watchlist -->
+        <div class="row g-2 mb-3">
+          <div class="col-12 col-lg-6">
+            <div class="glass-inset p-3 h-100">
+              <div class="d-flex justify-content-between align-items-center mb-1">
+                <span class="small fw-bold">Monthly Rent Collection Progress</span>
+                <span class="mono-num fw-bold small text-accent">${colRate}% Collected</span>
+              </div>
+              <div class="progress rounded-pill my-2" style="height:10px;background:rgba(15,23,42,0.08);">
+                <div class="progress-bar bg-success" style="width:${colRate}%"></div>
+                <div class="progress-bar bg-danger" style="width:${penPct}%"></div>
+              </div>
+              <div class="d-flex justify-content-between small flex-wrap gap-2">
+                <span>Collected (${sum.paidCount} Paid): <strong class="mono-num text-accent">${window.AppUtils.formatCurrency(sum.totalCollected)}</strong></span>
+                <span>Pending Balance: <strong class="mono-num text-danger">${window.AppUtils.formatCurrency(sum.totalBalance)}</strong></span>
+              </div>
+              <div class="text-muted mt-2" style="font-size:11px;">
+                Students: <strong>${studentsCount}</strong> • Employees: <strong>${employeesCount}</strong> • Avg Rating: <strong class="text-warning">${sum.avgRating} ★</strong>
+              </div>
+            </div>
+          </div>
+
+          <div class="col-12 col-lg-6">
+            <div class="glass-inset p-3 h-100">
+              <div class="d-flex justify-content-between align-items-center mb-2">
+                <span class="small fw-bold"><i class="bi bi-exclamation-triangle-fill text-danger me-1"></i>Pending / Delayed Rent Watchlist (${unpaidRows.length})</span>
+                <span class="mono-num small fw-bold text-danger">Penalty: ${window.AppUtils.formatCurrency(sum.totalPenalty)}</span>
+              </div>
+              ${
+                unpaidRows.length === 0
+                  ? `<div class="small text-success fw-semibold py-2"><i class="bi bi-check-circle-fill me-1"></i>All residents in ${window.AppUtils.escapeHtml(monthLabel)} have paid cleanly!</div>`
+                  : `<div style="max-height:110px;overflow-y:auto;">
+                      ${unpaidRows
+                        .map((u) => {
+                          const bal = Math.max(0, Number(u.monthly_rent || 0) - Number(u.amount_paid || 0));
+                          return `
+                            <div class="d-flex justify-content-between align-items-center py-1 border-bottom border-secondary-subtle" style="font-size:11px;">
+                              <span><strong>${window.AppUtils.escapeHtml(u.full_name)}</strong> (Rm ${window.AppUtils.escapeHtml(u.room_number)})</span>
+                              <span class="mono-num text-danger fw-bold">${window.AppUtils.formatCurrency(bal)}${Number(u.penalty_amount || 0) > 0 ? ` + ₹${u.penalty_amount} pen (${u.delay_days || 0}d)` : ""}</span>
+                            </div>
+                          `;
+                        })
+                        .join("")}
+                    </div>`
+              }
+            </div>
+          </div>
+        </div>
+
+        <!-- Payment Screenshots & Receipts Gallery (Show More Pagination) -->
+        <div class="glass-inset p-3">
+          <div class="d-flex align-items-center justify-content-between gap-2 flex-wrap mb-2">
+            <div>
+              <div class="fw-bold small"><i class="bi bi-images text-primary me-1"></i>Payment Screenshots &amp; Receipts Gallery (${receiptEntries.length})</div>
+              <div class="text-muted" style="font-size:11px;">UPI &amp; Rent payment screenshots uploaded by residents for ${window.AppUtils.escapeHtml(monthLabel)}</div>
+            </div>
+          </div>
+
+          ${
+            visibleReceipts.length === 0
+              ? `<div class="text-center text-muted small py-3">No payment screenshots attached for ${window.AppUtils.escapeHtml(monthLabel)}.</div>`
+              : `<div class="row g-2">
+                  ${visibleReceipts
+                    .map((p) => {
+                      const isPdf = window.AppUtils.isPdfUrl(p.receipt_url);
+                      return `
+                        <div class="col-6 col-sm-4 col-lg-3">
+                          <div class="doc-thumb-card p-2 h-100 d-flex flex-column justify-content-between">
+                            <div>
+                              <div class="d-flex justify-content-between align-items-center mb-1">
+                                <span class="pill-badge pill-emerald" style="font-size:9px;padding:2px 6px;">Rm ${window.AppUtils.escapeHtml(p.room_number || "-")}</span>
+                                <span class="mono-num fw-bold" style="font-size:10px;">${window.AppUtils.formatCurrency(p.amount_paid)}</span>
+                              </div>
+                              ${
+                                isPdf
+                                  ? `<div class="rounded-3 bg-light text-center py-4 mb-2 border"><i class="bi bi-file-earmark-pdf-fill text-danger fs-2"></i><div style="font-size:10px;" class="fw-bold text-secondary mt-1">${isAdmin ? "PDF Receipt" : "PDF (Admin Only)"}</div></div>`
+                                  : `<img src="${window.AppUtils.escapeHtml(window.AppUtils.getPreviewUrl(p.receipt_url))}" alt="${window.AppUtils.escapeHtml(p.full_name)}" class="doc-preview-frame rounded-3 mb-2" style="height:110px;cursor:pointer;" data-pay-card="${p.id}" onerror="this.src='/assets/samples/receipt-sample.svg'" />`
+                              }
+                            </div>
+                            <div class="d-flex justify-content-between align-items-center" style="font-size:10px;">
+                              <span class="fw-bold text-truncate">${window.AppUtils.escapeHtml(p.full_name)}</span>
+                              <button type="button" class="btn btn-sm btn-link p-0 fw-bold text-primary text-decoration-none pay-open-receipt-btn" data-id="${p.id}" style="font-size:10px;">View</button>
+                            </div>
+                          </div>
+                        </div>
+                      `;
+                    })
+                    .join("")}
+                </div>`
+          }
+
+          ${
+            receiptEntries.length > 4
+              ? `<div class="d-flex align-items-center justify-content-center gap-2 flex-wrap mt-3">
+                  <span class="small text-secondary me-1">Showing ${visibleReceipts.length} of ${receiptEntries.length} receipts</span>
+                  ${visibleReceipts.length < receiptEntries.length ? `<button type="button" id="payGalMoreBtn" class="btn btn-glass-soft btn-sm px-3 py-1"><i class="bi bi-chevron-down me-1"></i>Show More (${receiptEntries.length - visibleReceipts.length} left)</button>` : ""}
+                  ${visibleReceipts.length < receiptEntries.length ? `<button type="button" id="payGalAllBtn" class="btn btn-glass-soft btn-sm px-3 py-1">Show All (${receiptEntries.length})</button>` : ""}
+                  ${galLimit > 4 ? `<button type="button" id="payGalLessBtn" class="btn btn-glass-soft btn-sm px-3 py-1"><i class="bi bi-chevron-up me-1"></i>Show Less</button>` : ""}
+                </div>`
+              : ""
+          }
+        </div>
+      </section>
+    `;
+  },
+
+  /* ========================================================================
+     BOTTOM SECTION 2: TWO-MONTH DETAILED PAYMENT COMPARISON (CLIENT + ADMIN)
+     ======================================================================== */
+
+  renderTwoMonthComparisonWrapper() {
+    return `
+      <section class="glass-card p-3 p-sm-4 mt-3 mb-3 border border-success-subtle">
+        <div id="payCompareContainer">
+          ${this.buildComparisonInnerHtml()}
+        </div>
+      </section>
+    `;
+  },
+
+  async ensureCompareMonthsLoaded() {
+    const mA = window.AppState.payCompareMonthA || window.AppState.month;
+    const mB = window.AppState.payCompareMonthB || (mA === "2026-12" ? "2027-01" : "2026-12");
+    const needed = Array.from(new Set([mA, mB])).filter(
+      (m) => m && !Object.prototype.hasOwnProperty.call(this.monthCompareCache, m) && !this.compareLoadingMonths.has(m)
+    );
+    if (needed.length === 0) return;
+
+    for (const m of needed) this.compareLoadingMonths.add(m);
+    try {
+      await Promise.all(
+        needed.map(async (m) => {
+          try {
+            const res = await window.apiFetch(`/api/payments?month=${encodeURIComponent(m)}`);
+            this.monthCompareCache[m] = res?.payments || [];
+          } catch {
+            this.monthCompareCache[m] = [];
+          } finally {
+            this.compareLoadingMonths.delete(m);
+          }
+        })
+      );
+      const wrap = document.getElementById("payCompareContainer");
+      if (wrap) {
+        wrap.innerHTML = this.buildComparisonInnerHtml();
+        this.bindComparisonEvents();
+      }
+    } catch {
+      for (const m of needed) this.compareLoadingMonths.delete(m);
+    }
+  },
+
+  buildComparisonInnerHtml() {
+    const mA = window.AppState.payCompareMonthA || window.AppState.month;
+    const mB = window.AppState.payCompareMonthB || (mA === "2026-12" ? "2027-01" : "2026-12");
+    const labelA = window.AppUtils.getMonthLabel(mA);
+    const labelB = window.AppUtils.getMonthLabel(mB);
+    const shortA = window.AppConfig.MONTH_OPTIONS.find((m) => m.value === mA)?.short || mA;
+    const shortB = window.AppConfig.MONTH_OPTIONS.find((m) => m.value === mB)?.short || mB;
+
+    const loadingA = this.compareLoadingMonths.has(mA) || !Object.prototype.hasOwnProperty.call(this.monthCompareCache, mA);
+    const loadingB = this.compareLoadingMonths.has(mB) || !Object.prototype.hasOwnProperty.call(this.monthCompareCache, mB);
+    const listA = this.monthCompareCache[mA] || [];
+    const listB = this.monthCompareCache[mB] || [];
+
+    const sA = window.AppExport.summarizePayments(listA);
+    const sB = window.AppExport.summarizePayments(listB);
+    const diffCol = sB.totalCollected - sA.totalCollected;
+    const diffPct = sA.totalCollected > 0 ? Math.round((Math.abs(diffCol) / sA.totalCollected) * 100) : sB.totalCollected > 0 ? 100 : 0;
+
+    // Student-by-Student union map (by lowercased full_name + mobile or full_name)
+    const mapA = new Map();
+    const mapB = new Map();
+    for (const p of listA) mapA.set(String(p.full_name || "").trim().toLowerCase(), p);
+    for (const p of listB) mapB.set(String(p.full_name || "").trim().toLowerCase(), p);
+    const allNames = Array.from(new Set([...mapA.keys(), ...mapB.keys()]));
+    const compareRows = allNames.map((k) => {
+      const a = mapA.get(k);
+      const b = mapB.get(k);
+      return {
+        name: a?.full_name || b?.full_name || k,
+        room: b?.room_number || a?.room_number || "-",
+        aPaid: Number(a?.amount_paid || 0),
+        aStatus: a ? a.payment_status : "Not Listed",
+        bPaid: Number(b?.amount_paid || 0),
+        bStatus: b ? b.payment_status : "Not Listed",
+      };
+    });
+
+    const rowLimit = window.AppState.payCompareLimit || 8;
+    const visibleCompareRows = compareRows.slice(0, rowLimit);
+
+    return `
+      <div class="d-flex align-items-center justify-content-between gap-2 flex-wrap mb-3 pb-2 border-bottom border-secondary-subtle">
+        <div>
+          <h3 class="h6 fw-bold mb-0"><i class="bi bi-arrow-left-right text-accent me-1"></i>Two-Month Detailed Payment Comparison</h3>
+          <div class="text-secondary" style="font-size:11px;">Compare any 2 months side-by-side: Collection, Pending Balance, Penalties &amp; Resident status</div>
+        </div>
+        <span class="pill-badge pill-emerald" style="font-size:10px;">${window.AppUtils.escapeHtml(shortA)} vs ${window.AppUtils.escapeHtml(shortB)}</span>
+      </div>
+
+      <div class="glass-inset p-3 mb-3">
+        <div class="row g-2 align-items-end">
+          <div class="col-12 col-sm-5">
+            <label class="form-label mb-1 fw-bold" style="font-size:11px;">Month A</label>
+            <select id="payCmpMonthASelect" class="form-select form-select-sm glass-input">
+              ${window.AppConfig.MONTH_OPTIONS.map((m) => `<option value="${m.value}" ${mA === m.value ? "selected" : ""}>${m.label}</option>`).join("")}
+            </select>
+          </div>
+          <div class="col-12 col-sm-2 text-center">
+            <button type="button" id="swapPayCompareBtn" class="btn btn-glass-dark btn-sm w-100"><i class="bi bi-arrow-left-right me-1"></i>Swap</button>
+          </div>
+          <div class="col-12 col-sm-5">
+            <label class="form-label mb-1 fw-bold" style="font-size:11px;">Month B</label>
+            <select id="payCmpMonthBSelect" class="form-select form-select-sm glass-input">
+              ${window.AppConfig.MONTH_OPTIONS.map((m) => `<option value="${m.value}" ${mB === m.value ? "selected" : ""}>${m.label}</option>`).join("")}
+            </select>
+          </div>
+        </div>
+        <div class="d-flex align-items-center gap-1 flex-wrap mt-2 pt-2 border-top border-secondary-subtle">
+          <span class="text-muted me-1" style="font-size:10px;font-weight:700;">Quick Compare:</span>
+          <button type="button" class="btn btn-glass-soft btn-sm py-0 px-2 pay-cmp-preset" data-ma="2026-12" data-mb="2027-01" style="font-size:10px;">Dec 2026 vs Jan 2027</button>
+          <button type="button" class="btn btn-glass-soft btn-sm py-0 px-2 pay-cmp-preset" data-ma="${window.AppState.month}" data-mb="${window.AppState.month === "2026-12" ? "2027-01" : "2026-12"}" style="font-size:10px;">Current vs Reference</button>
+        </div>
+      </div>
+
+      ${
+        loadingA || loadingB
+          ? `<div class="text-center py-4 small text-secondary"><span class="spinner-border spinner-border-sm me-2"></span>Loading payment comparison (${window.AppUtils.escapeHtml(labelA)} vs ${window.AppUtils.escapeHtml(labelB)})...</div>`
+          : `
+          <div class="kpi-grid mb-3">
+            <div class="glass-inset p-3">
+              <div class="text-muted fw-bold" style="font-size:10px;">${window.AppUtils.escapeHtml(shortA.toUpperCase())} COLLECTED</div>
+              <div class="fs-5 fw-bold mono-num text-primary mt-1">${window.AppUtils.formatCurrency(sA.totalCollected)}</div>
+              <div class="text-secondary" style="font-size:11px;">${sA.paidCount} Paid • ${sA.partialCount + sA.unpaidCount} Due</div>
+            </div>
+            <div class="glass-inset p-3">
+              <div class="text-muted fw-bold" style="font-size:10px;">${window.AppUtils.escapeHtml(shortB.toUpperCase())} COLLECTED</div>
+              <div class="fs-5 fw-bold mono-num text-accent mt-1">${window.AppUtils.formatCurrency(sB.totalCollected)}</div>
+              <div class="text-secondary" style="font-size:11px;">${sB.paidCount} Paid • ${sB.partialCount + sB.unpaidCount} Due</div>
+            </div>
+            <div class="glass-inset p-3">
+              <div class="text-muted fw-bold" style="font-size:10px;">COLLECTION DIFF</div>
+              <div class="fs-5 fw-bold mono-num mt-1 ${diffCol === 0 ? "text-secondary" : diffCol > 0 ? "text-success" : "text-danger"}">
+                ${diffCol === 0 ? "₹0" : `${diffCol > 0 ? "+" : "−"}${window.AppUtils.formatCurrency(Math.abs(diffCol))}`}
+              </div>
+              <div class="text-secondary" style="font-size:11px;">${diffCol === 0 ? "Equal" : `${diffCol > 0 ? "↑ Up" : "↓ Down"} by ${diffPct}%`}</div>
+            </div>
+            <div class="glass-inset p-3">
+              <div class="text-muted fw-bold" style="font-size:10px;">PENDING &amp; PENALTY SHIFT</div>
+              <div class="fw-bold mono-num mt-1" style="font-size:13px;">A: ${window.AppUtils.formatCurrency(sA.totalBalance + sA.totalPenalty)}</div>
+              <div class="text-danger mono-num fw-bold" style="font-size:12px;">B: ${window.AppUtils.formatCurrency(sB.totalBalance + sB.totalPenalty)}</div>
+            </div>
+          </div>
+
+          <!-- Resident-by-Resident Side-by-Side Comparison -->
+          <div class="glass-inset p-3">
+            <div class="fw-bold small mb-2"><i class="bi bi-people-fill text-primary me-1"></i>Resident-by-Resident Payment Comparison (${compareRows.length})</div>
+            ${
+              compareRows.length === 0
+                ? `<div class="small text-muted py-2">No payment records in either month yet.</div>`
+                : `<div class="quick-table-wrap">
+                    <table class="quick-table">
+                      <thead>
+                        <tr>
+                          <th>Resident</th>
+                          <th>Room</th>
+                          <th>${window.AppUtils.escapeHtml(shortA)} Paid</th>
+                          <th>${window.AppUtils.escapeHtml(shortB)} Paid</th>
+                          <th class="text-end">Status B</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        ${visibleCompareRows
+                          .map(
+                            (r) => `
+                          <tr>
+                            <td class="fw-bold">${window.AppUtils.escapeHtml(r.name)}</td>
+                            <td>${window.AppUtils.escapeHtml(r.room)}</td>
+                            <td class="mono-num">${r.aPaid > 0 ? window.AppUtils.formatCurrency(r.aPaid) : r.aStatus}</td>
+                            <td class="mono-num">${r.bPaid > 0 ? window.AppUtils.formatCurrency(r.bPaid) : "-"}</td>
+                            <td class="text-end">
+                              <span class="pill-badge ${r.bStatus === "Paid" ? "pill-emerald" : r.bStatus === "Not Listed" ? "pill-indigo" : "pill-rose"}" style="font-size:10px;padding:2px 7px;">
+                                ${window.AppUtils.escapeHtml(r.bStatus)}
+                              </span>
+                            </td>
+                          </tr>
+                        `
+                          )
+                          .join("")}
+                      </tbody>
+                    </table>
+                  </div>
+                  ${
+                    compareRows.length > 8
+                      ? `<div class="d-flex justify-content-center gap-2 mt-2">
+                          ${visibleCompareRows.length < compareRows.length ? `<button type="button" id="payCmpMoreBtn" class="btn btn-glass-soft btn-sm py-0 px-3" style="font-size:11px;">Show More (${compareRows.length - visibleCompareRows.length} left)</button>` : ""}
+                          ${rowLimit > 8 ? `<button type="button" id="payCmpLessBtn" class="btn btn-glass-soft btn-sm py-0 px-3" style="font-size:11px;">Show Less</button>` : ""}
+                        </div>`
+                      : ""
+                  }`
+            }
+          </div>
+        `
+      }
+    `;
+  },
+
+  bindComparisonEvents() {
+    const refreshCompare = () => {
+      const wrap = document.getElementById("payCompareContainer");
+      if (wrap) {
+        wrap.innerHTML = this.buildComparisonInnerHtml();
+        this.bindComparisonEvents();
+      }
+      this.ensureCompareMonthsLoaded();
+    };
+
+    document.getElementById("payCmpMonthASelect")?.addEventListener("change", (e) => {
+      window.AppState.payCompareMonthA = e.target.value;
+      window.AppState.payCompareLimit = 8;
+      refreshCompare();
+    });
+    document.getElementById("payCmpMonthBSelect")?.addEventListener("change", (e) => {
+      window.AppState.payCompareMonthB = e.target.value;
+      window.AppState.payCompareLimit = 8;
+      refreshCompare();
+    });
+    document.getElementById("swapPayCompareBtn")?.addEventListener("click", () => {
+      const a = window.AppState.payCompareMonthA;
+      window.AppState.payCompareMonthA = window.AppState.payCompareMonthB;
+      window.AppState.payCompareMonthB = a;
+      refreshCompare();
+    });
+    document.querySelectorAll(".pay-cmp-preset").forEach((b) => {
+      b.addEventListener("click", () => {
+        window.AppState.payCompareMonthA = b.dataset.ma;
+        window.AppState.payCompareMonthB = b.dataset.mb;
+        window.AppState.payCompareLimit = 8;
+        refreshCompare();
+      });
+    });
+    document.getElementById("payCmpMoreBtn")?.addEventListener("click", () => {
+      window.AppState.payCompareLimit = (window.AppState.payCompareLimit || 8) + 12;
+      refreshCompare();
+    });
+    document.getElementById("payCmpLessBtn")?.addEventListener("click", () => {
+      window.AppState.payCompareLimit = 8;
+      refreshCompare();
+    });
+  },
+
+  bindEvents() {
+    const f = window.AppState.paymentFilters;
+    const rerender = () => this.render();
+
+    document.querySelectorAll("[data-pay-view]").forEach((b) => {
+      b.addEventListener("click", () => {
+        window.AppState.paymentViewMode = b.dataset.payView;
+        rerender();
+      });
+    });
+
+    document.querySelectorAll(".pay-status-pill").forEach((b) => {
+      b.addEventListener("click", () => {
+        f.status = b.dataset.status || "all";
+        window.AppState.paymentCardLimit = 6;
+        rerender();
+      });
+    });
+
+    document.getElementById("togglePaySavedBtn")?.addEventListener("click", () => {
+      f.favoritesOnly = !f.favoritesOnly;
+      rerender();
+    });
+
+    document.getElementById("paySearch")?.addEventListener("input", (e) => {
+      f.search = e.target.value;
+      clearTimeout(this._paySearchTimer);
+      this._paySearchTimer = setTimeout(() => {
+        const el = document.getElementById("paySearch");
+        const pos = el ? el.selectionStart : 0;
+        this.render();
+        const next = document.getElementById("paySearch");
+        if (next) {
+          next.focus();
+          next.setSelectionRange(pos, pos);
+        }
+      }, 150);
+    });
+
+    document.getElementById("payStatusFilter")?.addEventListener("change", (e) => { f.status = e.target.value; rerender(); });
+    document.getElementById("payResTypeFilter")?.addEventListener("change", (e) => { f.residentType = e.target.value; rerender(); });
+    document.getElementById("payRoomTypeFilter")?.addEventListener("change", (e) => { f.roomType = e.target.value; rerender(); });
+    document.getElementById("paySortBy")?.addEventListener("change", (e) => { f.sortBy = e.target.value; rerender(); });
+    document.getElementById("payResetFiltersBtn")?.addEventListener("click", () => {
+      window.AppState.paymentFilters = {
+        status: "all", residentType: "all", roomType: "all", paymentMode: "all",
+        amountType: "all", search: "", sortBy: "newest", favoritesOnly: false,
+      };
+      window.AppState.paymentCardLimit = 6;
+      window.AppState.paymentGalleryLimit = 4;
+      rerender();
+    });
+
+    document.getElementById("payCardsMoreBtn")?.addEventListener("click", () => { window.AppState.paymentCardLimit = (window.AppState.paymentCardLimit || 6) + 12; rerender(); });
+    document.getElementById("payCardsAllBtn")?.addEventListener("click", () => { window.AppState.paymentCardLimit = 9999; rerender(); });
+    document.getElementById("payCardsLessBtn")?.addEventListener("click", () => { window.AppState.paymentCardLimit = 6; rerender(); });
+
+    document.getElementById("payGalMoreBtn")?.addEventListener("click", () => { window.AppState.paymentGalleryLimit = (window.AppState.paymentGalleryLimit || 4) + 8; rerender(); });
+    document.getElementById("payGalAllBtn")?.addEventListener("click", () => { window.AppState.paymentGalleryLimit = 9999; rerender(); });
+    document.getElementById("payGalLessBtn")?.addEventListener("click", () => { window.AppState.paymentGalleryLimit = 4; rerender(); });
+
+    document.getElementById("payVaultMoreBtn")?.addEventListener("click", () => { window.AppState.paymentVaultLimit = (window.AppState.paymentVaultLimit || 5) + 5; rerender(); });
+    document.getElementById("payVaultLessBtn")?.addEventListener("click", () => { window.AppState.paymentVaultLimit = 5; rerender(); });
+
+    this.bindComparisonEvents();
+
+    const getExportPayload = () => {
+      const filtered = this.getFilteredPayments(window.AppState.payments || []);
+      const mA = window.AppState.payCompareMonthA || window.AppState.month;
+      const mB = window.AppState.payCompareMonthB || "2027-01";
+      let compareSummary = null;
+      if (this.monthCompareCache[mA] && this.monthCompareCache[mB]) {
+        const sA = window.AppExport.summarizePayments(this.monthCompareCache[mA]);
+        const sB = window.AppExport.summarizePayments(this.monthCompareCache[mB]);
+        const d = sB.totalCollected - sA.totalCollected;
+        const bd = sB.totalBalance - sA.totalBalance;
+        compareSummary = {
+          labelA: window.AppUtils.getMonthLabel(mA),
+          labelB: window.AppUtils.getMonthLabel(mB),
+          collectedA: sA.totalCollected,
+          collectedB: sB.totalCollected,
+          balanceA: sA.totalBalance,
+          balanceB: sB.totalBalance,
+          penaltyA: sA.totalPenalty,
+          penaltyB: sB.totalPenalty,
+          diffLabel: `${d >= 0 ? "+" : "-"}${window.AppUtils.formatRs(Math.abs(d))}`,
+          balDiffLabel: `${bd >= 0 ? "+" : "-"}${window.AppUtils.formatRs(Math.abs(bd))}`,
+        };
+      }
+      return {
+        filtered,
+        meta: {
+          month: window.AppState.month,
+          pgName: window.AppState.settings?.pg_name,
+          periodLabel: `${window.AppUtils.getMonthLabel(window.AppState.month)} (Payments)`,
+          fileTag: `${window.AppState.month}-Payments`,
+          compareSummary,
+        },
+      };
+    };
+
+    document.getElementById("dlPayPngBtn")?.addEventListener("click", () => {
+      const { filtered, meta } = getExportPayload();
+      window.AppExport.downloadPaymentReportImage(filtered, meta);
+    });
+    document.getElementById("dlPayPdfBtn")?.addEventListener("click", () => {
+      const { filtered, meta } = getExportPayload();
+      window.AppExport.downloadPaymentReportPdf(filtered, meta);
+    });
+    document.getElementById("dlPayDetailedPdfBtn")?.addEventListener("click", () => {
+      const { filtered, meta } = getExportPayload();
+      window.AppExport.downloadDetailedPaymentReportPdf(filtered, meta);
+    });
+    document.getElementById("dlPayExcelPdfBtn")?.addEventListener("click", () => {
+      const { filtered, meta } = getExportPayload();
+      window.AppExport.downloadPaymentExcelPdf(filtered, meta);
+    });
+
+    document.getElementById("savePayBackupNowBtn")?.addEventListener("click", async (e) => {
+      const btn = e.currentTarget;
+      btn.disabled = true;
+      btn.innerHTML = `<span class="spinner-border spinner-border-sm me-1"></span>Saving...`;
+      await window.AppExport.syncMonthlyPaymentPdfBackup(window.AppState.month, window.AppState.payments || [], window.AppState.settings?.pg_name, "manual");
+      window.AppNotifications.showToast("Backups Saved!", "Normal & Excel Sheet Payment PDFs saved.", "success");
+      rerender();
+    });
+
+    const doSyncFromProfiles = async () => {
+      try {
+        const res = await window.apiFetch("/api/payments", {
+          method: "POST",
+          body: JSON.stringify({ action: "sync_from_profiles", billing_month: window.AppState.month }),
+        });
+        this.monthCompareCache = {};
+        await window.AppMain.loadDashboard();
+        window.AppNotifications.showToast("Profiles Synced", res.inserted ? `${res.inserted} unpaid residents added!` : "All residents already listed.", "success");
+      } catch (err) {
+        window.AppNotifications.showToast("Sync Error", err.message, "danger");
+      }
+    };
+    document.getElementById("syncPayFromProfilesBtn")?.addEventListener("click", doSyncFromProfiles);
+    document.getElementById("emptySyncProfilesBtn")?.addEventListener("click", doSyncFromProfiles);
+
+    document.getElementById("applyPayPenaltiesBtn")?.addEventListener("click", async () => {
+      const refDate = window.prompt(
+        "Calculate late delay days & daily penalty as of date (YYYY-MM-DD):",
+        new Date().toISOString().slice(0, 10)
+      );
+      if (!refDate) return;
+      try {
+        const res = await window.apiFetch("/api/payments", {
+          method: "POST",
+          body: JSON.stringify({
+            action: "apply_penalties",
+            billing_month: window.AppState.month,
+            as_of_date: refDate,
+            penalty_per_day: Number(window.AppState.settings?.payment_penalty_per_day || 100),
+          }),
+        });
+        this.monthCompareCache = {};
+        await window.AppMain.loadDashboard();
+        await window.AppExport.syncMonthlyPaymentPdfBackup(window.AppState.month, window.AppState.payments || [], window.AppState.settings?.pg_name, "auto_penalty");
+        window.AppNotifications.showToast("Penalties Updated", `Updated ${res.updatedCount} delayed payment(s).`, "warning");
+      } catch (err) {
+        window.AppNotifications.showToast("Penalty Error", err.message, "danger");
+      }
+    });
+
+    document.getElementById("payPenaltySettingsBtn")?.addEventListener("click", () => this.openPenaltyRulesModal());
+    document.getElementById("addPaymentBtn")?.addEventListener("click", () => this.openFormModal(null));
+    document.getElementById("emptyAddPaymentBtn")?.addEventListener("click", () => this.openFormModal(null));
+
+    document.getElementById("openPayReminderHubBtn")?.addEventListener("click", () => this.openReminderModal(null, "auto"));
+    document.getElementById("preMonth2DayAlertBtn")?.addEventListener("click", () => this.openReminderModal(null, "pre_month_2days"));
+    document.getElementById("remindAllPendingBtn")?.addEventListener("click", () => this.openReminderModal(null, "unpaid"));
+
+    document.querySelectorAll(".pay-fav-btn").forEach((b) => {
+      b.addEventListener("click", async (e) => {
+        e.stopPropagation();
+        await this.toggleFavorite(Number(b.dataset.id));
+      });
+    });
+
+    document.querySelectorAll(".pay-wa-btn").forEach((b) => {
+      b.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const item = (window.AppState.payments || []).find((x) => x.id === Number(b.dataset.id));
+        if (item) this.openReminderModal(item, item.payment_status === "Paid" ? "paid_receipt" : Number(item.penalty_amount || 0) > 0 ? "penalty" : "unpaid");
+      });
+    });
+
+    document.querySelectorAll(".pay-mark-paid-btn").forEach((b) => {
+      b.addEventListener("click", async (e) => {
+        e.stopPropagation();
+        const item = (window.AppState.payments || []).find((x) => x.id === Number(b.dataset.id));
+        if (!item) return;
+        const totalNeed = Number(item.monthly_rent || 0) + Number(item.penalty_amount || 0);
+        if (!window.confirm(`Mark ${item.full_name} PAID for ₹${totalNeed.toLocaleString("en-IN")}?`)) return;
+        try {
+          await window.apiFetch("/api/payments", {
+            method: "PATCH",
+            body: JSON.stringify({ id: item.id, quickMarkPaid: true, amount_paid: totalNeed }),
+          });
+          this.monthCompareCache = {};
+          await window.AppMain.loadDashboard();
+          await window.AppExport.syncMonthlyPaymentPdfBackup(window.AppState.month, window.AppState.payments || [], window.AppState.settings?.pg_name, "mark_paid");
+          window.AppNotifications.showToast("Marked Paid!", `${item.full_name} updated & PDF backup synced.`, "success");
+        } catch (err) {
+          window.AppNotifications.showToast("Update Error", err.message, "danger");
+        }
+      });
+    });
+
+    document.querySelectorAll(".pay-edit-btn").forEach((b) => {
+      b.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const item = (window.AppState.payments || []).find((x) => x.id === Number(b.dataset.id));
+        if (item) this.openFormModal(item);
+      });
+    });
+
+    document.querySelectorAll(".pay-del-btn").forEach((b) => {
+      b.addEventListener("click", async (e) => {
+        e.stopPropagation();
+        const item = (window.AppState.payments || []).find((x) => x.id === Number(b.dataset.id));
+        if (!item || !window.confirm(`Delete payment entry for ${item.full_name}?`)) return;
+        try {
+          await window.apiFetch(`/api/payments?id=${item.id}`, { method: "DELETE" });
+          this.monthCompareCache = {};
+          await window.AppMain.loadDashboard();
+          await window.AppExport.syncMonthlyPaymentPdfBackup(window.AppState.month, window.AppState.payments || [], window.AppState.settings?.pg_name, "auto_delete");
+          window.AppNotifications.showToast("Deleted", `${item.full_name} payment removed.`, "warning");
+        } catch (err) {
+          window.AppNotifications.showToast("Delete Error", err.message, "danger");
+        }
+      });
+    });
+
+    document.querySelectorAll(".pay-open-receipt-btn").forEach((b) => {
+      b.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const item = (window.AppState.payments || []).find((x) => x.id === Number(b.dataset.id));
+        if (item) this.openDetailModal(item);
+      });
+    });
+
+    document.querySelectorAll("[data-pay-card]").forEach((card) => {
+      card.addEventListener("click", (e) => {
+        if (
+          e.target.closest(".pay-edit-btn") ||
+          e.target.closest(".pay-del-btn") ||
+          e.target.closest(".pay-fav-btn") ||
+          e.target.closest(".pay-wa-btn") ||
+          e.target.closest(".pay-mark-paid-btn")
+        )
+          return;
+        const id = Number(card.getAttribute("data-pay-card"));
+        const item = (window.AppState.payments || []).find((x) => x.id === id);
+        if (item) this.openDetailModal(item);
+      });
+    });
+  },
+
+  async toggleFavorite(id) {
+    const item = (window.AppState.payments || []).find((x) => x.id === id);
+    if (!item) return;
+    const nextVal = !Boolean(item.is_favorite);
+    item.is_favorite = nextVal;
+    this.render();
+    try {
+      await window.apiFetch("/api/favorites", {
+        method: "POST",
+        body: JSON.stringify({ type: "payment", id, is_favorite: nextVal }),
+      });
+      window.AppNotifications.showToast(nextVal ? "Saved Payment" : "Removed Bookmark", item.full_name, nextVal ? "success" : "dark");
+    } catch {
+      item.is_favorite = !nextVal;
+      this.render();
+    }
+  },
+
+  openPenaltyRulesModal() {
+    const s = window.AppState.settings || {};
+    window.AppModal.open(`
+      <div class="p-3 p-sm-4">
+        <div class="d-flex justify-content-between align-items-center mb-3">
+          <h5 class="fw-bold mb-0"><i class="bi bi-sliders text-accent me-1"></i>Due Date &amp; Penalty Settings</h5>
+          <button type="button" class="btn btn-glass-soft btn-sm px-2" data-close-modal="1"><i class="bi bi-x-lg"></i></button>
+        </div>
+        <form id="payPenaltySettingsForm" class="row g-2">
+          <div class="col-6">
+            <label class="form-label small fw-bold mb-1">Monthly Due Day (1–28)</label>
+            <input type="number" min="1" max="28" id="ps_due_day" class="form-control form-control-sm glass-input" value="${Number(s.payment_due_day || 5)}" required />
+          </div>
+          <div class="col-6">
+            <label class="form-label small fw-bold mb-1">Daily Late Penalty (₹/day)</label>
+            <input type="number" min="0" step="10" id="ps_pen_rate" class="form-control form-control-sm glass-input" value="${Number(s.payment_penalty_per_day || 100)}" required />
+          </div>
+          <div class="col-12 mt-3">
+            <button type="submit" class="btn btn-glass-emerald w-100 py-2">Save Rules</button>
+          </div>
+        </form>
+      </div>
+    `);
+    document.getElementById("payPenaltySettingsForm")?.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      try {
+        const res = await window.apiFetch("/api/settings", {
+          method: "PATCH",
+          body: JSON.stringify({
+            payment_due_day: Number(document.getElementById("ps_due_day").value),
+            payment_penalty_per_day: Number(document.getElementById("ps_pen_rate").value),
+          }),
+        });
+        window.AppState.settings = res.settings;
+        window.AppModal.close();
+        this.render();
+        window.AppNotifications.showToast("Saved!", "Due Date & Penalty rules updated.", "success");
+      } catch (err) {
+        window.AppNotifications.showToast("Error", err.message, "danger");
+      }
+    });
+  },
+
+  /**
+   * 1-Click WhatsApp & App Notification Composer Hub
+   * Supports: Single resident OR Bulk All / Pending / 2-Day Pre-Month / Late Penalty / Paid Receipt / Custom Message!
+   */
+  openReminderModal(singleResident = null, initialTemplate = "auto") {
+    const all = window.AppState.payments || [];
+    let selectedTemplate = initialTemplate || "auto";
+    let scope = singleResident
+      ? "single"
+      : initialTemplate === "pre_month_2days"
+      ? "all"
+      : initialTemplate === "paid_receipt"
+      ? "paid"
+      : "pending";
+
+    const buildBody = () => {
+      const targetList = singleResident
+        ? [singleResident]
+        : scope === "all"
+        ? all
+        : scope === "paid"
+        ? all.filter((p) => p.payment_status === "Paid")
+        : all.filter((p) => p.payment_status !== "Paid");
+
+      const sampleTarget = targetList[0] || {
+        full_name: "Student",
+        room_number: "101",
+        monthly_rent: 12000,
+        amount_paid: 0,
+        penalty_amount: 300,
+        delay_days: 3,
+        billing_month: window.AppState.month,
+      };
+      const defaultCustomMsg = `Namaste {name} (Room {room}), aapka {month} rent ₹{balance}${Number(sampleTarget.penalty_amount || 0) > 0 ? " + Penalty ₹{penalty} = Total ₹{total_due}" : ""} reminder hai. Kripya jaldi clear karein. — {pg_name}`;
+
+      window.AppModal.open(`
+        <div class="p-3 p-sm-4">
+          <div class="d-flex align-items-start justify-content-between gap-2 mb-3">
+            <div>
+              <h5 class="fw-bold mb-0"><i class="bi bi-whatsapp text-success me-1"></i>1-Click WhatsApp &amp; Notification Hub</h5>
+              <div class="small text-secondary">
+                ${singleResident ? `Sending to: <strong>${window.AppUtils.escapeHtml(singleResident.full_name)}</strong> (${window.AppUtils.escapeHtml(singleResident.mobile_number)})` : `Send directly to student mobile numbers + App Bell Notification`}
+              </div>
+            </div>
+            <button type="button" class="btn btn-glass-soft btn-sm px-2" data-close-modal="1"><i class="bi bi-x-lg"></i></button>
+          </div>
+
+          ${
+            !singleResident
+              ? `<div class="d-flex flex-wrap gap-1 mb-2">
+                  <button type="button" class="btn btn-sm ${scope === "pending" ? "btn-glass-emerald" : "btn-glass-soft"} rem-scope-btn" data-scope="pending" style="font-size:11px;">Unpaid / Delayed (${all.filter((p) => p.payment_status !== "Paid").length})</button>
+                  <button type="button" class="btn btn-sm ${scope === "all" ? "btn-glass-emerald" : "btn-glass-soft"} rem-scope-btn" data-scope="all" style="font-size:11px;">All Residents (${all.length})</button>
+                  <button type="button" class="btn btn-sm ${scope === "paid" ? "btn-glass-emerald" : "btn-glass-soft"} rem-scope-btn" data-scope="paid" style="font-size:11px;">Paid Only (${all.filter((p) => p.payment_status === "Paid").length})</button>
+                </div>`
+              : ""
+          }
+
+          <div class="glass-inset p-2 mb-3">
+            <div class="small fw-bold mb-1">Select Message Template (1-Click):</div>
+            <div class="d-flex flex-wrap gap-1">
+              ${[
+                ["pre_month_2days", "2 Days Before New Month"],
+                ["unpaid", "Unpaid / Due Reminder"],
+                ["penalty", "Late Delay + Penalty"],
+                ["paid_receipt", "Paid Confirmation"],
+                ["custom", "Custom Message"],
+              ]
+                .map(
+                  ([k, lbl]) => `
+                <button type="button" class="btn btn-sm ${selectedTemplate === k ? "btn-glass-dark" : "btn-glass-soft"} rem-tpl-btn py-1 px-2" data-tpl="${k}" style="font-size:11px;">
+                  ${lbl}
+                </button>
+              `
+                )
+                .join("")}
+            </div>
+          </div>
+
+          ${
+            selectedTemplate === "custom"
+              ? `<div class="mb-2">
+                  <label class="form-label small fw-bold mb-1">Custom Message (Variables: {name}, {room}, {rent}, {paid}, {balance}, {penalty}, {total_due}, {delay_days}, {month}, {next_month})</label>
+                  <textarea id="remCustomText" rows="3" class="form-control form-control-sm glass-input">${window.AppUtils.escapeHtml(defaultCustomMsg)}</textarea>
+                </div>`
+              : ""
+          }
+
+          <div class="form-check form-switch mb-3">
+            <input class="form-check-input" type="checkbox" id="remNotifyOwnerCheck" checked />
+            <label class="form-check-label small" for="remNotifyOwnerCheck">Also save alert to Notification Bell &amp; notify Admin/Client WhatsApp</label>
+          </div>
+
+          <button type="button" id="remPrepareLinksBtn" class="btn btn-glass-emerald w-100 py-2 mb-3">
+            <i class="bi bi-send-check-fill me-1"></i>Prepare &amp; Log Notification (${targetList.length} Recipient${targetList.length === 1 ? "" : "s"})
+          </button>
+
+          <div id="remResultsBox" class="d-none"></div>
+        </div>
+      `);
+
+      document.querySelectorAll(".rem-scope-btn").forEach((b) => {
+        b.addEventListener("click", () => { scope = b.dataset.scope; buildBody(); });
+      });
+      document.querySelectorAll(".rem-tpl-btn").forEach((b) => {
+        b.addEventListener("click", () => { selectedTemplate = b.dataset.tpl; buildBody(); });
+      });
+
+      document.getElementById("remPrepareLinksBtn")?.addEventListener("click", async (e) => {
+        const btn = e.currentTarget;
+        if (targetList.length === 0) {
+          window.AppNotifications.showToast("Empty List", "No resident matches this selection.", "warning");
+          return;
+        }
+        btn.disabled = true;
+        btn.innerHTML = `<span class="spinner-border spinner-border-sm me-1"></span>Sending &amp; Logging...`;
+        try {
+          const res = await window.apiFetch("/api/payment-reminder", {
+            method: "POST",
+            body: JSON.stringify({
+              recipients: targetList,
+              templateType: selectedTemplate === "auto" ? "unpaid" : selectedTemplate,
+              customMessage: document.getElementById("remCustomText")?.value || "",
+              notifyOwnerToo: document.getElementById("remNotifyOwnerCheck")?.checked,
+            }),
+          });
+
+          if (res.notification) {
+            window.AppState.notifications.unshift(res.notification);
+            window.AppNotifications.updateUnreadBadge();
+          }
+
+          const box = document.getElementById("remResultsBox");
+          if (box) {
+            box.classList.remove("d-none");
+            box.innerHTML = `
+              <div class="alert alert-success py-2 small rounded-4 mb-2">
+                <i class="bi bi-check-circle-fill me-1"></i>Logged ${res.count} alert(s)${res.cloudSentCount > 0 ? ` • ${res.cloudSentCount} Cloud WhatsApp delivered!` : " • Tap green WhatsApp buttons below to send on their numbers!"}
+              </div>
+              <div style="max-height:220px;overflow-y:auto;">
+                ${(res.results || [])
+                  .map(
+                    (r) => `
+                  <div class="glass-inset p-2 mb-1 d-flex align-items-center justify-content-between gap-2">
+                    <div class="min-w-0">
+                      <div class="fw-bold small text-truncate">${window.AppUtils.escapeHtml(r.full_name)}</div>
+                      <div class="text-muted mono-num" style="font-size:10px;">${window.AppUtils.escapeHtml(r.mobile_number)}</div>
+                    </div>
+                    ${
+                      r.whatsappUrl
+                        ? `<a href="${window.AppUtils.escapeHtml(r.whatsappUrl)}" target="_blank" class="btn btn-glass-emerald btn-sm px-3 py-1 flex-shrink-0">
+                            <i class="bi bi-whatsapp me-1"></i>Send WhatsApp
+                          </a>`
+                        : `<span class="text-muted small">No Phone</span>`
+                    }
+                  </div>
+                `
+                  )
+                  .join("")}
+              </div>
+            `;
+          }
+
+          // If single resident, immediately open their WhatsApp link for true 1-click flow
+          if (singleResident && res.results?.[0]?.whatsappUrl) {
+            window.open(res.results[0].whatsappUrl, "_blank");
+          }
+
+          btn.disabled = false;
+          btn.innerHTML = `<i class="bi bi-check2-all me-1"></i>Ready! Click WhatsApp Buttons Below`;
+        } catch (err) {
+          window.AppNotifications.showToast("Reminder Failed", err.message, "danger");
+          btn.disabled = false;
+          btn.innerHTML = `<i class="bi bi-send-check-fill me-1"></i>Retry`;
+        }
+      });
+    };
+
+    buildBody();
+  },
+
+  openDetailModal(p) {
+    const isAdmin = window.AppState.role === "admin";
+    const bal = Math.max(0, Number(p.monthly_rent || 0) - Number(p.amount_paid || 0));
+    const hasReceipt = Boolean(p.receipt_url);
+    const isPdf = window.AppUtils.isPdfUrl(p.receipt_url);
+
+    window.AppModal.open(`
+      <div class="p-3 p-sm-4">
+        <div class="d-flex align-items-start justify-content-between gap-2 mb-3">
+          <div>
+            <h5 class="fw-bold mb-0">${window.AppUtils.escapeHtml(p.full_name)} <span class="pill-badge ${this.getStatusBadgeClass(p.payment_status)} ms-1" style="font-size:11px;">${window.AppUtils.escapeHtml(p.payment_status)}</span></h5>
+            <div class="small text-secondary">${window.AppUtils.escapeHtml(p.resident_type)} • Room ${window.AppUtils.escapeHtml(p.room_number || "-")} (${window.AppUtils.escapeHtml(p.room_type)})</div>
+          </div>
+          <button type="button" class="btn btn-glass-soft btn-sm px-2" data-close-modal="1"><i class="bi bi-x-lg"></i></button>
+        </div>
+
+        <div class="glass-card p-3 mb-3">
+          <div class="d-flex justify-content-between py-1 border-bottom border-secondary-subtle small"><span class="text-secondary">Mobile Number</span><strong class="mono-num">${window.AppUtils.escapeHtml(p.mobile_number)}</strong></div>
+          <div class="d-flex justify-content-between py-1 border-bottom border-secondary-subtle small"><span class="text-secondary">Email</span><span>${window.AppUtils.escapeHtml(p.email || "-")}</span></div>
+          <div class="d-flex justify-content-between py-1 border-bottom border-secondary-subtle small"><span class="text-secondary">Fee Month &amp; Type</span><span>${window.AppUtils.escapeHtml(p.fee_month_label || p.billing_month)} • ${window.AppUtils.escapeHtml(p.amount_type)}</span></div>
+          <div class="d-flex justify-content-between py-1 border-bottom border-secondary-subtle small"><span class="text-secondary">Monthly Rent</span><strong class="mono-num">${window.AppUtils.formatCurrency(p.monthly_rent)}</strong></div>
+          <div class="d-flex justify-content-between py-1 border-bottom border-secondary-subtle small"><span class="text-secondary">Amount Paid (${window.AppUtils.escapeHtml(p.payment_mode)})</span><strong class="mono-num text-accent">${window.AppUtils.formatCurrency(p.amount_paid)}</strong></div>
+          <div class="d-flex justify-content-between py-1 border-bottom border-secondary-subtle small"><span class="text-secondary">Balance Due</span><strong class="mono-num ${bal > 0 ? "text-danger" : ""}">${window.AppUtils.formatCurrency(bal)}</strong></div>
+          <div class="d-flex justify-content-between py-1 border-bottom border-secondary-subtle small"><span class="text-secondary">Late Delay &amp; Penalty</span><strong class="mono-num text-danger">${Number(p.penalty_amount || 0) > 0 ? `${window.AppUtils.formatCurrency(p.penalty_amount)} (${p.delay_days || 0} days late)` : "₹0 (On Time)"}</strong></div>
+          <div class="d-flex justify-content-between py-1 border-bottom border-secondary-subtle small"><span class="text-secondary">Payment Date / Due Date</span><span>${p.payment_date ? window.AppUtils.formatDate(p.payment_date) : "Unpaid"} / ${window.AppUtils.formatDate(p.due_date)}</span></div>
+          <div class="d-flex justify-content-between py-1 small"><span class="text-secondary">Rating / Notes</span><span>${p.rating ? `★ ${p.rating}/5 • ` : ""}${window.AppUtils.escapeHtml(p.notes || "-")}</span></div>
+        </div>
+
+        ${
+          hasReceipt
+            ? `<div class="glass-card p-3 mb-3">
+                <div class="fw-bold small mb-2">Payment Screenshot / Receipt</div>
+                ${
+                  isPdf
+                    ? isAdmin
+                      ? `<a href="${window.AppUtils.escapeHtml(p.receipt_url)}" target="_blank" class="btn btn-glass-soft btn-sm"><i class="bi bi-file-earmark-pdf-fill text-danger me-1"></i>Open PDF Receipt</a>`
+                      : `<div class="small text-muted">PDF Receipt attached (Admin only)</div>`
+                    : `<a href="${window.AppUtils.escapeHtml(window.AppUtils.getPreviewUrl(p.receipt_url))}" target="_blank">
+                        <img src="${window.AppUtils.escapeHtml(window.AppUtils.getPreviewUrl(p.receipt_url))}" class="img-fluid rounded-4" style="max-height:260px;" onerror="this.src='/assets/samples/receipt-sample.svg'" />
+                      </a>`
+                }
+              </div>`
+            : ""
+        }
+
+        ${
+          isAdmin
+            ? `<div class="d-flex gap-2">
+                <button type="button" id="payDetWaBtn" class="btn btn-glass-emerald btn-sm flex-grow-1 py-2"><i class="bi bi-whatsapp me-1"></i>WhatsApp Reminder</button>
+                <button type="button" id="payDetEditBtn" class="btn btn-glass-dark btn-sm flex-grow-1 py-2"><i class="bi bi-pencil-square me-1"></i>Edit Payment</button>
+              </div>`
+            : ""
+        }
+      </div>
+    `);
+
+    document.getElementById("payDetWaBtn")?.addEventListener("click", () => {
+      this.openReminderModal(p, p.payment_status === "Paid" ? "paid_receipt" : "auto");
+    });
+    document.getElementById("payDetEditBtn")?.addEventListener("click", () => {
+      this.openFormModal(p);
+    });
+  },
+
+  openFormModal(existing = null) {
+    const s = window.AppState.settings || {};
+    const m = existing?.billing_month || window.AppState.month;
+    const defaultDue = `${m}-${String(s.payment_due_day || 5).padStart(2, "0")}`;
+    const pData = existing || {
+      billing_month: m,
+      full_name: "",
+      mobile_number: "",
+      email: "",
+      resident_type: "Student",
+      room_number: "",
+      room_type: "Three sharing",
+      monthly_rent: 12000,
+      amount_type: "Monthly Rent",
+      amount_paid: 12000,
+      payment_date: `${m}-01`,
+      due_date: defaultDue,
+      payment_mode: "UPI",
+      payment_status: "Paid",
+      penalty_amount: 0,
+      delay_days: 0,
+      receipt_url: "",
+      rating: 3,
+      notes: "",
+    };
+
+    const profiles = window.AppState.profiles || [];
+
+    window.AppModal.open(`
+      <div class="p-3 p-sm-4">
+        <div class="d-flex align-items-center justify-content-between mb-3">
+          <div>
+            <h5 class="fw-bold mb-0">${existing ? "Edit Student Payment" : "Add Payment Entry"}</h5>
+            <div class="small text-secondary">Matches Student Payment Sheet + Penalty &amp; Status tracking</div>
+          </div>
+          <button type="button" class="btn btn-glass-soft btn-sm px-2" data-close-modal="1"><i class="bi bi-x-lg"></i></button>
+        </div>
+
+        ${
+          !existing && profiles.length > 0
+            ? `<div class="glass-inset p-2 mb-3">
+                <div class="small fw-bold mb-1">Quick Auto-Fill from Resident Profiles:</div>
+                <select id="pf_quick_profile" class="form-select form-select-sm glass-input">
+                  <option value="">-- Optional: Select Resident --</option>
+                  ${profiles.map((pr, i) => `<option value="${i}">${window.AppUtils.escapeHtml(pr.full_name)} (Room ${window.AppUtils.escapeHtml(pr.room_number || "-")} • ₹${pr.monthly_rent})</option>`).join("")}
+                </select>
+              </div>`
+            : ""
+        }
+
+        <form id="paymentEntryForm" class="row g-2">
+          <div class="col-6">
+            <label class="form-label small fw-bold mb-1">Fee Month</label>
+            <select id="pf_month" class="form-select form-select-sm glass-input">
+              ${window.AppConfig.MONTH_OPTIONS.map((opt) => `<option value="${opt.value}" ${pData.billing_month === opt.value ? "selected" : ""}>${opt.label}</option>`).join("")}
+            </select>
+          </div>
+          <div class="col-6">
+            <label class="form-label small fw-bold mb-1">Student or Employee</label>
+            <select id="pf_res_type" class="form-select form-select-sm glass-input">
+              <option value="Student" ${pData.resident_type === "Student" ? "selected" : ""}>Student</option>
+              <option value="Employee" ${pData.resident_type === "Employee" ? "selected" : ""}>Employee</option>
+            </select>
+          </div>
+
+          <div class="col-6">
+            <label class="form-label small fw-bold mb-1">Full Name *</label>
+            <input type="text" id="pf_name" class="form-control form-control-sm glass-input" value="${window.AppUtils.escapeHtml(pData.full_name)}" required />
+          </div>
+          <div class="col-6">
+            <label class="form-label small fw-bold mb-1">Mobile Number *</label>
+            <input type="text" id="pf_mobile" class="form-control form-control-sm glass-input" value="${window.AppUtils.escapeHtml(pData.mobile_number)}" required />
+          </div>
+
+          <div class="col-6">
+            <label class="form-label small fw-bold mb-1">Email Address</label>
+            <input type="email" id="pf_email" class="form-control form-control-sm glass-input" value="${window.AppUtils.escapeHtml(pData.email || "")}" />
+          </div>
+          <div class="col-3">
+            <label class="form-label small fw-bold mb-1">Room No.</label>
+            <input type="text" id="pf_room" class="form-control form-control-sm glass-input" value="${window.AppUtils.escapeHtml(pData.room_number || "")}" />
+          </div>
+          <div class="col-3">
+            <label class="form-label small fw-bold mb-1">Room Type</label>
+            <select id="pf_room_type" class="form-select form-select-sm glass-input">
+              ${["Single", "Two sharing", "Three sharing", "Four sharing"].map((rt) => `<option value="${rt}" ${pData.room_type === rt ? "selected" : ""}>${rt}</option>`).join("")}
+            </select>
+          </div>
+
+          <div class="col-4">
+            <label class="form-label small fw-bold mb-1">Monthly Rent (₹)</label>
+            <input type="number" min="0" id="pf_rent" class="form-control form-control-sm glass-input" value="${Number(pData.monthly_rent || 0)}" required />
+          </div>
+          <div class="col-4">
+            <label class="form-label small fw-bold mb-1">Amount Paid (₹)</label>
+            <input type="number" min="0" id="pf_paid" class="form-control form-control-sm glass-input" value="${Number(pData.amount_paid || 0)}" required />
+          </div>
+          <div class="col-4">
+            <label class="form-label small fw-bold mb-1">Amount Type</label>
+            <select id="pf_amt_type" class="form-select form-select-sm glass-input">
+              ${["Monthly Rent", "Monthly Rent & Security", "Booking Amount", "Security Deposit", "Balance Rent", "Other"].map((t) => `<option value="${t}" ${pData.amount_type === t ? "selected" : ""}>${t}</option>`).join("")}
+            </select>
+          </div>
+
+          <div class="col-4">
+            <label class="form-label small fw-bold mb-1">Status</label>
+            <select id="pf_status" class="form-select form-select-sm glass-input">
+              ${["Paid", "Partial", "Unpaid", "Overdue"].map((st) => `<option value="${st}" ${pData.payment_status === st ? "selected" : ""}>${st}</option>`).join("")}
+            </select>
+          </div>
+          <div class="col-4">
+            <label class="form-label small fw-bold mb-1">Payment Mode</label>
+            <select id="pf_mode" class="form-select form-select-sm glass-input">
+              ${["UPI", "Online", "Cash", "Online & Cash", "Pending"].map((md) => `<option value="${md}" ${pData.payment_mode === md ? "selected" : ""}>${md}</option>`).join("")}
+            </select>
+          </div>
+          <div class="col-4">
+            <label class="form-label small fw-bold mb-1">Rating (1–5)</label>
+            <input type="number" min="0" max="5" step="0.5" id="pf_rating" class="form-control form-control-sm glass-input" value="${Number(pData.rating || 0)}" />
+          </div>
+
+          <div class="col-4">
+            <label class="form-label small fw-bold mb-1">Payment Date</label>
+            <input type="date" id="pf_pay_date" class="form-control form-control-sm glass-input" value="${window.AppUtils.escapeHtml(pData.payment_date || "")}" />
+          </div>
+          <div class="col-4">
+            <label class="form-label small fw-bold mb-1">Due Date</label>
+            <input type="date" id="pf_due_date" class="form-control form-control-sm glass-input" value="${window.AppUtils.escapeHtml(pData.due_date || defaultDue)}" />
+          </div>
+          <div class="col-4">
+            <label class="form-label small fw-bold mb-1">Late Penalty (₹)</label>
+            <input type="number" min="0" id="pf_penalty" class="form-control form-control-sm glass-input" value="${Number(pData.penalty_amount || 0)}" />
+          </div>
+
+          <div class="col-12 col-sm-6">
+            <label class="form-label small fw-bold mb-1">Payment Screenshot / Receipt</label>
+            <div class="input-group input-group-sm">
+              <input type="text" id="pf_receipt" class="form-control glass-input" value="${window.AppUtils.escapeHtml(pData.receipt_url || "")}" placeholder="Paste URL or upload" />
+              <label class="btn btn-glass-soft mb-0">
+                <i class="bi bi-upload"></i>
+                <input type="file" id="pf_receipt_upload" accept="image/*,.pdf" class="d-none" />
+              </label>
+            </div>
+          </div>
+          <div class="col-12 col-sm-6">
+            <label class="form-label small fw-bold mb-1">Notes</label>
+            <input type="text" id="pf_notes" class="form-control form-control-sm glass-input" value="${window.AppUtils.escapeHtml(pData.notes || "")}" placeholder="Optional note" />
+          </div>
+
+          <div class="col-12 mt-3">
+            <button type="submit" id="savePaymentBtn" class="btn btn-glass-emerald w-100 py-2">
+              <i class="bi bi-check2-circle me-1"></i>${existing ? "Update Payment & Sync Report" : "Save Payment & Sync Report"}
+            </button>
+          </div>
+        </form>
+      </div>
+    `);
+
+    document.getElementById("pf_quick_profile")?.addEventListener("change", (e) => {
+      const idx = e.target.value;
+      if (idx === "") return;
+      const pr = profiles[Number(idx)];
+      if (!pr) return;
+      document.getElementById("pf_name").value = pr.full_name || "";
+      document.getElementById("pf_mobile").value = pr.mobile_number || "";
+      document.getElementById("pf_email").value = pr.email || "";
+      document.getElementById("pf_res_type").value = pr.resident_type || "Student";
+      document.getElementById("pf_room").value = pr.room_number || "";
+      document.getElementById("pf_room_type").value = pr.room_type || "Three sharing";
+      document.getElementById("pf_rent").value = Number(pr.monthly_rent || 0);
+      document.getElementById("pf_paid").value = Number(pr.monthly_rent || 0);
+    });
+
+    document.getElementById("pf_receipt_upload")?.addEventListener("change", async (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      try {
+        window.AppNotifications.showToast("Uploading...", `Uploading ${file.name}...`, "dark");
+        const base64Data = await new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(reader.result);
+          reader.onerror = reject;
+          reader.readAsDataURL(file);
+        });
+        const res = await window.apiFetch("/api/upload", {
+          method: "POST",
+          body: JSON.stringify({
+            filename: file.name,
+            mimeType: file.type || "application/octet-stream",
+            folder: "payment-receipts",
+            base64Data,
+          }),
+        });
+        document.getElementById("pf_receipt").value = res.url;
+        window.AppNotifications.showToast("Uploaded!", "Receipt attached.", "success");
+      } catch (err) {
+        window.AppNotifications.showToast("Upload Failed", err.message, "danger");
+      }
+    });
+
+    document.getElementById("paymentEntryForm")?.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const btn = document.getElementById("savePaymentBtn");
+      btn.disabled = true;
+      btn.innerHTML = `<span class="spinner-border spinner-border-sm me-1"></span>Saving...`;
+
+      const payload = {
+        ...(existing ? { id: existing.id } : {}),
+        billing_month: document.getElementById("pf_month").value,
+        resident_type: document.getElementById("pf_res_type").value,
+        full_name: document.getElementById("pf_name").value.trim(),
+        mobile_number: document.getElementById("pf_mobile").value.trim(),
+        email: document.getElementById("pf_email").value.trim(),
+        room_number: document.getElementById("pf_room").value.trim(),
+        room_type: document.getElementById("pf_room_type").value,
+        monthly_rent: Number(document.getElementById("pf_rent").value || 0),
+        amount_paid: Number(document.getElementById("pf_paid").value || 0),
+        amount_type: document.getElementById("pf_amt_type").value,
+        payment_status: document.getElementById("pf_status").value,
+        payment_mode: document.getElementById("pf_mode").value,
+        rating: Number(document.getElementById("pf_rating").value || 0),
+        payment_date: document.getElementById("pf_pay_date").value || null,
+        due_date: document.getElementById("pf_due_date").value || null,
+        penalty_amount: Number(document.getElementById("pf_penalty").value || 0),
+        receipt_url: document.getElementById("pf_receipt").value.trim(),
+        notes: document.getElementById("pf_notes").value.trim(),
+      };
+
+      try {
+        await window.apiFetch("/api/payments", {
+          method: existing ? "PATCH" : "POST",
+          body: JSON.stringify(payload),
+        });
+        this.monthCompareCache = {};
+        window.AppState.month = payload.billing_month;
+        document.getElementById("monthSelect").value = payload.billing_month;
+
+        await window.AppMain.loadDashboard();
+        await window.AppExport.syncMonthlyPaymentPdfBackup(
+          window.AppState.month,
+          window.AppState.payments || [],
+          window.AppState.settings?.pg_name,
+          existing ? "auto_update" : "auto_add"
+        );
+        window.AppModal.close();
+        this.render();
+        window.AppNotifications.showToast("Payment Saved!", "Payment dashboard & PDF backups synced.", "success");
+      } catch (err) {
+        window.AppNotifications.showToast("Save Error", err.message, "danger");
+        btn.disabled = false;
+        btn.innerHTML = `<i class="bi bi-check2-circle me-1"></i>Try Again`;
+      }
+    });
+  },
+};

@@ -16,7 +16,7 @@ window.AppProfiles = {
     const allProfiles = window.AppState.profiles || [];
     const filtered = this.getFilteredProfiles(allProfiles);
     const monthBackups = (window.AppState.backups || []).filter(
-      (b) => b.billing_month === month && b.module !== "expenses"
+      (b) => b.billing_month === month && b.module !== "expenses" && b.module !== "payments"
     );
     const visibleLimit = window.AppState.vaultShowLimit || 5;
     const visibleBackups = monthBackups.slice(0, visibleLimit);

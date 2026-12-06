@@ -11,23 +11,34 @@ window.AppState = {
   activeTab: "profiles",
   profileViewMode: "cards", // "cards" (Analytics + Cards) | "table" (Quick No-Scroll Table)
   expenseViewMode: "cards", // "cards" | "table"
+  paymentViewMode: "cards", // "cards" | "table"
   vaultShowLimit: 5, // Show 5 PDF backups at a time with "Show More"
   expenseVaultLimit: 5,
+  paymentVaultLimit: 5,
   expenseCardLimit: 6, // Show 6 expense cards at a time with "Show More" (Quick View shows all)
+  paymentCardLimit: 6,
   billGalleryLimit: 4, // Show 4 bill photos at a time with "Show More"
+  paymentGalleryLimit: 4,
   compareMonthA: "2026-12",
   compareMonthB: "2027-01",
   compareCatLimit: 8,
+  payCompareMonthA: "2026-12",
+  payCompareMonthB: "2027-01",
+  payCompareLimit: 8,
   settings: {
     pg_name: "The Elite Stay PG",
     owner_phone: "918006234586",
     client_phone: "",
     whatsapp_mode: "web",
+    payment_due_day: 5,
+    payment_penalty_per_day: 100,
   },
   profiles: [],
   monthlyTrends: [],
   expenses: [],
   expenseTrends: [],
+  payments: [],
+  paymentTrends: [],
   backups: [],
   notifications: [],
   filters: {
@@ -47,6 +58,16 @@ window.AppState = {
     submittedBy: "all",
     search: "",
     sortBy: "date_asc",
+    favoritesOnly: false,
+  },
+  paymentFilters: {
+    status: "all", // "all" | "Paid" | "Partial" | "Unpaid" | "Overdue" | "pending_any"
+    residentType: "all",
+    roomType: "all",
+    paymentMode: "all",
+    amountType: "all",
+    search: "",
+    sortBy: "newest",
     favoritesOnly: false,
   },
 };
@@ -98,6 +119,26 @@ window.AppPreferences = {
       window.AppCharts.renderProfileCharts(
         window.AppState.profiles,
         window.AppState.monthlyTrends
+      );
+    } else if (
+      window.AppState.authenticated &&
+      window.AppState.activeTab === "payments" &&
+      window.AppState.paymentViewMode === "cards" &&
+      window.AppCharts
+    ) {
+      window.AppCharts.renderPaymentCharts(
+        window.AppState.payments,
+        window.AppState.paymentTrends
+      );
+    } else if (
+      window.AppState.authenticated &&
+      window.AppState.activeTab === "expenses" &&
+      window.AppState.expenseViewMode === "cards" &&
+      window.AppCharts
+    ) {
+      window.AppCharts.renderExpenseCharts(
+        window.AppState.expenses,
+        window.AppState.expenseTrends
       );
     }
   },

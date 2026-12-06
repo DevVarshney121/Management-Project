@@ -18,7 +18,12 @@ module.exports = async function handler(req, res) {
     const body = await readJsonBody(req);
     const id = Number(body?.id);
     const isFavorite = Boolean(body?.is_favorite);
-    const targetTable = body?.type === "expense" ? "mgmt_expenses" : "mgmt_profiles";
+    const targetTable =
+      body?.type === "expense"
+        ? "mgmt_expenses"
+        : body?.type === "payment"
+        ? "mgmt_payments"
+        : "mgmt_profiles";
 
     if (!id) {
       return sendJson(res, 400, { error: "Missing record ID." });

@@ -261,6 +261,31 @@ window.AppBackupCenter = {
         zip.file("expenses-excel.csv", "\uFEFF" + expLines.join("\r\n"));
       }
 
+      const payments = dump.payments || [];
+      if (payments.length > 0) {
+        const payHeaders = [
+          "Billing Month", "Timestamp", "Email Address", "Student or Employee", "Full Name",
+          "Mobile Number", "Room Number", "Room Type", "Fee Month", "Monthly Rent",
+          "Amount Type", "Amount Paid", "Balance Due", "Penalty", "Delay Days",
+          "Status", "Payment Date", "Due Date", "Payment Mode", "Receipt URL", "Rating", "Notes",
+        ];
+        const payLines = [payHeaders.map((h) => this.csvCell(h)).join(",")];
+        for (const py of payments) {
+          const bal = Math.max(0, Number(py.monthly_rent || 0) - Number(py.amount_paid || 0));
+          payLines.push(
+            [
+              py.billing_month, py.payment_timestamp, py.email, py.resident_type, py.full_name,
+              py.mobile_number, py.room_number, py.room_type, py.fee_month_label, py.monthly_rent,
+              py.amount_type, py.amount_paid, bal, py.penalty_amount, py.delay_days,
+              py.payment_status, py.payment_date, py.due_date, py.payment_mode, py.receipt_url, py.rating, py.notes,
+            ]
+              .map((v) => this.csvCell(v))
+              .join(",")
+          );
+        }
+        zip.file("payments-excel.csv", "\uFEFF" + payLines.join("\r\n"));
+      }
+
       // 2. Pack all Resident Uploaded Docs / IDs / Receipts offline into documents/
       const docFields = [
         ["your_id_url", "Your_ID"],
@@ -346,6 +371,32 @@ window.AppBackupCenter = {
           periodLabel: mLabel,
         }).doc;
         zip.file(`monthly-pdfs/EliteStay-Expenses-ExcelSheet-${em}.pdf`, xlDoc.output("blob"));
+      }
+
+      // 3c. Add Payment Normal, Detailed & Excel Sheet PDFs per active payment month
+      const payMonthsMap = {};
+      for (const py of payments) {
+        const pm = py.billing_month || "2026-12";
+        if (!payMonthsMap[pm]) payMonthsMap[pm] = [];
+        payMonthsMap[pm].push(py);
+      }
+      for (const pm of Object.keys(payMonthsMap)) {
+        setStatus(`Generating Payment Normal & Excel PDFs for ${window.AppUtils.getMonthLabel(pm)}...`);
+        const pgLabel = dump.settings?.pg_name || window.AppState.settings?.pg_name;
+        const mLabel = `${window.AppUtils.getMonthLabel(pm)} (Payments)`;
+        const pNorm = window.AppExport.buildPaymentReportPdf(payMonthsMap[pm], { month: pm, pgName: pgLabel, periodLabel: mLabel }).doc;
+        zip.file(`monthly-pdfs/EliteStay-Payments-${pm}.pdf`, pNorm.output("blob"));
+
+        const pDet = window.AppExport.buildDetailedPaymentReportPdf(payMonthsMap[pm], {
+          month: pm,
+          pgName: pgLabel,
+          periodLabel: mLabel,
+          allMonthPayments: payMonthsMap[pm],
+        }).doc;
+        zip.file(`monthly-pdfs/EliteStay-Payments-Detailed-${pm}.pdf`, pDet.output("blob"));
+
+        const pXl = window.AppExport.buildPaymentExcelPdf(payMonthsMap[pm], { month: pm, pgName: pgLabel, periodLabel: mLabel }).doc;
+        zip.file(`monthly-pdfs/EliteStay-Payments-ExcelSheet-${pm}.pdf`, pXl.output("blob"));
       }
 
       // 4. Add machine-readable database-restore.json (with _zipDocs references)

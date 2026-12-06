@@ -28,10 +28,10 @@ module.exports = async function handler(req, res) {
 
     const { supabase, userId } = await signInStatelessAdmin();
 
-    const [settingsRes, profilesRes, trendRes, expensesRes, expenseTrendRes, backupsRes, notifRes] = await Promise.all([
+    const [settingsRes, profilesRes, trendRes, expensesRes, expenseTrendRes, paymentsRes, paymentTrendRes, backupsRes, notifRes] = await Promise.all([
       supabase
         .from("mgmt_settings")
-        .select("id, pg_name, owner_phone, client_phone, whatsapp_mode, google_backup_webhook, expense_columns, expense_owners, updated_at")
+        .select("id, pg_name, owner_phone, client_phone, whatsapp_mode, google_backup_webhook, expense_columns, expense_owners, payment_due_day, payment_penalty_per_day, updated_at")
         .eq("owner_id", userId)
         .maybeSingle(),
       supabase
@@ -58,6 +58,17 @@ module.exports = async function handler(req, res) {
         .from("mgmt_expenses")
         .select("billing_month, week_number, expense_frequency, total_amount")
         .eq("owner_id", userId),
+      supabase
+        .from("mgmt_payments")
+        .select("*")
+        .eq("owner_id", userId)
+        .eq("billing_month", month)
+        .order("payment_timestamp", { ascending: false })
+        .order("id", { ascending: false }),
+      supabase
+        .from("mgmt_payments")
+        .select("billing_month, monthly_rent, amount_paid, penalty_amount, payment_status")
+        .eq("owner_id", userId),
       session.role === "admin"
         ? supabase
             .from("mgmt_pdf_backups")
@@ -80,6 +91,8 @@ module.exports = async function handler(req, res) {
       trendRes.error ||
       expensesRes.error ||
       expenseTrendRes.error ||
+      paymentsRes.error ||
+      paymentTrendRes.error ||
       backupsRes.error ||
       notifRes.error;
 
@@ -140,6 +153,24 @@ module.exports = async function handler(req, res) {
       expenseMonthlyMap[m].count += 1;
     }
 
+    // Build 13-month Payment trend summary
+    const paymentMonthlyMap = {};
+    for (const m of ALLOWED_MONTHS) {
+      paymentMonthlyMap[m] = { month: m, collected: 0, expectedRent: 0, penalty: 0, paidCount: 0, unpaidCount: 0, count: 0 };
+    }
+    for (const prow of paymentTrendRes.data || []) {
+      const m = prow.billing_month;
+      if (!paymentMonthlyMap[m]) {
+        paymentMonthlyMap[m] = { month: m, collected: 0, expectedRent: 0, penalty: 0, paidCount: 0, unpaidCount: 0, count: 0 };
+      }
+      paymentMonthlyMap[m].collected += Number(prow.amount_paid || 0);
+      paymentMonthlyMap[m].expectedRent += Number(prow.monthly_rent || 0);
+      paymentMonthlyMap[m].penalty += Number(prow.penalty_amount || 0);
+      paymentMonthlyMap[m].count += 1;
+      if (prow.payment_status === "Paid") paymentMonthlyMap[m].paidCount += 1;
+      else paymentMonthlyMap[m].unpaidCount += 1;
+    }
+
     const backups = (backupsRes.data || []).map((b) => ({
       ...b,
       download_url: `/api/file?path=${encodeURIComponent(b.storage_path)}&download=1`,
@@ -157,11 +188,15 @@ module.exports = async function handler(req, res) {
         owner_phone: "918006234586",
         client_phone: "",
         whatsapp_mode: "web",
+        payment_due_day: 5,
+        payment_penalty_per_day: 100,
       },
       profiles: profilesRes.data || [],
       monthlyTrends: Object.values(monthlyMap),
       expenses: expensesRes.data || [],
       expenseTrends: Object.values(expenseMonthlyMap),
+      payments: paymentsRes.data || [],
+      paymentTrends: Object.values(paymentMonthlyMap),
       backups,
       notifications: notifRes.data || [],
     });

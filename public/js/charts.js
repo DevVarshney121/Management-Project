@@ -314,4 +314,142 @@ window.AppCharts = {
       });
     }
   },
+
+  renderPaymentCharts(payments, paymentTrends) {
+    if (typeof Chart === "undefined") return;
+    this.destroyAll();
+
+    const colors = this.getThemeAccent();
+    const tickColor = colors.dark ? "#cbd5e1" : "#475569";
+    const gridColor = colors.dark ? "rgba(148, 163, 184, 0.12)" : "rgba(15, 23, 42, 0.06)";
+
+    // 1. Paid vs Partial vs Unpaid/Overdue Doughnut
+    const statusCanvas = document.getElementById("chartPaymentStatus");
+    if (statusCanvas) {
+      let paid = 0;
+      let partial = 0;
+      let unpaid = 0;
+      let overdue = 0;
+      for (const p of payments || []) {
+        if (p.payment_status === "Paid") paid += 1;
+        else if (p.payment_status === "Partial") partial += 1;
+        else if (p.payment_status === "Overdue") overdue += 1;
+        else unpaid += 1;
+      }
+      this.instances.payStatus = new Chart(statusCanvas, {
+        type: "doughnut",
+        data: {
+          labels: ["Paid", "Partial", "Unpaid", "Overdue"],
+          datasets: [
+            {
+              data: [paid, partial, unpaid, overdue],
+              backgroundColor: ["#10b981", "#f59e0b", "#64748b", "#ef4444"],
+              borderWidth: 2,
+              borderColor: colors.dark ? "#0f172a" : "#ffffff",
+            },
+          ],
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          cutout: "60%",
+          plugins: {
+            legend: { position: "bottom", labels: { boxWidth: 10, font: { size: 10 }, color: tickColor } },
+          },
+        },
+      });
+    }
+
+    // 2. Room Type Rent Collected Bar
+    const roomCanvas = document.getElementById("chartPaymentRooms");
+    if (roomCanvas) {
+      const roomMap = {};
+      for (const p of payments || []) {
+        const rt = p.room_type || "Other";
+        roomMap[rt] = (roomMap[rt] || 0) + Number(p.amount_paid || 0);
+      }
+      const labels = Object.keys(roomMap);
+      const values = Object.values(roomMap);
+      this.instances.payRooms = new Chart(roomCanvas, {
+        type: "bar",
+        data: {
+          labels: labels.length ? labels : ["No Data"],
+          datasets: [
+            {
+              label: "Rent Collected (₹)",
+              data: values.length ? values : [0],
+              backgroundColor: colors.palette.slice(0, Math.max(1, labels.length)),
+              borderRadius: 10,
+            },
+          ],
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: { legend: { display: false } },
+          scales: {
+            x: { grid: { display: false }, ticks: { font: { size: 10 }, color: tickColor } },
+            y: {
+              beginAtZero: true,
+              grid: { color: gridColor },
+              ticks: { font: { size: 10 }, color: tickColor, callback: (v) => `₹${v.toLocaleString("en-IN")}` },
+            },
+          },
+        },
+      });
+    }
+
+    // 3. Monthly Rent Collection Trend (Dec 2026 - Dec 2027)
+    const trendCanvas = document.getElementById("chartPaymentMonthlyTrend");
+    if (trendCanvas) {
+      const labels = (paymentTrends || []).map((t) => {
+        const opt = window.AppConfig.MONTH_OPTIONS.find((m) => m.value === t.month);
+        return opt ? opt.short : t.month;
+      });
+      const collected = (paymentTrends || []).map((t) => Math.round(Number(t.collected || 0)));
+      const expected = (paymentTrends || []).map((t) => Math.round(Number(t.expectedRent || 0)));
+
+      this.instances.payTrend = new Chart(trendCanvas, {
+        type: "line",
+        data: {
+          labels,
+          datasets: [
+            {
+              label: "Collected (₹)",
+              data: collected,
+              borderColor: "#10b981",
+              backgroundColor: "rgba(16, 185, 129, 0.16)",
+              fill: true,
+              tension: 0.35,
+              pointRadius: 3,
+            },
+            {
+              label: "Expected Rent (₹)",
+              data: expected,
+              borderColor: colors.line,
+              borderDash: [4, 4],
+              fill: false,
+              tension: 0.35,
+              pointRadius: 2,
+            },
+          ],
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: {
+            legend: { position: "bottom", labels: { boxWidth: 10, font: { size: 10 }, color: tickColor } },
+          },
+          scales: {
+            x: { grid: { display: false }, ticks: { font: { size: 10 }, color: tickColor } },
+            y: {
+              beginAtZero: true,
+              grid: { color: gridColor },
+              ticks: { font: { size: 10 }, color: tickColor, callback: (v) => `₹${v.toLocaleString("en-IN")}` },
+            },
+          },
+        },
+      });
+    }
+  },
 };

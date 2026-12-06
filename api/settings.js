@@ -16,7 +16,7 @@ module.exports = async function handler(req, res) {
       const { supabase, userId } = await signInStatelessAdmin();
       const { data, error } = await supabase
         .from("mgmt_settings")
-        .select("id, pg_name, owner_phone, client_phone, whatsapp_mode, google_backup_webhook, expense_columns, expense_owners, updated_at")
+        .select("id, pg_name, owner_phone, client_phone, whatsapp_mode, google_backup_webhook, expense_columns, expense_owners, payment_due_day, payment_penalty_per_day, updated_at")
         .eq("owner_id", userId)
         .maybeSingle();
 
@@ -100,6 +100,15 @@ module.exports = async function handler(req, res) {
         }
       }
 
+      if (body.payment_due_day !== undefined) {
+        const d = Math.floor(Number(body.payment_due_day));
+        if (d >= 1 && d <= 28) updates.payment_due_day = d;
+      }
+      if (body.payment_penalty_per_day !== undefined) {
+        const p = Number(body.payment_penalty_per_day);
+        if (Number.isFinite(p) && p >= 0) updates.payment_penalty_per_day = Math.round(p * 100) / 100;
+      }
+
       if (body.new_admin_password) {
         const pw = String(body.new_admin_password).trim();
         if (pw.length < 4) {
@@ -128,7 +137,7 @@ module.exports = async function handler(req, res) {
         .from("mgmt_settings")
         .update(updates)
         .eq("owner_id", userId)
-        .select("id, pg_name, owner_phone, client_phone, whatsapp_mode, google_backup_webhook, expense_columns, expense_owners, updated_at")
+        .select("id, pg_name, owner_phone, client_phone, whatsapp_mode, google_backup_webhook, expense_columns, expense_owners, payment_due_day, payment_penalty_per_day, updated_at")
         .single();
 
       if (error) return sendJson(res, 500, { error: error.message });

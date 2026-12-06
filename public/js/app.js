@@ -88,6 +88,14 @@ window.AppMain = {
             window.AppState.monthlyTrends
           );
         } else if (
+          window.AppState.activeTab === "payments" &&
+          window.AppState.paymentViewMode === "cards"
+        ) {
+          window.AppCharts.renderPaymentCharts(
+            window.AppState.payments,
+            window.AppState.paymentTrends
+          );
+        } else if (
           window.AppState.activeTab === "expenses" &&
           window.AppState.expenseViewMode === "cards"
         ) {
@@ -123,6 +131,8 @@ window.AppMain = {
     window.AppState.monthlyTrends = res.monthlyTrends || [];
     window.AppState.expenses = res.expenses || [];
     window.AppState.expenseTrends = res.expenseTrends || [];
+    window.AppState.payments = res.payments || [];
+    window.AppState.paymentTrends = res.paymentTrends || [];
     window.AppState.backups = res.backups || [];
     window.AppState.notifications = res.notifications || [];
     window.AppState.expiresAt = res.expiresAt || window.AppState.expiresAt;
@@ -141,18 +151,7 @@ window.AppMain = {
     if (tab === "profiles") {
       window.AppProfiles.render();
     } else if (tab === "payments") {
-      this.renderComingSoon(
-        "tab-payments",
-        "Monthly Payment Management",
-        "Phase 2 (Coming Soon)",
-        "bi-wallet2",
-        [
-          "Monthly Paid vs Pending rent tracker for every student",
-          "One-tap WhatsApp Fee Reminder & Payment Thanks messages",
-          "Clean Paid/Unpaid summary & charts",
-          "Automatic Monthly Payment PDF Safety Backup",
-        ]
-      );
+      window.AppPayments.render();
     } else if (tab === "expenses") {
       window.AppExpenses.render();
     } else if (tab === "beds") {
