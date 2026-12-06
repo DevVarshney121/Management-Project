@@ -295,7 +295,7 @@ module.exports = async function handler(req, res) {
 
       const shouldStamp =
         (r.id && wantsWhatsApp && Boolean(phone)) ||
-        (r.id && wantsEmail && (emailStatus === "sent" || emailStatus === "preview_mailto"));
+        (r.id && wantsEmail && emailStatus === "sent");
       if (shouldStamp) {
         remindedIdsToStamp.push(Number(r.id));
       }

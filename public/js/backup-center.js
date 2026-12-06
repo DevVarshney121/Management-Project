@@ -9,6 +9,29 @@ window.AppBackupCenter = {
   GOOGLE_APPS_SCRIPT_CODE: `function doPost(e) {
   try {
     var payload = JSON.parse(e.postData.contents || "{}");
+    if (payload.action === "send_emails") {
+      var emails = payload.emails || [];
+      var sent = 0;
+      var errors = [];
+      for (var k = 0; k < emails.length; k++) {
+        var em = emails[k];
+        if (!em || !em.to) continue;
+        try {
+          MailApp.sendEmail({
+            to: String(em.to),
+            subject: String(em.subject || "The Elite Stay PG — Rent Notification"),
+            body: String(em.text || ""),
+            htmlBody: String(em.html || "")
+          });
+          sent += 1;
+        } catch (mailErr) {
+          errors.push({ to: em.to, error: String(mailErr) });
+        }
+      }
+      return ContentService.createTextOutput(JSON.stringify({ ok: true, sent: sent, errors: errors }))
+        .setMimeType(ContentService.MimeType.JSON);
+    }
+
     var profiles = payload.profiles || [];
     var ss = SpreadsheetApp.getActiveSpreadsheet();
     var sheet = ss.getSheetByName("Backup_Profiles") || ss.insertSheet("Backup_Profiles");
@@ -58,6 +81,27 @@ window.AppBackupCenter = {
       }
       expSheet.getRange(1, 1, expRows.length, expHeaders.length).setValues(expRows);
       expSheet.getRange(1, 1, 1, expHeaders.length).setFontWeight("bold").setBackground("#0b2c5e").setFontColor("#ffffff");
+    }
+    var payments = payload.payments || [];
+    if (payments.length > 0) {
+      var paySheet = ss.getSheetByName("Backup_Payments") || ss.insertSheet("Backup_Payments");
+      paySheet.clearContents();
+      var payHeaders = ["Billing Month","Timestamp","Email Address","Student or Employee","Full Name","Mobile Number","Room Number","Room Type","Fee Month","Monthly Rent","Amount Type","Amount Paid","Balance Due","Penalty","Delay Days","Status","Payment Date","Due Date","Payment Mode","Receipt","Rating","Notes"];
+      var payRows = [payHeaders];
+      for (var pi = 0; pi < payments.length; pi++) {
+        var py = payments[pi];
+        var bal = Math.max(0, Number(py.monthly_rent || 0) - Number(py.amount_paid || 0));
+        payRows.push([
+          py.billing_month || "", py.payment_timestamp || "", py.email || "", py.resident_type || "",
+          py.full_name || "", py.mobile_number || "", py.room_number || "", py.room_type || "",
+          py.fee_month_label || "", Number(py.monthly_rent || 0), py.amount_type || "",
+          Number(py.amount_paid || 0), bal, Number(py.penalty_amount || 0), Number(py.delay_days || 0),
+          py.payment_status || "", py.payment_date || "", py.due_date || "", py.payment_mode || "",
+          py.receipt_url || "", Number(py.rating || 0), py.notes || ""
+        ]);
+      }
+      paySheet.getRange(1, 1, payRows.length, payHeaders.length).setValues(payRows);
+      paySheet.getRange(1, 1, 1, payHeaders.length).setFontWeight("bold").setBackground("#1d4ed8").setFontColor("#ffffff");
     }
     return ContentService.createTextOutput(JSON.stringify({ ok: true, rows: profiles.length }))
       .setMimeType(ContentService.MimeType.JSON);
@@ -439,45 +483,48 @@ window.AppBackupCenter = {
     }
   },
 
-  openModal() {
+  openModal(initialTab = "backup") {
     if (window.AppState.role !== "admin") {
       window.AppNotifications.showToast("Admin Only", "Backup & Restore Center is strictly Admin-only.", "warning");
       return;
     }
 
     const s = window.AppState.settings || {};
+    const isGoogle = initialTab === "google";
+    const isRestore = initialTab === "restore";
+    const isBackup = !isGoogle && !isRestore;
 
     window.AppModal.open(`
       <div class="p-3 p-sm-4">
         <div class="d-flex align-items-center justify-content-between mb-3">
           <div>
             <h5 class="fw-bold mb-0"><i class="bi bi-cloud-check-fill text-accent me-2"></i>Full Backup &amp; Restore Center</h5>
-            <div class="small text-secondary">Never lose data — Export ZIP/Excel, 1-Click Restore, &amp; Google Sheet Sync</div>
+            <div class="small text-secondary">Export ZIP/Excel, 1-Click Restore, Google Sheet Sync &amp; Free Gmail Sender</div>
           </div>
           <button type="button" class="btn btn-glass-soft btn-sm px-2" data-close-modal="1"><i class="bi bi-x-lg"></i></button>
         </div>
 
         <ul class="nav nav-pills nav-fill glass-inset p-1 mb-3" role="tablist">
           <li class="nav-item">
-            <button class="nav-link active rounded-4 fw-bold small py-2" data-bs-toggle="pill" data-bs-target="#bkDownloadPane" type="button">
+            <button class="nav-link ${isBackup ? "active" : ""} rounded-4 fw-bold small py-2" data-bs-toggle="pill" data-bs-target="#bkDownloadPane" type="button">
               <i class="bi bi-download me-1"></i>Backup
             </button>
           </li>
           <li class="nav-item">
-            <button class="nav-link rounded-4 fw-bold small py-2" data-bs-toggle="pill" data-bs-target="#bkRestorePane" type="button">
+            <button class="nav-link ${isRestore ? "active" : ""} rounded-4 fw-bold small py-2" data-bs-toggle="pill" data-bs-target="#bkRestorePane" type="button">
               <i class="bi bi-arrow-counterclockwise me-1"></i>Restore
             </button>
           </li>
           <li class="nav-item">
-            <button class="nav-link rounded-4 fw-bold small py-2" data-bs-toggle="pill" data-bs-target="#bkGooglePane" type="button">
-              <i class="bi bi-file-earmark-spreadsheet me-1"></i>Google Sync
+            <button class="nav-link ${isGoogle ? "active" : ""} rounded-4 fw-bold small py-2" data-bs-toggle="pill" data-bs-target="#bkGooglePane" type="button">
+              <i class="bi bi-file-earmark-spreadsheet me-1"></i>Google Sync &amp; Gmail
             </button>
           </li>
         </ul>
 
         <div class="tab-content">
           <!-- TAB 1: FULL BACKUP EXPORT -->
-          <div class="tab-pane fade show active" id="bkDownloadPane">
+          <div class="tab-pane fade ${isBackup ? "show active" : ""}" id="bkDownloadPane">
             <div class="glass-card p-3 mb-2">
               <h6 class="fw-bold mb-1"><i class="bi bi-file-earmark-zip-fill text-accent me-1"></i>Complete Recovery Archive (.ZIP)</h6>
               <p class="small text-secondary mb-2">
@@ -510,7 +557,7 @@ window.AppBackupCenter = {
           </div>
 
           <!-- TAB 2: 1-CLICK RESTORE -->
-          <div class="tab-pane fade" id="bkRestorePane">
+          <div class="tab-pane fade ${isRestore ? "show active" : ""}" id="bkRestorePane">
             <div class="glass-card p-3">
               <h6 class="fw-bold mb-1"><i class="bi bi-upload text-accent me-1"></i>1-Click Restore from Backup (.ZIP or .JSON)</h6>
               <p class="small text-secondary mb-2">
@@ -534,12 +581,12 @@ window.AppBackupCenter = {
             </div>
           </div>
 
-          <!-- TAB 3: GOOGLE SHEETS AUTO-SYNC -->
-          <div class="tab-pane fade" id="bkGooglePane">
+          <!-- TAB 3: GOOGLE SHEETS + FREE GMAIL SENDER -->
+          <div class="tab-pane fade ${isGoogle ? "show active" : ""}" id="bkGooglePane">
             <div class="glass-card p-3 mb-2">
-              <h6 class="fw-bold mb-1"><i class="bi bi-google text-accent me-1"></i>Google Sheet Live Backup (100% Free)</h6>
+              <h6 class="fw-bold mb-1"><i class="bi bi-google text-accent me-1"></i>Google Sheet Sync &amp; 1-Click Free Gmail (100/day)</h6>
               <p class="small text-secondary mb-2">
-                Once connected, every Add, Edit, or Delete automatically syncs a live backup copy to your own Google Sheet!
+                Connect once: har entry par Google Sheet backup sync hoga + <strong>1-Click Email Reminders (100/day FREE)</strong> seedhe Gmail se auto-send honge!
               </p>
 
               <label class="form-label small fw-bold mb-1">Google Apps Script Web App URL</label>
@@ -728,6 +775,16 @@ window.AppBackupCenter = {
           body: JSON.stringify({ webhookUrl }),
         });
         window.AppState.settings.google_backup_webhook = webhookUrl;
+        if (webhookUrl) {
+          window.AppState.settings.email_provider = {
+            configured: true,
+            provider: "apps_script",
+            label: "Google Apps Script Gmail Ready (100/day Free)",
+          };
+        }
+        if (window.AppState.activeTab === "payments" && window.AppPayments?.render) {
+          window.AppPayments.render();
+        }
         msg.className = "small text-center text-accent fw-bold";
         msg.textContent = res.message;
         msg.classList.remove("d-none");

@@ -1579,7 +1579,7 @@ window.AppPayments = {
           const nowIso = new Date().toISOString();
           const stampedIds = new Set(
             (res.results || [])
-              .filter((r) => r.id && ((wantsWa && r.phone_cleaned) || (wantsEmail && (r.emailStatus === "sent" || r.emailStatus === "preview_mailto"))))
+              .filter((r) => r.id && ((wantsWa && r.phone_cleaned) || (wantsEmail && r.emailStatus === "sent")))
               .map((r) => Number(r.id))
           );
           if (stampedIds.size > 0) {
@@ -1602,10 +1602,23 @@ window.AppPayments = {
             if (res.skippedAlreadyRemindedCount) summaryParts.push(`Already Reminded Skipped: <strong>${res.skippedAlreadyRemindedCount}</strong>`);
             if (res.deferredBatchCount) summaryParts.push(`Next Batch Remaining: <strong>${res.deferredBatchCount}</strong>`);
 
+            const isEmailPreviewOnly = wantsEmail && !wantsWa && res.emailProvider === "preview_mailto";
             box.innerHTML = `
-              <div class="alert alert-success py-2 small rounded-4 mb-2">
-                <i class="bi bi-check-circle-fill me-1"></i>${summaryParts.join(" • ") || `Processed ${res.count} alert(s)`}
-                ${wantsEmail && res.emailProvider === "preview_mailto" ? `<div class="text-muted mt-1" style="font-size:10px;">Testing/Preview Mode: Add <code>BREVO_API_KEY</code>, <code>RESEND_API_KEY</code>, or Apps Script URL for zero-click email delivery. Dummy <code>@example.com</code> emails stay protected.</div>` : ""}
+              <div class="alert ${isEmailPreviewOnly ? "alert-warning" : "alert-success"} py-2 small rounded-4 mb-2">
+                <i class="bi ${isEmailPreviewOnly ? "bi-exclamation-triangle-fill" : "bi-check-circle-fill"} me-1"></i>
+                ${isEmailPreviewOnly ? `<strong>Email Provider Not Connected Yet — Sent Live: 0</strong>` : summaryParts.join(" • ") || `Processed ${res.count} alert(s)`}
+                ${
+                  wantsEmail && res.emailProvider === "preview_mailto"
+                    ? `<div class="mt-1" style="font-size:11px;">
+                        Auto-email abhi off hai. Turant bhejne ke liye neeche <strong>Mail App</strong> click karein, ya 2 min mein <strong>Free Gmail (100/day)</strong> setup karein:
+                        <div class="mt-1">
+                          <button type="button" id="remOpenSetupBtn" class="btn btn-glass-dark btn-sm py-1 px-2" style="font-size:11px;">
+                            <i class="bi bi-google me-1"></i>Setup Free 1-Click Gmail (2 Min)
+                          </button>
+                        </div>
+                      </div>`
+                    : ""
+                }
               </div>
               <div style="max-height:220px;overflow-y:auto;">
                 ${(res.results || [])
@@ -1617,6 +1630,8 @@ window.AppPayments = {
                         ? `<span class="badge bg-secondary">Dummy Skipped</span>`
                         : r.emailStatus === "invalid_email"
                         ? `<span class="badge bg-danger">No Email</span>`
+                        : String(r.emailStatus || "").startsWith("failed:")
+                        ? `<span class="badge bg-danger" title="${window.AppUtils.escapeHtml(r.emailStatus)}">Failed</span>`
                         : r.mailtoUrl && wantsEmail
                         ? `<a href="${window.AppUtils.escapeHtml(r.mailtoUrl)}" class="btn btn-glass-soft btn-sm px-2 py-1" style="font-size:11px;"><i class="bi bi-envelope me-1"></i>Mail App</a>`
                         : "";
@@ -1650,6 +1665,12 @@ window.AppPayments = {
           if (singleResident && selectedChannel === "whatsapp" && res.results?.[0]?.whatsappUrl) {
             window.open(res.results[0].whatsappUrl, "_blank");
           }
+
+          document.getElementById("remOpenSetupBtn")?.addEventListener("click", () => {
+            if (window.AppBackupCenter?.openModal) {
+              window.AppBackupCenter.openModal("google");
+            }
+          });
 
           btn.disabled = false;
           btn.innerHTML = `<i class="bi bi-check2-all me-1"></i>Done! Run Next Eligible Batch`;
