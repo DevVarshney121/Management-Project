@@ -89,8 +89,7 @@ window.AppMain = {
           );
         } else if (
           window.AppState.activeTab === "expenses" &&
-          window.AppState.expenseViewMode === "cards" &&
-          window.AppState.expenseChartsOpen
+          window.AppState.expenseViewMode === "cards"
         ) {
           window.AppCharts.renderExpenseCharts(
             window.AppState.expenses,

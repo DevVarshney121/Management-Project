@@ -10,8 +10,7 @@ window.AppState = {
   month: "2026-12",
   activeTab: "profiles",
   profileViewMode: "cards", // "cards" (Analytics + Cards) | "table" (Quick No-Scroll Table)
-  expenseViewMode: "cards", // "cards" (Simple Owner Summary) | "table" (Full Ledger Table)
-  expenseChartsOpen: false, // Toggleable charts so default Owner view stays clean & simple
+  expenseViewMode: "cards", // "cards" | "table"
   vaultShowLimit: 5, // Show 5 PDF backups at a time with "Show More"
   expenseVaultLimit: 5,
   settings: {
@@ -40,7 +39,6 @@ window.AppState = {
     dateFrom: "",
     dateTo: "",
     frequency: "all",
-    categoryFilter: "all",
     submittedBy: "all",
     search: "",
     sortBy: "date_asc",
@@ -95,17 +93,6 @@ window.AppPreferences = {
       window.AppCharts.renderProfileCharts(
         window.AppState.profiles,
         window.AppState.monthlyTrends
-      );
-    } else if (
-      window.AppState.authenticated &&
-      window.AppState.activeTab === "expenses" &&
-      window.AppState.expenseViewMode === "cards" &&
-      window.AppState.expenseChartsOpen &&
-      window.AppCharts
-    ) {
-      window.AppCharts.renderExpenseCharts(
-        window.AppState.expenses,
-        window.AppState.expenseTrends
       );
     }
   },
