@@ -458,10 +458,10 @@ window.AppMain = {
         b.addEventListener("click", () => renderStorageBox());
       });
       rootEl.querySelectorAll(".open-ai-files-from-settings-btn").forEach((b) => {
-        b.addEventListener("click", () => {
-          if (isModal) window.AppModal.close();
+        b.addEventListener("click", async () => {
           this.switchTab("ai");
-          setTimeout(() => document.getElementById("aiStorageDrawerCard")?.scrollIntoView({ behavior: "smooth" }), 120);
+          await window.AppAiChat?.refreshLiveData?.(true);
+          window.AppAiChat?.openStorageReportsModal?.();
         });
       });
     }

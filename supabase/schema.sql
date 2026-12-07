@@ -164,3 +164,13 @@ create table if not exists public.mgmt_ai_files (
   deleted_at timestamptz,
   created_at timestamptz not null default now()
 );
+
+create table if not exists public.mgmt_ai_chats (
+  id bigint generated always as identity primary key,
+  owner_id uuid not null references auth.users(id) on delete cascade,
+  role text not null default 'admin' check (role in ('admin', 'client')),
+  title text not null default 'New Chat',
+  messages jsonb not null default '[]'::jsonb,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
