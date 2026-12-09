@@ -1,5 +1,6 @@
 /* ==========================================================================
-   VISITOR ENQUIRIES PORTAL & DYNAMIC GOOGLE FORM LIVE SYNC
+   VISITOR ENQUIRIES PORTAL & ONE-WAY GOOGLE FORM / SHEET AUTO-SYNC
+   Once fetched, records stay 100% independent (Admin Add/Edit/Delete never alters Google Sheet).
    ========================================================================== */
 
 window.AppVisitors = {
@@ -13,6 +14,8 @@ window.AppVisitors = {
   loading: false,
   charts: {},
   _pollTimer: null,
+  _armedDeleteId: null,
+  _armedDeleteTimer: null,
 
   ROOM_OPTIONS: ["One sharing", "Two sharing", "Three sharing", "Four sharing"],
   REFERRAL_OPTIONS: ["Friend/Reference", "Google Map", "Instagram", "Google"],
@@ -43,7 +46,7 @@ window.AppVisitors = {
       this.formUrl = res.formUrl || this.formUrl;
       window.AppState.visitorSummary = {
         totalAll: this.totalAllMonths,
-        monthCount: this.visitors.length,
+        monthCount: this.monthCounts?.[window.AppState.month || "2026-12"] ?? this.visitors.length,
         newCount: this.summary.byStatus?.New || 0,
         convertedCount: this.summary.byStatus?.Converted || 0,
       };
@@ -97,16 +100,6 @@ window.AppVisitors = {
     return "pill-emerald";
   },
 
-  sourceBadgeHtml(source) {
-    if (source === "google_form") {
-      return `<span class="pill-badge pill-emerald" style="font-size:10px;"><i class="bi bi-google"></i>Google Form</span>`;
-    }
-    if (source === "google_sheet") {
-      return `<span class="pill-badge pill-indigo" style="font-size:10px;"><i class="bi bi-file-earmark-spreadsheet"></i>Google Sheet</span>`;
-    }
-    return `<span class="pill-badge" style="font-size:10px;background:rgba(148,163,184,0.16);color:var(--ink-secondary);"><i class="bi bi-pencil-square"></i>Manual</span>`;
-  },
-
   renderDomOnly() {
     const container = document.getElementById("tab-visitors");
     if (!container) return;
@@ -115,6 +108,7 @@ window.AppVisitors = {
     const f = window.AppState.visitorFilters;
     const month = window.AppState.month || "2026-12";
     const monthLabel = window.AppUtils.getMonthLabel(month);
+    const shortMonth = (window.AppConfig?.MONTH_OPTIONS?.find((m) => m.value === month)?.short) || monthLabel;
     const filtered = this.getFilteredVisitors();
 
     const totalCount = this.visitors.length;
@@ -123,204 +117,177 @@ window.AppVisitors = {
     const convertedCount = this.visitors.filter((v) => v.visit_status === "Converted").length;
 
     const roomEntries = Object.entries(this.summary.byRoom || {}).sort((a, b) => b[1] - a[1]);
-    const refEntries = Object.entries(this.summary.byReferral || {}).sort((a, b) => b[1] - a[1]);
-    const topRoom = roomEntries[0]?.[1] > 0 ? roomEntries[0][0] : "—";
-    const topRef = refEntries[0]?.[1] > 0 ? refEntries[0][0] : "—";
-
+    const topRoom = roomEntries[0]?.[1] > 0 ? roomEntries[0][0] : "-";
     const selectedMonthCount = this.monthCounts?.[month] ?? (f.scope === "month" ? totalCount : 0);
+    const hasExtraFilter = f.status !== "all" || f.roomRequired !== "all" || f.referralSource !== "all" || f.sortBy !== "newest";
 
     container.innerHTML = `
-      <!-- Compact Header Strip -->
+      <!-- Slim Compact Header -->
       <div class="glass-card p-2 px-3 mb-2">
-        <div class="d-flex align-items-center justify-content-between gap-2 flex-wrap">
-          <div class="d-flex align-items-center gap-2 flex-wrap">
+        <div class="d-flex align-items-center justify-content-between gap-2">
+          <div class="d-flex align-items-center gap-2" style="min-width:0;">
             <button type="button" id="visBackToMoreBtn" class="btn btn-glass-soft btn-sm px-2 py-1" style="font-size:11px;">
-              <i class="bi bi-arrow-left me-1"></i>More
+              <i class="bi bi-arrow-left"></i>
             </button>
-            <div>
-              <h2 class="h6 fw-bold mb-0"><i class="bi bi-person-plus-fill text-accent me-1"></i>Visitor Enquiries</h2>
-              <div class="text-secondary" style="font-size:10.5px;">
-                Month-wise Google Form Sync • <strong>${f.scope === "month" ? window.AppUtils.escapeHtml(monthLabel) : "All Months"}</strong>
-              </div>
-            </div>
+            <h2 class="h6 fw-bold mb-0 text-truncate"><i class="bi bi-person-plus-fill text-accent me-1"></i>Visitors</h2>
+            <span class="pill-badge pill-emerald" style="font-size:10px;padding:2px 7px;">${window.AppUtils.escapeHtml(shortMonth)}</span>
           </div>
+          ${
+            isAdmin
+              ? `<button type="button" id="visAddBtn" class="btn btn-glass-emerald btn-sm px-2 py-1 flex-shrink-0" style="font-size:11px;">
+                  <i class="bi bi-plus-lg me-1"></i>Add
+                </button>`
+              : ""
+          }
+        </div>
 
-          <div class="d-flex align-items-center gap-1 flex-wrap">
-            <button type="button" id="visRefreshBtn" class="btn btn-glass-soft btn-sm px-2 py-1" style="font-size:11px;" ${this.loading ? "disabled" : ""}>
-              <i class="bi bi-arrow-clockwise me-1"></i>${this.loading ? "Sync..." : "Refresh"}
-            </button>
-            <a href="${window.AppUtils.escapeHtml(this.formUrl)}" target="_blank" rel="noopener" class="btn btn-glass-soft btn-sm px-2 py-1" style="font-size:11px;">
-              <i class="bi bi-box-arrow-up-right text-accent me-1"></i>Form
-            </a>
-            <button type="button" id="visToggleChartsBtn" class="btn btn-glass-soft btn-sm px-2 py-1" style="font-size:11px;">
-              <i class="bi bi-bar-chart-fill text-primary me-1"></i>${window.AppState.showVisitorCharts ? "Hide" : "Charts"}
-            </button>
-            <button type="button" id="visPdfBtn" class="btn btn-glass-soft btn-sm px-2 py-1" style="font-size:11px;">
-              <i class="bi bi-file-earmark-pdf-fill text-danger me-1"></i>PDF
-            </button>
-            ${
-              isAdmin
-                ? `<button type="button" id="visGoogleSetupBtn" class="btn btn-glass-soft btn-sm px-2 py-1" style="font-size:11px;">
-                    <i class="bi bi-google text-accent me-1"></i>Sync Setup
-                  </button>
-                  <button type="button" id="visAddBtn" class="btn btn-glass-emerald btn-sm px-3 py-1" style="font-size:11px;">
-                    <i class="bi bi-plus-circle-fill me-1"></i>Add Visitor
-                  </button>`
-                : ""
-            }
-          </div>
+        <div class="d-flex align-items-center gap-1 flex-wrap mt-2">
+          <button type="button" id="visRefreshBtn" class="btn btn-glass-soft btn-sm px-2 py-1" style="font-size:10.5px;" ${this.loading ? "disabled" : ""}>
+            <i class="bi bi-arrow-clockwise"></i> ${this.loading ? "..." : "Sync"}
+          </button>
+          <a href="${window.AppUtils.escapeHtml(this.formUrl)}" target="_blank" rel="noopener" class="btn btn-glass-soft btn-sm px-2 py-1" style="font-size:10.5px;">
+            <i class="bi bi-box-arrow-up-right text-accent"></i> Form
+          </a>
+          <button type="button" id="visToggleChartsBtn" class="btn btn-glass-soft btn-sm px-2 py-1" style="font-size:10.5px;">
+            <i class="bi bi-bar-chart-fill text-primary"></i> ${window.AppState.showVisitorCharts ? "Hide" : "Charts"}
+          </button>
+          <button type="button" id="visPdfBtn" class="btn btn-glass-soft btn-sm px-2 py-1" style="font-size:10.5px;">
+            <i class="bi bi-file-earmark-pdf-fill text-danger"></i> PDF
+          </button>
+          ${
+            isAdmin
+              ? `<button type="button" id="visGoogleSetupBtn" class="btn btn-glass-soft btn-sm px-2 py-1" style="font-size:10.5px;">
+                  <i class="bi bi-google text-accent"></i> Setup
+                </button>`
+              : ""
+          }
         </div>
       </div>
 
       ${
         isAdmin && this.sheetSyncStatus?.configured && this.sheetSyncStatus?.needsSharePermission
-          ? `<div class="glass-inset p-2 px-3 mb-2 d-flex align-items-center justify-content-between gap-2 flex-wrap" style="border-left:4px solid #d97706;">
-              <div class="small" style="font-size:11px;line-height:1.35;">
-                <strong style="color:#b45309;"><i class="bi bi-lock-fill me-1"></i>Google Sheet Private (🔒):</strong>
-                <span class="text-secondary">Sheet -> <strong>Share -> Anyone with the link (Viewer)</strong> set karein, phir <strong>Check Sync Now</strong> dabayein.</span>
-              </div>
-              <div class="d-flex gap-1 flex-wrap">
-                <a href="https://docs.google.com/spreadsheets/d/1rfsn0opAu7LOUx29jpGI5nxiA8zqXt3L7fSLST2tiBY/edit?gid=1487696435" target="_blank" rel="noopener" class="btn btn-glass-soft btn-sm px-2 py-1" style="font-size:10.5px;">
-                  Open Sheet
-                </a>
-                <button type="button" id="visCheckSyncNowBtn" class="btn btn-glass-emerald btn-sm px-2 py-1" style="font-size:10.5px;">
-                  Check Sync Now
-                </button>
-              </div>
-            </div>`
-          : isAdmin && this.sheetSyncStatus?.configured && this.sheetSyncStatus?.ok
-          ? `<div class="glass-inset p-2 px-3 mb-2 d-flex align-items-center justify-content-between gap-2 flex-wrap" style="border-left:3px solid #0f8a5f;">
-              <div class="small text-accent fw-semibold" style="font-size:11px;">
-                <i class="bi bi-check-circle-fill me-1"></i>Live Google Sheet Auto-Sync Active (Updates automatically every 18s)${this.sheetSyncStatus.imported > 0 ? ` • +${this.sheetSyncStatus.imported} synced!` : ""}
-              </div>
+          ? `<div class="glass-inset p-2 px-3 mb-2 d-flex align-items-center justify-content-between gap-2" style="border-left:3px solid #d97706;">
+              <span class="small text-secondary text-truncate" style="font-size:11px;">
+                <i class="bi bi-lock-fill text-warning me-1"></i>Sheet Private — Share "Anyone with link" to sync
+              </span>
+              <button type="button" id="visCheckSyncNowBtn" class="btn btn-glass-soft btn-sm px-2 py-0 flex-shrink-0" style="font-size:10.5px;">Retry</button>
             </div>`
           : ""
       }
 
-      <!-- Compact KPIs -->
-      <div class="kpi-grid mb-2" style="gap:8px;">
-        <div class="glass-card p-2 px-3">
-          <div class="text-muted fw-bold" style="font-size:9.5px;">${f.scope === "month" ? window.AppUtils.escapeHtml(monthLabel.toUpperCase()) : "ALL MONTHS"}</div>
-          <div class="fs-5 fw-bold mono-num text-accent">${totalCount} <span class="fw-normal text-secondary" style="font-size:10.5px;">(${newCount} New • ${this.totalAllMonths} total)</span></div>
+      <!-- 1-Line Compact Stats Strip (Saves >100px vertical space on mobile) -->
+      <div class="glass-card p-2 px-3 mb-2 d-flex align-items-center justify-content-between gap-2 flex-wrap" style="font-size:11px;">
+        <div>
+          <span class="text-secondary">Leads:</span> <strong class="text-accent">${totalCount}</strong>
+          <span class="text-muted mx-1">•</span>
+          <span class="text-secondary">New:</span> <strong>${newCount}</strong>
+          <span class="text-muted mx-1">•</span>
+          <span class="text-secondary">Follow:</span> <strong>${followupCount}</strong>
+          <span class="text-muted mx-1">•</span>
+          <span class="text-secondary">Joined:</span> <strong class="text-accent">${convertedCount}</strong>
         </div>
-        <div class="glass-card p-2 px-3">
-          <div class="text-muted fw-bold" style="font-size:9.5px;">FOLLOW-UP &amp; JOINED</div>
-          <div class="fs-5 fw-bold mono-num text-primary">${followupCount} <span class="fw-normal text-accent" style="font-size:10.5px;">• ${convertedCount} Joined PG</span></div>
-        </div>
-        <div class="glass-card p-2 px-3">
-          <div class="text-muted fw-bold" style="font-size:9.5px;">TOP ROOM DEMAND</div>
-          <div class="fw-bold text-dark text-truncate" style="font-size:12.5px;">${window.AppUtils.escapeHtml(topRoom)}</div>
-        </div>
-        <div class="glass-card p-2 px-3">
-          <div class="text-muted fw-bold" style="font-size:9.5px;">TOP SOURCE</div>
-          <div class="fw-bold text-dark text-truncate" style="font-size:12.5px;">${window.AppUtils.escapeHtml(topRef)}</div>
-        </div>
+        <span class="text-secondary" style="font-size:10.5px;">Top: <strong>${window.AppUtils.escapeHtml(topRoom)}</strong></span>
       </div>
 
-      <!-- Optional Charts Panel (Hidden by Default) -->
+      <!-- Optional Charts Panel -->
       ${
         window.AppState.showVisitorCharts
           ? `<div class="charts-grid mb-2">
               <div class="glass-card p-3">
-                <div class="fw-bold small mb-2"><i class="bi bi-door-open-fill text-accent me-1"></i>Room Required Split</div>
-                <div style="height:200px;position:relative;"><canvas id="visRoomChart"></canvas></div>
+                <div class="fw-bold small mb-2"><i class="bi bi-door-open-fill text-accent me-1"></i>Room Demand</div>
+                <div style="height:190px;position:relative;"><canvas id="visRoomChart"></canvas></div>
               </div>
               <div class="glass-card p-3">
-                <div class="fw-bold small mb-2"><i class="bi bi-megaphone-fill text-primary me-1"></i>How Visitors Found Us</div>
-                <div style="height:200px;position:relative;"><canvas id="visReferralChart"></canvas></div>
+                <div class="fw-bold small mb-2"><i class="bi bi-megaphone-fill text-primary me-1"></i>Referral Sources</div>
+                <div style="height:190px;position:relative;"><canvas id="visReferralChart"></canvas></div>
               </div>
             </div>`
           : ""
       }
 
-      <!-- Compact Single Unified Filter Card -->
+      <!-- Compact Month + Search + Collapsible Filters Bar -->
       <div class="glass-card p-2 px-3 mb-2">
-        <div class="d-flex align-items-center justify-content-between gap-2 flex-wrap pb-2 mb-2 border-bottom border-secondary-subtle">
+        <div class="d-flex align-items-center justify-content-between gap-1 flex-wrap">
           <div class="view-mode-switch flex-wrap">
             <button type="button" class="view-mode-btn vis-scope-btn ${f.scope === "month" ? "active" : ""}" data-scope="month">
-              ${window.AppUtils.escapeHtml(monthLabel)} (${selectedMonthCount})
+              ${window.AppUtils.escapeHtml(shortMonth)} (${selectedMonthCount})
             </button>
             <button type="button" class="view-mode-btn vis-scope-btn ${f.scope === "all" ? "active" : ""}" data-scope="all">
-              All Months (${this.totalAllMonths})
+              All (${this.totalAllMonths})
             </button>
           </div>
 
-          <div class="d-flex align-items-center gap-1 flex-wrap">
-            <button type="button" id="visFavToggleBtn" class="btn ${f.favoritesOnly ? "btn-glass-dark" : "btn-glass-soft"} btn-sm px-2 py-0" style="font-size:10.5px;min-height:26px;">
-              <i class="bi ${f.favoritesOnly ? "bi-star-fill text-warning" : "bi-star"} me-1"></i>Starred
+          <div class="d-flex align-items-center gap-1">
+            <button type="button" id="visFavToggleBtn" class="btn ${f.favoritesOnly ? "btn-glass-dark" : "btn-glass-soft"} btn-sm px-2 py-0" style="font-size:10.5px;min-height:26px;" title="Starred">
+              <i class="bi ${f.favoritesOnly ? "bi-star-fill text-warning" : "bi-star"}"></i>
             </button>
-            <button type="button" id="visResetBtn" class="btn btn-glass-soft btn-sm px-2 py-0" style="font-size:10.5px;min-height:26px;">
-              <i class="bi bi-arrow-counterclockwise me-1"></i>Reset
+            <button type="button" id="visToggleFiltersBtn" class="btn ${window.AppState.showVisitorFilters || hasExtraFilter ? "btn-glass-dark" : "btn-glass-soft"} btn-sm px-2 py-0" style="font-size:10.5px;min-height:26px;">
+              <i class="bi bi-funnel-fill me-1"></i>Filters${hasExtraFilter ? " •" : ""}
+            </button>
+            <button type="button" id="visResetBtn" class="btn btn-glass-soft btn-sm px-2 py-0" style="font-size:10.5px;min-height:26px;" title="Reset">
+              <i class="bi bi-arrow-counterclockwise"></i>
             </button>
           </div>
         </div>
 
-        <div class="showcase-filter-grid">
-          <div class="showcase-filter-span2">
-            <label class="form-label mb-0 text-secondary fw-semibold" style="font-size:9.5px;" for="visSearchInput">Search</label>
-            <div class="input-group input-group-sm">
-              <span class="input-group-text glass-input border-end-0"><i class="bi bi-search"></i></span>
-              <input type="text" id="visSearchInput" class="form-control glass-input border-start-0" value="${window.AppUtils.escapeHtml(f.search || "")}" placeholder="Name, phone, room, notes..." />
-            </div>
-          </div>
-
-          <div>
-            <label class="form-label mb-0 text-secondary fw-semibold" style="font-size:9.5px;" for="visStatusSelect">Status</label>
-            <select id="visStatusSelect" class="form-select form-select-sm glass-input">
-              <option value="all" ${f.status === "all" ? "selected" : ""}>All Statuses</option>
-              ${this.STATUS_OPTIONS.map((s) => `<option value="${s}" ${f.status === s ? "selected" : ""}>${s}</option>`).join("")}
-            </select>
-          </div>
-
-          <div>
-            <label class="form-label mb-0 text-secondary fw-semibold" style="font-size:9.5px;" for="visRoomSelect">Room Required</label>
-            <select id="visRoomSelect" class="form-select form-select-sm glass-input">
-              <option value="all" ${f.roomRequired === "all" ? "selected" : ""}>All Room Types</option>
-              ${this.ROOM_OPTIONS.map((r) => `<option value="${r}" ${f.roomRequired === r ? "selected" : ""}>${r}</option>`).join("")}
-            </select>
-          </div>
-
-          <div>
-            <label class="form-label mb-0 text-secondary fw-semibold" style="font-size:9.5px;" for="visRefSelect">Referral Source</label>
-            <select id="visRefSelect" class="form-select form-select-sm glass-input">
-              <option value="all" ${f.referralSource === "all" ? "selected" : ""}>All Sources</option>
-              ${this.REFERRAL_OPTIONS.map((r) => `<option value="${r}" ${f.referralSource === r ? "selected" : ""}>${r}</option>`).join("")}
-            </select>
-          </div>
-
-          <div>
-            <label class="form-label mb-0 text-secondary fw-semibold" style="font-size:9.5px;" for="visSortSelect">Sort Order</label>
-            <select id="visSortSelect" class="form-select form-select-sm glass-input">
-              <option value="newest" ${f.sortBy === "newest" ? "selected" : ""}>Newest Visit First</option>
-              <option value="oldest" ${f.sortBy === "oldest" ? "selected" : ""}>Oldest Visit First</option>
-              <option value="name_asc" ${f.sortBy === "name_asc" ? "selected" : ""}>Name (A–Z)</option>
-            </select>
-          </div>
+        <div class="input-group input-group-sm mt-2">
+          <span class="input-group-text glass-input border-end-0"><i class="bi bi-search"></i></span>
+          <input type="text" id="visSearchInput" class="form-control glass-input border-start-0" style="min-height:30px;font-size:0.78rem;" value="${window.AppUtils.escapeHtml(f.search || "")}" placeholder="Search name, phone, room..." />
         </div>
+
+        ${
+          window.AppState.showVisitorFilters
+            ? `<div class="showcase-filter-grid mt-2 pt-2 border-top border-secondary-subtle">
+                <div>
+                  <label class="form-label mb-0 text-secondary fw-semibold" style="font-size:9.5px;" for="visStatusSelect">Status</label>
+                  <select id="visStatusSelect" class="form-select form-select-sm glass-input">
+                    <option value="all" ${f.status === "all" ? "selected" : ""}>All Status</option>
+                    ${this.STATUS_OPTIONS.map((s) => `<option value="${s}" ${f.status === s ? "selected" : ""}>${s}</option>`).join("")}
+                  </select>
+                </div>
+                <div>
+                  <label class="form-label mb-0 text-secondary fw-semibold" style="font-size:9.5px;" for="visRoomSelect">Room</label>
+                  <select id="visRoomSelect" class="form-select form-select-sm glass-input">
+                    <option value="all" ${f.roomRequired === "all" ? "selected" : ""}>All Rooms</option>
+                    ${this.ROOM_OPTIONS.map((r) => `<option value="${r}" ${f.roomRequired === r ? "selected" : ""}>${r}</option>`).join("")}
+                  </select>
+                </div>
+                <div>
+                  <label class="form-label mb-0 text-secondary fw-semibold" style="font-size:9.5px;" for="visRefSelect">Source</label>
+                  <select id="visRefSelect" class="form-select form-select-sm glass-input">
+                    <option value="all" ${f.referralSource === "all" ? "selected" : ""}>All Sources</option>
+                    ${this.REFERRAL_OPTIONS.map((r) => `<option value="${r}" ${f.referralSource === r ? "selected" : ""}>${r}</option>`).join("")}
+                  </select>
+                </div>
+                <div>
+                  <label class="form-label mb-0 text-secondary fw-semibold" style="font-size:9.5px;" for="visSortSelect">Sort</label>
+                  <select id="visSortSelect" class="form-select form-select-sm glass-input">
+                    <option value="newest" ${f.sortBy === "newest" ? "selected" : ""}>Newest</option>
+                    <option value="oldest" ${f.sortBy === "oldest" ? "selected" : ""}>Oldest</option>
+                    <option value="name_asc" ${f.sortBy === "name_asc" ? "selected" : ""}>Name A–Z</option>
+                  </select>
+                </div>
+              </div>`
+            : ""
+        }
       </div>
 
-      <!-- Compact Horizontal Visitor Cards (Styled Like Reference Image) -->
+      <!-- Compact Horizontal Visitor Cards -->
       ${
         this.loading && this.visitors.length === 0
-          ? `<div class="glass-card p-4 text-center mb-3"><div class="spinner-border text-accent mb-2"></div><div class="small text-secondary">Loading visitor enquiries...</div></div>`
+          ? `<div class="glass-card p-3 text-center mb-3"><div class="spinner-border spinner-border-sm text-accent me-2"></div><span class="small text-secondary">Loading...</span></div>`
           : filtered.length === 0
-          ? `<div class="glass-card p-4 text-center mb-3">
-              <i class="bi bi-person-lines-fill fs-2 text-secondary opacity-50"></i>
-              <h6 class="fw-bold mt-2 mb-1">No Visitor Enquiries for ${f.scope === "month" ? window.AppUtils.escapeHtml(monthLabel) : "This Filter"}</h6>
-              <p class="small text-secondary mb-3">
-                ${f.scope === "month" && this.totalAllMonths > 0 ? `Click <strong>All Months (${this.totalAllMonths})</strong> to view entries from other months, or add a visitor below.` : `Any Google Form submission in ${window.AppUtils.escapeHtml(monthLabel)} will save directly into this month.`}
-              </p>
-              <div class="d-flex justify-content-center gap-2 flex-wrap">
+          ? `<div class="glass-card p-3 text-center mb-3">
+              <div class="fw-bold small mb-1">No enquiries for ${f.scope === "month" ? window.AppUtils.escapeHtml(shortMonth) : "filter"}</div>
+              <div class="d-flex justify-content-center gap-2 flex-wrap mt-2">
                 ${
                   f.scope === "month" && this.totalAllMonths > 0
-                    ? `<button type="button" id="visShowAllMonthsBtn" class="btn btn-glass-soft btn-sm px-3 py-1">Show All Months (${this.totalAllMonths})</button>`
+                    ? `<button type="button" id="visShowAllMonthsBtn" class="btn btn-glass-soft btn-sm px-2 py-1" style="font-size:11px;">View All (${this.totalAllMonths})</button>`
                     : ""
                 }
                 ${
                   isAdmin
-                    ? `<button type="button" id="visEmptyAddBtn" class="btn btn-glass-emerald btn-sm px-3 py-1">
-                        <i class="bi bi-plus-circle-fill me-1"></i>Add Visitor
-                      </button>`
+                    ? `<button type="button" id="visEmptyAddBtn" class="btn btn-glass-emerald btn-sm px-2 py-1" style="font-size:11px;"><i class="bi bi-plus-lg me-1"></i>Add</button>`
                     : ""
                 }
               </div>
@@ -329,39 +296,39 @@ window.AppVisitors = {
               ${filtered
                 .map((v) => {
                   const waText = encodeURIComponent(
-                    `Namaste ${v.full_name}! Thanks for visiting/enquiring at The Elite Stay PG for ${v.room_required}. Let us know when you would like to schedule a room visit or confirm booking.`
+                    `Namaste ${v.full_name}! Thanks for enquiring at The Elite Stay PG (${v.room_required}).`
                   );
                   const cleanDigits = String(v.mobile_number || "").replace(/\D+/g, "");
                   const waNum = cleanDigits.length === 10 ? `91${cleanDigits}` : cleanDigits;
                   const shortDate = window.AppUtils.formatDate(v.visit_timestamp);
+                  const isDelArmed = Number(this._armedDeleteId) === Number(v.id);
 
                   return `
                     <div class="glass-card glass-card-hover vis-compact-card">
                       <div class="d-flex align-items-center justify-content-between gap-2">
-                        <!-- Left Details -->
+                        <!-- Left Details (Minimal text, fast scan) -->
                         <div style="min-width:0;flex:1;">
-                          <div class="d-flex align-items-center gap-1 flex-wrap mb-1">
-                            <span class="fw-bold text-truncate" style="font-size:13.5px;">${window.AppUtils.escapeHtml(v.full_name)}</span>
-                            <span class="pill-badge" style="font-size:9.5px;padding:2px 7px;background:rgba(15,138,95,0.1);color:var(--accent);">${window.AppUtils.escapeHtml(v.room_required)}</span>
-                            <span class="pill-badge ${this.statusBadgeClass(v.visit_status)}" style="font-size:9.5px;padding:2px 7px;">${window.AppUtils.escapeHtml(v.visit_status)}</span>
+                          <div class="d-flex align-items-center gap-1 flex-wrap">
+                            <span class="fw-bold text-truncate" style="font-size:13px;">${window.AppUtils.escapeHtml(v.full_name)}</span>
+                            <span class="pill-badge" style="font-size:9px;padding:1px 6px;background:rgba(15,138,95,0.1);color:var(--accent);">${window.AppUtils.escapeHtml(v.room_required)}</span>
+                            <span class="pill-badge ${this.statusBadgeClass(v.visit_status)}" style="font-size:9px;padding:1px 6px;">${window.AppUtils.escapeHtml(v.visit_status)}</span>
                           </div>
 
-                          <div class="text-secondary mono-num d-flex align-items-center gap-2 flex-wrap" style="font-size:11px;">
-                            <span>${cleanDigits ? `+${window.AppUtils.escapeHtml(waNum)}` : "No Phone"} • ${window.AppUtils.escapeHtml(v.referral_source)}</span>
+                          <div class="text-secondary mono-num text-truncate" style="font-size:10.5px;">
+                            ${cleanDigits ? `+${window.AppUtils.escapeHtml(waNum)}` : "No Phone"} • ${window.AppUtils.escapeHtml(v.referral_source)}
                           </div>
 
-                          <div class="d-flex align-items-center gap-2 flex-wrap mt-1" style="font-size:10.5px;">
+                          <div class="d-flex align-items-center gap-2 flex-wrap mt-1" style="font-size:10px;">
                             <span class="text-accent fw-semibold mono-num">${window.AppUtils.escapeHtml(shortDate)}</span>
-                            <span class="text-muted">(${window.AppUtils.escapeHtml(v.billing_month)})</span>
                             ${
                               isAdmin
-                                ? `<button type="button" class="btn btn-link p-0 text-secondary text-decoration-none vis-edit-btn" data-id="${v.id}" style="font-size:10.5px;" title="Edit Visitor">
+                                ? `<button type="button" class="btn btn-link p-0 text-secondary text-decoration-none vis-edit-btn" data-id="${v.id}" style="font-size:10.5px;">
                                      <i class="bi bi-pencil"></i> Edit
                                    </button>
-                                   <button type="button" class="btn btn-link p-0 text-danger text-decoration-none vis-del-btn" data-id="${v.id}" style="font-size:10.5px;" title="Delete Visitor">
-                                     <i class="bi bi-trash"></i>
+                                   <button type="button" class="btn btn-link p-0 ${isDelArmed ? "text-danger fw-bold" : "text-danger"} text-decoration-none vis-del-btn" data-id="${v.id}" style="font-size:10.5px;">
+                                     <i class="bi bi-trash"></i>${isDelArmed ? " Confirm?" : ""}
                                    </button>
-                                   <button type="button" class="btn btn-link p-0 text-decoration-none vis-fav-btn" data-id="${v.id}" style="font-size:11px;" title="Star">
+                                   <button type="button" class="btn btn-link p-0 text-decoration-none vis-fav-btn" data-id="${v.id}" style="font-size:10.5px;">
                                      <i class="bi ${v.is_favorite ? "bi-star-fill text-warning" : "bi-star text-secondary"}"></i>
                                    </button>`
                                 : ""
@@ -369,34 +336,31 @@ window.AppVisitors = {
                           </div>
                           ${
                             v.notes
-                              ? `<div class="text-secondary text-truncate mt-1" style="font-size:10.5px;" title="${window.AppUtils.escapeHtml(v.notes)}">${window.AppUtils.escapeHtml(v.notes)}</div>`
+                              ? `<div class="text-muted text-truncate" style="font-size:10px;" title="${window.AppUtils.escapeHtml(v.notes)}">${window.AppUtils.escapeHtml(v.notes)}</div>`
                               : ""
                           }
                         </div>
 
-                        <!-- Right Action Pills (Stacked like reference card) -->
+                        <!-- Right Action Pills -->
                         <div class="d-flex flex-column align-items-end gap-1 flex-shrink-0">
                           ${
                             cleanDigits
-                              ? `<a href="https://wa.me/${encodeURIComponent(waNum)}?text=${waText}" target="_blank" rel="noopener" class="btn btn-glass-emerald btn-sm px-2 py-1" style="font-size:11px;border-radius:10px;min-width:96px;text-align:center;">
+                              ? `<a href="https://wa.me/${encodeURIComponent(waNum)}?text=${waText}" target="_blank" rel="noopener" class="btn btn-glass-emerald btn-sm px-2 py-1" style="font-size:10.5px;border-radius:10px;min-width:86px;text-align:center;">
                                    <i class="bi bi-whatsapp me-1"></i>WhatsApp
                                  </a>`
-                              : `<span class="pill-badge" style="font-size:10px;">No Phone</span>`
+                              : `<span class="pill-badge" style="font-size:9.5px;">No Phone</span>`
                           }
-
                           <div class="d-flex align-items-center gap-1">
                             ${
                               cleanDigits
-                                ? `<a href="tel:${window.AppUtils.escapeHtml(v.mobile_number)}" class="btn btn-glass-soft btn-sm px-2 py-1" style="font-size:10.5px;border-radius:10px;" title="Call"><i class="bi bi-telephone-fill text-primary"></i></a>`
+                                ? `<a href="tel:${window.AppUtils.escapeHtml(v.mobile_number)}" class="btn btn-glass-soft btn-sm px-2 py-0" style="font-size:10.5px;border-radius:8px;min-height:24px;" title="Call"><i class="bi bi-telephone-fill text-primary"></i></a>`
                                 : ""
                             }
                             ${
                               isAdmin
                                 ? !v.converted_profile_id
-                                  ? `<button type="button" class="btn btn-glass-soft btn-sm px-2 py-1 vis-convert-btn" data-id="${v.id}" style="font-size:10.5px;border-radius:10px;">
-                                       <i class="bi bi-person-check me-1"></i>Convert
-                                     </button>`
-                                  : `<span class="pill-badge pill-emerald" style="font-size:10px;padding:3px 8px;"><i class="bi bi-check2-all me-1"></i>Joined</span>`
+                                  ? `<button type="button" class="btn btn-glass-soft btn-sm px-2 py-0 vis-convert-btn" data-id="${v.id}" style="font-size:10px;border-radius:8px;min-height:24px;">Convert</button>`
+                                  : `<span class="pill-badge pill-emerald" style="font-size:9.5px;padding:2px 6px;">Joined</span>`
                                 : ""
                             }
                           </div>
@@ -472,9 +436,12 @@ window.AppVisitors = {
       window.AppState.showVisitorCharts = !window.AppState.showVisitorCharts;
       this.renderDomOnly();
     });
+    document.getElementById("visToggleFiltersBtn")?.addEventListener("click", () => {
+      window.AppState.showVisitorFilters = !window.AppState.showVisitorFilters;
+      this.renderDomOnly();
+    });
     document.getElementById("visPdfBtn")?.addEventListener("click", () => this.exportPdf());
     document.getElementById("visGoogleSetupBtn")?.addEventListener("click", () => this.openGoogleSetupModal());
-    document.getElementById("visEmptySetupBtn")?.addEventListener("click", () => this.openGoogleSetupModal());
     document.getElementById("visAddBtn")?.addEventListener("click", () => this.openVisitorModal(null));
     document.getElementById("visEmptyAddBtn")?.addEventListener("click", () => this.openVisitorModal(null));
     document.getElementById("visShowAllMonthsBtn")?.addEventListener("click", () => {
@@ -484,7 +451,7 @@ window.AppVisitors = {
 
     document.querySelectorAll(".vis-scope-btn").forEach((btn) => {
       btn.addEventListener("click", () => {
-        window.AppState.visitorFilters.scope = btn.dataset.scope || "all";
+        window.AppState.visitorFilters.scope = btn.dataset.scope || "month";
         this.load(false);
       });
     });
@@ -535,26 +502,22 @@ window.AppVisitors = {
       btn.addEventListener("click", async () => {
         const v = this.visitors.find((x) => Number(x.id) === Number(btn.dataset.id));
         if (!v) return;
-        await window.apiFetch("/api/visitors", { method: "PATCH", body: { id: v.id, is_favorite: !v.is_favorite } });
-        this.load(true);
-      });
-    });
-
-    document.querySelectorAll(".vis-quick-status").forEach((sel) => {
-      sel.addEventListener("change", async () => {
-        await window.apiFetch("/api/visitors", { method: "PATCH", body: { id: Number(sel.dataset.id), visit_status: sel.value } });
-        window.AppNotifications.showToast("Updated", `Status set to ${sel.value}`, "success");
-        this.load(true);
+        try {
+          await window.apiFetch("/api/visitors", { method: "PATCH", body: { id: v.id, is_favorite: !v.is_favorite } });
+          this.load(true);
+        } catch (err) {
+          window.AppNotifications.showToast("Error", err.message, "danger");
+        }
       });
     });
 
     document.querySelectorAll(".vis-convert-btn").forEach((btn) => {
       btn.addEventListener("click", async () => {
         const v = this.visitors.find((x) => Number(x.id) === Number(btn.dataset.id));
-        if (!v || !confirm(`Convert ${v.full_name} (${v.room_required}) into an Active PG Resident Profile for ${window.AppUtils.getMonthLabel(v.billing_month)}?`)) return;
+        if (!v) return;
         try {
           await window.apiFetch("/api/visitors", { method: "PATCH", body: { id: v.id, action: "convert_to_profile" } });
-          window.AppNotifications.showToast("Converted!", `${v.full_name} added to Profiles`, "success");
+          window.AppNotifications.showToast("Converted!", `${v.full_name} added to PG Profiles`, "success");
           this.load(true);
           window.AppMain.loadDashboard();
         } catch (err) {
@@ -570,13 +533,29 @@ window.AppVisitors = {
       });
     });
 
+    // Zero native browser confirm() popups: inline 2-tap delete ("Delete" -> "Confirm?")
     document.querySelectorAll(".vis-del-btn").forEach((btn) => {
       btn.addEventListener("click", async () => {
         const id = Number(btn.dataset.id);
-        if (!confirm("Delete this visitor enquiry?")) return;
-        await window.apiFetch(`/api/visitors?id=${id}`, { method: "DELETE" });
-        window.AppNotifications.showToast("Deleted", "Visitor enquiry removed.", "dark");
-        this.load(true);
+        if (Number(this._armedDeleteId) !== id) {
+          this._armedDeleteId = id;
+          if (this._armedDeleteTimer) clearTimeout(this._armedDeleteTimer);
+          this._armedDeleteTimer = setTimeout(() => {
+            this._armedDeleteId = null;
+            this.renderDomOnly();
+          }, 3000);
+          this.renderDomOnly();
+          return;
+        }
+        this._armedDeleteId = null;
+        if (this._armedDeleteTimer) clearTimeout(this._armedDeleteTimer);
+        try {
+          await window.apiFetch(`/api/visitors?id=${id}`, { method: "DELETE" });
+          window.AppNotifications.showToast("Deleted", "Visitor removed from portal (Google Form untouched).", "dark");
+          this.load(false);
+        } catch (err) {
+          window.AppNotifications.showToast("Delete Failed", err.message, "danger");
+        }
       });
     });
   },
@@ -585,68 +564,70 @@ window.AppVisitors = {
     const isEdit = Boolean(existing);
     const activeMonth = existing?.billing_month || window.AppState.month || "2026-12";
     const activeDate = existing?.visit_timestamp ? new Date(existing.visit_timestamp).toISOString().slice(0, 10) : new Date().toISOString().slice(0, 10);
-    const extraMonths = [{ value: "2026-11", label: "November 2026" }, ...(window.AppConfig?.MONTH_OPTIONS || [])];
+    const extraMonths = [{ value: "2026-11", label: "Nov 2026" }, ...(window.AppConfig?.MONTH_OPTIONS || [])];
     if (activeMonth && !extraMonths.some((m) => m.value === activeMonth)) {
       extraMonths.push({ value: activeMonth, label: window.AppUtils.getMonthLabel(activeMonth) });
     }
     const body = `
       <form id="visForm">
         <div class="row g-2">
-          <div class="col-12">
-            <label class="form-label small fw-bold">Full Name *</label>
-            <input type="text" id="visNameInput" class="form-control glass-input" required value="${window.AppUtils.escapeHtml(existing?.full_name || "")}" placeholder="Visitor Full Name" />
+          <div class="col-12 col-sm-6">
+            <label class="form-label mb-1 small fw-bold">Full Name *</label>
+            <input type="text" id="visNameInput" class="form-control form-control-sm glass-input" required value="${window.AppUtils.escapeHtml(existing?.full_name || "")}" placeholder="Visitor Name" />
           </div>
           <div class="col-12 col-sm-6">
-            <label class="form-label small fw-bold">Mobile Number *</label>
-            <input type="tel" id="visMobileInput" class="form-control glass-input" required value="${window.AppUtils.escapeHtml(existing?.mobile_number || "")}" placeholder="e.g. 9876543210" />
+            <label class="form-label mb-1 small fw-bold">Mobile *</label>
+            <input type="tel" id="visMobileInput" class="form-control form-control-sm glass-input" required value="${window.AppUtils.escapeHtml(existing?.mobile_number || "")}" placeholder="9876543210" />
           </div>
-          <div class="col-6 col-sm-3">
-            <label class="form-label small fw-bold">Visit Date</label>
-            <input type="date" id="visDateInput" class="form-control glass-input" value="${window.AppUtils.escapeHtml(activeDate)}" />
+          <div class="col-6">
+            <label class="form-label mb-1 small fw-bold">Visit Date</label>
+            <input type="date" id="visDateInput" class="form-control form-control-sm glass-input" value="${window.AppUtils.escapeHtml(activeDate)}" />
           </div>
-          <div class="col-6 col-sm-3">
-            <label class="form-label small fw-bold">Month</label>
-            <select id="visMonthInput" class="form-select glass-input">
-              ${extraMonths.map((m) => `<option value="${m.value}" ${activeMonth === m.value ? "selected" : ""}>${m.label}</option>`).join("")}
+          <div class="col-6">
+            <label class="form-label mb-1 small fw-bold">Month</label>
+            <select id="visMonthInput" class="form-select form-select-sm glass-input">
+              ${extraMonths.map((m) => `<option value="${m.value}" ${activeMonth === m.value ? "selected" : ""}>${m.short || m.label}</option>`).join("")}
             </select>
           </div>
-          <div class="col-12 col-sm-6">
-            <label class="form-label small fw-bold">Room Required</label>
-            <select id="visRoomInput" class="form-select glass-input">
+          <div class="col-6">
+            <label class="form-label mb-1 small fw-bold">Room</label>
+            <select id="visRoomInput" class="form-select form-select-sm glass-input">
               ${this.ROOM_OPTIONS.map((r) => `<option value="${r}" ${(existing?.room_required || "Two sharing") === r ? "selected" : ""}>${r}</option>`).join("")}
             </select>
           </div>
-          <div class="col-12 col-sm-6">
-            <label class="form-label small fw-bold">How did you hear about us</label>
-            <select id="visRefInput" class="form-select glass-input">
+          <div class="col-6">
+            <label class="form-label mb-1 small fw-bold">Source</label>
+            <select id="visRefInput" class="form-select form-select-sm glass-input">
               ${this.REFERRAL_OPTIONS.map((r) => `<option value="${r}" ${(existing?.referral_source || "Google") === r ? "selected" : ""}>${r}</option>`).join("")}
             </select>
           </div>
           <div class="col-12">
-            <label class="form-label small fw-bold">Enquiry Status</label>
-            <select id="visStatusInput" class="form-select glass-input">
+            <label class="form-label mb-1 small fw-bold">Status</label>
+            <select id="visStatusInput" class="form-select form-select-sm glass-input">
               ${this.STATUS_OPTIONS.map((s) => `<option value="${s}" ${(existing?.visit_status || "New") === s ? "selected" : ""}>${s}</option>`).join("")}
             </select>
           </div>
           <div class="col-12">
-            <label class="form-label small fw-bold">Discussion Notes / Visitor Response</label>
-            <textarea id="visNotesInput" class="form-control glass-input" rows="2" placeholder="Budget, shifting date, discussion notes...">${window.AppUtils.escapeHtml(existing?.notes || "")}</textarea>
+            <label class="form-label mb-1 small fw-bold">Notes</label>
+            <textarea id="visNotesInput" class="form-control form-control-sm glass-input" rows="2" placeholder="Remarks...">${window.AppUtils.escapeHtml(existing?.notes || "")}</textarea>
           </div>
         </div>
-        <div class="d-flex justify-content-end gap-2 mt-3">
+        <div class="d-flex justify-content-end gap-2 mt-3 pt-2 border-top border-secondary-subtle">
           <button type="button" class="btn btn-glass-soft btn-sm px-3" onclick="window.AppModal.close()">Cancel</button>
           <button type="submit" class="btn btn-glass-emerald btn-sm px-4">${isEdit ? "Save Changes" : "Save Visitor"}</button>
         </div>
       </form>
     `;
 
-    const modalTitle = isEdit ? `Edit Visitor: ${window.AppUtils.escapeHtml(existing.full_name)}` : "Add New Visitor Enquiry";
+    const modalTitle = isEdit ? `Edit: ${window.AppUtils.escapeHtml(existing.full_name)}` : "Add Visitor";
     window.AppModal.open(`
-      <div class="d-flex justify-content-between align-items-center mb-3">
-        <h5 class="fw-bold mb-0"><i class="bi bi-person-plus-fill text-accent me-2"></i>${modalTitle}</h5>
-        <button type="button" class="btn btn-glass-soft btn-sm px-2 py-1" data-close-modal><i class="bi bi-x-lg"></i></button>
+      <div class="p-3 p-sm-4">
+        <div class="d-flex justify-content-between align-items-center mb-3">
+          <h5 class="fw-bold mb-0"><i class="bi bi-person-plus-fill text-accent me-2"></i>${modalTitle}</h5>
+          <button type="button" class="btn btn-glass-soft btn-sm px-2 py-1" data-close-modal><i class="bi bi-x-lg"></i></button>
+        </div>
+        ${body}
       </div>
-      ${body}
     `);
 
     document.getElementById("visDateInput")?.addEventListener("change", (e) => {
@@ -701,57 +682,51 @@ window.AppVisitors = {
 
     const body = `
       <div class="small">
-        <div class="glass-inset p-3 mb-3">
-          <div class="fw-bold mb-1"><i class="bi bi-google text-accent me-1"></i>Connected Google Form</div>
-          <div class="mb-2"><a href="${window.AppUtils.escapeHtml(this.formUrl)}" target="_blank" rel="noopener" class="fw-semibold">${window.AppUtils.escapeHtml(this.formUrl)}</a></div>
-          <div class="text-secondary" style="font-size:11px;">
-            Fields detected: <strong>Full Name</strong> • <strong>Mobile Number</strong> • <strong>Room Required</strong> • <strong>How did you hear about us</strong>
-          </div>
+        <div class="glass-inset p-2 px-3 mb-2">
+          <div class="fw-bold mb-1"><i class="bi bi-google text-accent me-1"></i>Google Form Link</div>
+          <a href="${window.AppUtils.escapeHtml(this.formUrl)}" target="_blank" rel="noopener" class="fw-semibold">${window.AppUtils.escapeHtml(this.formUrl)}</a>
         </div>
 
-        <div class="glass-card p-3 mb-3">
+        <div class="glass-card p-3 mb-2">
           <div class="d-flex justify-content-between align-items-center mb-2">
-            <span class="fw-bold"><i class="bi bi-lightning-charge-fill text-accent me-1"></i>Option A: Instant Auto-Sync (Recommended)</span>
+            <span class="fw-bold">Option A: Apps Script Trigger</span>
             <button type="button" id="visRegenTokenBtn" class="btn btn-glass-soft btn-sm px-2 py-0" style="font-size:10.5px;">Regenerate Key</button>
           </div>
-          <ol class="ps-3 mb-2 text-secondary" style="font-size:11.5px;">
-            <li>Open your Visitor Form Sheet -> <strong>Extensions -> Apps Script</strong> -> Delete old code, paste ALL code below &amp; click <strong>Save</strong>.</li>
-            <li>Select function <code>syncAllExistingVisitors</code> at top -> click <strong>Run</strong> (Allow permission -> syncs all existing rows like <em>Ansg</em> immediately!).</li>
-            <li>Click <strong>Triggers (Clock icon left)</strong> -> <strong>+ Add Trigger</strong> -> Function: <code>onVisitorFormSubmit</code> -> Event: <strong>From spreadsheet -> On form submit</strong> -> <strong>Save</strong>!</li>
+          <ol class="ps-3 mb-2 text-secondary" style="font-size:11px;">
+            <li>Open Sheet -> <strong>Extensions -> Apps Script</strong> -> Paste code -> <strong>Save</strong>.</li>
+            <li>Run <code>syncAllExistingVisitors</code> once, then Add Trigger <code>onVisitorFormSubmit</code> (On form submit).</li>
           </ol>
-          <div class="mb-2">
-            <label class="form-label fw-bold mb-1" style="font-size:11px;">Live Webhook URL</label>
-            <div class="input-group input-group-sm">
-              <input type="text" id="visWebhookUrlBox" class="form-control glass-input mono-num" readonly value="${window.AppUtils.escapeHtml(webhookUrl)}" />
-              <button type="button" id="visCopyUrlBtn" class="btn btn-glass-soft">Copy URL</button>
-            </div>
+          <div class="input-group input-group-sm mb-2">
+            <input type="text" id="visWebhookUrlBox" class="form-control form-control-sm glass-input mono-num" readonly value="${window.AppUtils.escapeHtml(webhookUrl)}" />
+            <button type="button" id="visCopyUrlBtn" class="btn btn-glass-soft">Copy URL</button>
           </div>
-          <label class="form-label fw-bold mb-1" style="font-size:11px;">Apps Script Trigger Code</label>
-          <textarea id="visScriptBox" class="form-control glass-input mono-num mb-2" rows="7" readonly style="font-size:10.5px;">${window.AppUtils.escapeHtml(scriptCode)}</textarea>
+          <textarea id="visScriptBox" class="form-control form-control-sm glass-input mono-num mb-2" rows="5" readonly style="font-size:10px;">${window.AppUtils.escapeHtml(scriptCode)}</textarea>
           <button type="button" id="visCopyScriptBtn" class="btn btn-glass-emerald btn-sm px-3">
-            <i class="bi bi-clipboard-check me-1"></i>Copy Apps Script Code
+            <i class="bi bi-clipboard-check me-1"></i>Copy Script
           </button>
         </div>
 
         <div class="glass-card p-3">
-          <div class="fw-bold mb-1"><i class="bi bi-file-earmark-spreadsheet-fill text-primary me-1"></i>Option B: Auto-Sync Directly From Google Sheet Link</div>
+          <div class="fw-bold mb-1">Option B: Direct Google Sheet CSV Sync</div>
           <div class="text-secondary mb-2" style="font-size:11px;">
-            Open your Visitor Google Sheet -> click <strong>Share -> Anyone with the link (Viewer)</strong>, then paste the Sheet URL (normal <code>/edit</code> link works automatically!).
+            Sheet Share: <strong>Anyone with the link (Viewer)</strong>, then save URL below:
           </div>
-          <div class="input-group input-group-sm mb-2">
-            <input type="url" id="visSheetCsvInput" class="form-control glass-input" value="${window.AppUtils.escapeHtml(sheetCsvUrl)}" placeholder="https://docs.google.com/spreadsheets/d/.../edit?gid=..." />
-            <button type="button" id="visSyncCsvBtn" class="btn btn-glass-dark">Save &amp; Sync CSV</button>
+          <div class="input-group input-group-sm">
+            <input type="url" id="visSheetCsvInput" class="form-control form-control-sm glass-input" value="${window.AppUtils.escapeHtml(sheetCsvUrl)}" placeholder="https://docs.google.com/spreadsheets/d/.../edit?gid=..." />
+            <button type="button" id="visSyncCsvBtn" class="btn btn-glass-dark">Save &amp; Sync</button>
           </div>
         </div>
       </div>
     `;
 
     window.AppModal.open(`
-      <div class="d-flex justify-content-between align-items-center mb-3">
-        <h5 class="fw-bold mb-0"><i class="bi bi-google text-accent me-2"></i>Visitor Google Form Auto-Sync Setup</h5>
-        <button type="button" class="btn btn-glass-soft btn-sm px-2 py-1" data-close-modal><i class="bi bi-x-lg"></i></button>
+      <div class="p-3 p-sm-4">
+        <div class="d-flex justify-content-between align-items-center mb-3">
+          <h5 class="fw-bold mb-0"><i class="bi bi-google text-accent me-2"></i>Google Form Auto-Sync</h5>
+          <button type="button" class="btn btn-glass-soft btn-sm px-2 py-1" data-close-modal><i class="bi bi-x-lg"></i></button>
+        </div>
+        ${body}
       </div>
-      ${body}
     `);
 
     document.getElementById("visCopyUrlBtn")?.addEventListener("click", () => {
@@ -761,23 +736,22 @@ window.AppVisitors = {
 
     document.getElementById("visCopyScriptBtn")?.addEventListener("click", () => {
       navigator.clipboard?.writeText(document.getElementById("visScriptBox").value);
-      window.AppNotifications.showToast("Copied", "Apps Script pasted to clipboard!", "success");
+      window.AppNotifications.showToast("Copied", "Apps Script copied!", "success");
     });
 
     document.getElementById("visRegenTokenBtn")?.addEventListener("click", async () => {
-      if (!confirm("Regenerate Webhook key? Old Apps Script trigger URL will stop working until updated.")) return;
       const res = await window.apiFetch("/api/visitors", { method: "POST", body: { action: "regenerate_token" } });
       document.getElementById("visWebhookUrlBox").value = res.webhookUrl || "";
       document.getElementById("visScriptBox").value = res.appsScriptCode || "";
       this.setupInfo = { ...(this.setupInfo || {}), webhookUrl: res.webhookUrl, appsScriptCode: res.appsScriptCode };
-      window.AppNotifications.showToast("Regenerated", "New webhook URL generated.", "success");
+      window.AppNotifications.showToast("Regenerated", "New webhook URL active.", "success");
     });
 
     document.getElementById("visSyncCsvBtn")?.addEventListener("click", async () => {
       const csvUrl = document.getElementById("visSheetCsvInput").value.trim();
       try {
         const res = await window.apiFetch("/api/visitors", { method: "POST", body: { action: "sync_sheet_csv", csv_url: csvUrl } });
-        window.AppNotifications.showToast("Synced Sheet", `Imported ${res.imported || 0} new visitors (${res.skipped || 0} skipped).`, "success");
+        window.AppNotifications.showToast("Synced", `Imported ${res.imported || 0} new visitors.`, "success");
         window.AppModal.close();
         this.load(false);
       } catch (err) {
@@ -788,7 +762,7 @@ window.AppVisitors = {
 
   exportPdf() {
     if (!window.jspdf?.jsPDF) {
-      return window.AppNotifications.showToast("PDF", "jsPDF library loading...", "warning");
+      return window.AppNotifications.showToast("PDF", "jsPDF loading...", "warning");
     }
     const { jsPDF } = window.jspdf;
     const doc = new jsPDF({ orientation: "portrait", unit: "pt", format: "a4" });
@@ -809,7 +783,7 @@ window.AppVisitors = {
 
     doc.autoTable({
       startY: 75,
-      head: [["#", "Name", "Mobile", "Room Required", "Source", "Status", "Date"]],
+      head: [["#", "Name", "Mobile", "Room", "Source", "Status", "Date"]],
       body: rows,
       styles: { fontSize: 8.5, cellPadding: 5 },
       headStyles: { fillColor: [15, 138, 95] },

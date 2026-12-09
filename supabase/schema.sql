@@ -210,6 +210,8 @@ create table if not exists public.mgmt_visitors (
   notes text not null default '',
   converted_profile_id bigint references public.mgmt_profiles(id) on delete set null,
   is_favorite boolean not null default false,
+  is_deleted boolean not null default false,
+  deleted_at timestamptz,
   raw_payload jsonb not null default '{}'::jsonb,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()

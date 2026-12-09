@@ -719,7 +719,12 @@ window.AppStaff = {
 
     document.querySelectorAll(".st-del-emp").forEach((btn) => {
       btn.addEventListener("click", async () => {
-        if (!confirm("Delete this employee and all their salary history & payroll rows?")) return;
+        if (!btn.dataset.armed) {
+          btn.dataset.armed = "1";
+          btn.innerHTML = `<span class="fw-bold" style="font-size:10px;">Confirm?</span>`;
+          setTimeout(() => { delete btn.dataset.armed; btn.innerHTML = `<i class="bi bi-trash"></i>`; }, 3000);
+          return;
+        }
         await window.apiFetch(`/api/staff?type=employee&id=${Number(btn.dataset.empId)}`, { method: "DELETE" });
         this.load(false);
       });
@@ -727,7 +732,12 @@ window.AppStaff = {
 
     document.querySelectorAll(".st-del-chg").forEach((btn) => {
       btn.addEventListener("click", async () => {
-        if (!confirm("Remove this salary change entry?")) return;
+        if (!btn.dataset.armed) {
+          btn.dataset.armed = "1";
+          btn.innerHTML = `<span class="fw-bold" style="font-size:10px;">Confirm?</span>`;
+          setTimeout(() => { delete btn.dataset.armed; btn.innerHTML = `<i class="bi bi-trash"></i>`; }, 3000);
+          return;
+        }
         await window.apiFetch(`/api/staff?type=change&id=${Number(btn.dataset.id)}`, { method: "DELETE" });
         this.load(false);
       });
@@ -788,11 +798,13 @@ window.AppStaff = {
 
     const stEmpTitle = isEdit ? `Edit Employee: ${window.AppUtils.escapeHtml(existing.full_name)}` : "Add New PG Staff Member";
     window.AppModal.open(`
-      <div class="d-flex justify-content-between align-items-center mb-3">
-        <h5 class="fw-bold mb-0"><i class="bi bi-person-workspace text-accent me-2"></i>${stEmpTitle}</h5>
-        <button type="button" class="btn btn-glass-soft btn-sm px-2 py-1" data-close-modal><i class="bi bi-x-lg"></i></button>
+      <div class="p-3 p-sm-4">
+        <div class="d-flex justify-content-between align-items-center mb-3">
+          <h5 class="fw-bold mb-0"><i class="bi bi-person-workspace text-accent me-2"></i>${stEmpTitle}</h5>
+          <button type="button" class="btn btn-glass-soft btn-sm px-2 py-1" data-close-modal><i class="bi bi-x-lg"></i></button>
+        </div>
+        ${body}
       </div>
-      ${body}
     `);
 
     document.getElementById("stEmpForm")?.addEventListener("submit", async (e) => {
@@ -880,11 +892,13 @@ window.AppStaff = {
     `;
 
     window.AppModal.open(`
-      <div class="d-flex justify-content-between align-items-center mb-3">
-        <h5 class="fw-bold mb-0"><i class="bi bi-sliders text-primary me-2"></i>Salary Increment / Decrement — ${window.AppUtils.escapeHtml(emp.full_name)}</h5>
-        <button type="button" class="btn btn-glass-soft btn-sm px-2 py-1" data-close-modal><i class="bi bi-x-lg"></i></button>
+      <div class="p-3 p-sm-4">
+        <div class="d-flex justify-content-between align-items-center mb-3">
+          <h5 class="fw-bold mb-0"><i class="bi bi-sliders text-primary me-2"></i>Salary Increment / Decrement — ${window.AppUtils.escapeHtml(emp.full_name)}</h5>
+          <button type="button" class="btn btn-glass-soft btn-sm px-2 py-1" data-close-modal><i class="bi bi-x-lg"></i></button>
+        </div>
+        ${body}
       </div>
-      ${body}
     `);
 
     const updatePreview = () => {
@@ -954,11 +968,13 @@ window.AppStaff = {
     `;
 
     window.AppModal.open(`
-      <div class="d-flex justify-content-between align-items-center mb-3">
-        <h5 class="fw-bold mb-0">${isLeft ? "Rejoin" : "Mark Left"} — ${window.AppUtils.escapeHtml(emp.full_name)}</h5>
-        <button type="button" class="btn btn-glass-soft btn-sm px-2 py-1" data-close-modal><i class="bi bi-x-lg"></i></button>
+      <div class="p-3 p-sm-4">
+        <div class="d-flex justify-content-between align-items-center mb-3">
+          <h5 class="fw-bold mb-0">${isLeft ? "Rejoin" : "Mark Left"} — ${window.AppUtils.escapeHtml(emp.full_name)}</h5>
+          <button type="button" class="btn btn-glass-soft btn-sm px-2 py-1" data-close-modal><i class="bi bi-x-lg"></i></button>
+        </div>
+        ${body}
       </div>
-      ${body}
     `);
 
     document.getElementById("stStatusForm")?.addEventListener("submit", async (e) => {
@@ -1023,11 +1039,13 @@ window.AppStaff = {
     `;
 
     window.AppModal.open(`
-      <div class="d-flex justify-content-between align-items-center mb-3">
-        <h5 class="fw-bold mb-0"><i class="bi bi-cash-coin text-accent me-2"></i>Edit Monthly Payroll — ${window.AppUtils.escapeHtml(p.full_name)}</h5>
-        <button type="button" class="btn btn-glass-soft btn-sm px-2 py-1" data-close-modal><i class="bi bi-x-lg"></i></button>
+      <div class="p-3 p-sm-4">
+        <div class="d-flex justify-content-between align-items-center mb-3">
+          <h5 class="fw-bold mb-0"><i class="bi bi-cash-coin text-accent me-2"></i>Edit Monthly Payroll — ${window.AppUtils.escapeHtml(p.full_name)}</h5>
+          <button type="button" class="btn btn-glass-soft btn-sm px-2 py-1" data-close-modal><i class="bi bi-x-lg"></i></button>
+        </div>
+        ${body}
       </div>
-      ${body}
     `);
 
     document.getElementById("stPayEditForm")?.addEventListener("submit", async (e) => {

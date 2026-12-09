@@ -87,7 +87,8 @@ module.exports = async function handler(req, res) {
       supabase
         .from("mgmt_visitors")
         .select("billing_month, visit_status, room_required")
-        .eq("owner_id", userId),
+        .eq("owner_id", userId)
+        .eq("is_deleted", false),
       supabase
         .from("mgmt_staff_employees")
         .select("employment_status, joining_date, leaving_date, current_salary")

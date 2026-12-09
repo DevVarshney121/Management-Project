@@ -338,7 +338,7 @@ async function syncVisitorSheetForOwner(supabase, userId, rawSheetUrl) {
 
     const { data: existingAll } = await supabase
       .from("mgmt_visitors")
-      .select("id, full_name, mobile_number, external_key, notes, visit_status")
+      .select("id, full_name, mobile_number, external_key, is_deleted")
       .eq("owner_id", userId);
 
     const byExtKey = new Map();
@@ -349,7 +349,6 @@ async function syncVisitorSheetForOwner(supabase, userId, rawSheetUrl) {
     }
 
     const freshRows = [];
-    let updatedCount = 0;
 
     for (let r = 1; r < matrix.length; r += 1) {
       const line = matrix[r];
@@ -370,21 +369,9 @@ async function syncVisitorSheetForOwner(supabase, userId, rawSheetUrl) {
       const sig = dedupeSignature(fullName, mobile);
       const externalKey = `gsheet_${crypto.createHash("sha256").update(sig).digest("hex").slice(0, 24)}`;
 
+      // One-way import: if already fetched (active OR Admin-deleted tombstone), never overwrite or re-import!
       const existing = byExtKey.get(externalKey) || bySig.get(sig);
       if (existing) {
-        // Update missing notes or keep existing synced smoothly
-        if (notes && !existing.notes) {
-          await supabase
-            .from("mgmt_visitors")
-            .update({
-              notes,
-              visit_status: existing.visit_status === "New" && inferredStatus !== "New" ? inferredStatus : existing.visit_status,
-              updated_at: new Date().toISOString(),
-            })
-            .eq("owner_id", userId)
-            .eq("id", existing.id);
-          updatedCount += 1;
-        }
         continue;
       }
 
@@ -410,8 +397,18 @@ async function syncVisitorSheetForOwner(supabase, userId, rawSheetUrl) {
     if (freshRows.length > 0) {
       const { error: batchErr } = await supabase.from("mgmt_visitors").insert(freshRows);
       if (batchErr) {
-        return { configured: true, ok: false, needsSharePermission: false, imported: 0, updated: updatedCount, message: batchErr.message };
+        return {
+          configured: true,
+          ok: false,
+          needsSharePermission: false,
+          imported: 0,
+          updated: 0,
+          message: batchErr.message,
+        };
       }
+    }
+
+    if (freshRows.length > 0) {
       await supabase.from("mgmt_notifications").insert({
         owner_id: userId,
         billing_month: freshRows[0].billing_month,
@@ -427,7 +424,7 @@ async function syncVisitorSheetForOwner(supabase, userId, rawSheetUrl) {
       ok: true,
       needsSharePermission: false,
       imported: freshRows.length,
-      updated: updatedCount,
+      updated: 0,
       message: "Live Google Sheet Sync Active",
     };
   } catch (err) {
@@ -782,6 +779,7 @@ module.exports = async function handler(req, res) {
         .from("mgmt_visitors")
         .select("*")
         .eq("owner_id", userId)
+        .eq("is_deleted", false)
         .order("visit_timestamp", { ascending: false })
         .order("id", { ascending: false });
 
@@ -794,7 +792,8 @@ module.exports = async function handler(req, res) {
         supabase
           .from("mgmt_visitors")
           .select("billing_month, room_required, referral_source, visit_status")
-          .eq("owner_id", userId),
+          .eq("owner_id", userId)
+          .eq("is_deleted", false),
       ]);
 
       const err = listRes.error || allCountsRes.error;
@@ -983,14 +982,43 @@ module.exports = async function handler(req, res) {
     }
 
     // -------------------------------------------------------------------------
-    // DELETE /api/visitors?id=... (Admin Only)
+    // DELETE /api/visitors?id=... (Admin Only — decoupled from Google Form/Sheet)
     // -------------------------------------------------------------------------
     if (req.method === "DELETE") {
       if (session.role !== "admin") {
         return sendJson(res, 403, { error: "Admin access required." });
       }
       const id = Number(query.get("id"));
+      const hardDelete = query.get("hard") === "1";
       if (!id) return sendJson(res, 400, { error: "Valid visitor id is required." });
+
+      const { data: existingRow } = await supabase
+        .from("mgmt_visitors")
+        .select("id, source, external_key")
+        .eq("owner_id", userId)
+        .eq("id", id)
+        .maybeSingle();
+
+      if (!existingRow) {
+        return sendJson(res, 404, { error: "Visitor record not found." });
+      }
+
+      // If imported from Google Form/Sheet (and not explicit hard=1 test cleanup), mark soft-deleted
+      // tombstone so Google Sheet auto-sync NEVER re-imports deleted records & Google Sheet stays untouched.
+      if (!hardDelete && (existingRow.external_key || existingRow.source !== "manual")) {
+        const { error: softErr } = await supabase
+          .from("mgmt_visitors")
+          .update({
+            is_deleted: true,
+            deleted_at: new Date().toISOString(),
+            updated_at: new Date().toISOString(),
+          })
+          .eq("owner_id", userId)
+          .eq("id", id);
+
+        if (softErr) return sendJson(res, 500, { error: softErr.message });
+        return sendJson(res, 200, { ok: true, deletedId: id, tombstoned: true });
+      }
 
       const { error: delErr } = await supabase
         .from("mgmt_visitors")
@@ -999,7 +1027,7 @@ module.exports = async function handler(req, res) {
         .eq("id", id);
 
       if (delErr) return sendJson(res, 500, { error: delErr.message });
-      return sendJson(res, 200, { ok: true, deletedId: id });
+      return sendJson(res, 200, { ok: true, deletedId: id, tombstoned: false });
     }
 
     return sendJson(res, 405, { error: "Method not allowed." });

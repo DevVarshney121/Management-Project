@@ -15,6 +15,7 @@ window.AppState = {
   paymentViewMode: "cards", // "cards" | "table"
   showPaymentCharts: false, // Hidden by default; toggled by clicking the Charts button
   showVisitorCharts: false,
+  showVisitorFilters: false,
   showStaffCharts: false,
   vaultShowLimit: 5, // Show 5 PDF backups at a time with "Show More"
   expenseVaultLimit: 5,
@@ -226,14 +227,22 @@ window.AppPreferences = {
  * Automatically locks the app if the 15-minute session expires (HTTP 401).
  */
 window.apiFetch = async function apiFetch(url, options = {}) {
-  const res = await fetch(url, {
+  const fetchOpts = {
     credentials: "same-origin",
     headers: {
       "Content-Type": "application/json",
       ...(options.headers || {}),
     },
     ...options,
-  });
+  };
+  if (
+    fetchOpts.body &&
+    typeof fetchOpts.body === "object" &&
+    (fetchOpts.body.constructor === Object || Array.isArray(fetchOpts.body))
+  ) {
+    fetchOpts.body = JSON.stringify(fetchOpts.body);
+  }
+  const res = await fetch(url, fetchOpts);
 
   if (res.status === 401 && !url.includes("/api/auth/")) {
     if (window.AppAuth) {
