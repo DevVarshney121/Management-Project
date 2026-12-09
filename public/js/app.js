@@ -541,26 +541,25 @@ window.AppMain = {
       </div>
 
       <div class="row g-3">
-        <!-- ACTIVE MODULE: PG Daily / Weekly / Monthly Photos & Reports Showcase -->
-        <div class="col-12">
-          <div class="glass-card glass-card-hover p-3 border border-success-subtle" style="cursor:pointer;" data-more-tab="showcase">
-            <div class="d-flex align-items-start justify-content-between gap-2 mb-2">
-              <div class="d-flex align-items-center gap-3">
-                <div class="glass-inset d-flex align-items-center justify-content-center flex-shrink-0" style="width:50px;height:50px;border-radius:16px;">
-                  <i class="bi bi-images fs-4 text-accent"></i>
+        <!-- ACTIVE MODULE: PG Photos & Reports Showcase (Same Card Size as Visitor Enquiries) -->
+        <div class="col-12 col-md-6">
+          <div class="glass-card glass-card-hover p-3 h-100 d-flex flex-column justify-content-between" style="cursor:pointer;" data-more-tab="showcase">
+            <div>
+              <div class="d-flex align-items-start justify-content-between mb-3">
+                <div class="glass-inset d-flex align-items-center justify-content-center" style="width:46px;height:46px;border-radius:14px;">
+                  <i class="bi bi-images fs-5 text-accent"></i>
                 </div>
-                <div>
-                  <h5 class="fw-bold mb-1">PG Photos &amp; Reports Showcase (Owner View)</h5>
-                  <p class="small text-secondary mb-0">
-                    Present daily, weekly &amp; monthly Elite Stay PG photos &amp; PDF reports (Dec 2026 – Dec 2027) with Daily / Weekly / Monthly / All-Month filters.
-                  </p>
-                </div>
+                <span class="pill-badge pill-emerald">Live Now</span>
               </div>
-              <span class="pill-badge pill-emerald flex-shrink-0">Live Now</span>
+              <h5 class="fw-bold mb-1">PG Photos &amp; Reports</h5>
+              <p class="small text-secondary mb-3">
+                View &amp; present daily, weekly &amp; monthly Elite Stay PG photos and PDF reports for ${window.AppUtils.escapeHtml(monthLabel)}.
+              </p>
             </div>
-            <div class="d-flex align-items-center justify-content-between flex-wrap gap-2 small fw-bold text-accent pt-2 border-top border-secondary-subtle">
-              <span><i class="bi bi-calendar-range me-1"></i>Daily • Weekly • Monthly • All of Selected Month</span>
-              <span>Open Gallery <i class="bi bi-arrow-right ms-1"></i></span>
+            <div class="d-flex align-items-center gap-3 small fw-bold text-accent pt-2 border-top border-secondary-subtle">
+              <span>Daily</span>
+              <span>Weekly</span>
+              <span>Monthly • Open</span>
             </div>
           </div>
         </div>

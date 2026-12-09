@@ -41,7 +41,8 @@ window.AppShowcase = {
 
   async loadItems(force = false) {
     const f = window.AppState.showcaseFilters;
-    const month = f.month || window.AppState.month || "2026-12";
+    const month = window.AppState.month || "2026-12";
+    f.month = month;
     const includePortal = window.AppState.role === "admin" && Boolean(f.includePortal);
 
     if (!force && this.loadedMonth === month && this.loadedIncludePortal === includePortal) {
@@ -95,9 +96,10 @@ window.AppShowcase = {
   },
 
   render() {
-    if (this._lastGlobalMonth !== window.AppState.month) {
-      this._lastGlobalMonth = window.AppState.month;
-      window.AppState.showcaseFilters.month = window.AppState.month || "2026-12";
+    window.AppState.showcaseFilters.month = window.AppState.month || "2026-12";
+    if (this._lastGlobalMonth !== window.AppState.showcaseFilters.month) {
+      this._lastGlobalMonth = window.AppState.showcaseFilters.month;
+      window.AppState.showcaseFilters.entryDate = "";
     }
     this.renderDomOnly();
     this.loadItems(false);
@@ -109,10 +111,8 @@ window.AppShowcase = {
 
     const isAdmin = window.AppState.role === "admin";
     const f = window.AppState.showcaseFilters;
-    const monthLabel =
-      f.month === "all"
-        ? "All Months (Dec 2026 – Dec 2027)"
-        : window.AppUtils.getMonthLabel(f.month);
+    const month = window.AppState.month || f.month || "2026-12";
+    const monthLabel = window.AppUtils.getMonthLabel(month);
 
     const isAllPortal = isAdmin && Boolean(f.includePortal);
     const baseList = isAllPortal ? [...this.items, ...this.portalItems] : [...this.items];
@@ -213,21 +213,17 @@ window.AppShowcase = {
         </div>
       </div>
 
-      <!-- Month (Dec 2026 - Dec 2027), Week, Date, Category & Search Filters -->
+      <!-- Single Unified Filter Bar (Uses Header Month Selector — No Repeat Filters!) -->
       <div class="glass-card p-3 mb-3">
-        <div class="row g-2">
+        <div class="row g-2 align-items-center">
           <div class="col-12 col-sm-6 col-lg-3">
-            <label class="form-label mb-1 fw-bold text-secondary" style="font-size:10.5px;">Month (Dec 2026 – Dec 2027)</label>
-            <select id="scMonthSelect" class="form-select form-select-sm glass-input">
-              <option value="all" ${f.month === "all" ? "selected" : ""}>All Months (Dec 2026 – Dec 2027)</option>
-              ${window.AppConfig.MONTH_OPTIONS.map(
-                (m) => `<option value="${m.value}" ${f.month === m.value ? "selected" : ""}>${m.label}</option>`
-              ).join("")}
-            </select>
+            <div class="input-group input-group-sm">
+              <span class="input-group-text glass-input border-end-0"><i class="bi bi-search"></i></span>
+              <input type="text" id="scSearchInput" class="form-control glass-input border-start-0" value="${window.AppUtils.escapeHtml(f.search || "")}" placeholder="Search title, notes..." />
+            </div>
           </div>
 
           <div class="col-6 col-sm-3 col-lg-2">
-            <label class="form-label mb-1 fw-bold text-secondary" style="font-size:10.5px;">Week Wise</label>
             <select id="scWeekSelect" class="form-select form-select-sm glass-input">
               <option value="all" ${f.weekNumber === "all" ? "selected" : ""}>All Weeks</option>
               <option value="1" ${String(f.weekNumber) === "1" ? "selected" : ""}>Week 1 (1–7)</option>
@@ -238,40 +234,31 @@ window.AppShowcase = {
           </div>
 
           <div class="col-6 col-sm-3 col-lg-2">
-            <label class="form-label mb-1 fw-bold text-secondary" style="font-size:10.5px;">Exact Date (Daily)</label>
-            <input type="date" id="scDateFilter" class="form-control form-control-sm glass-input" value="${window.AppUtils.escapeHtml(f.entryDate || "")}" />
+            <input type="date" id="scDateFilter" class="form-control form-control-sm glass-input" value="${window.AppUtils.escapeHtml(f.entryDate || "")}" title="Filter exact Daily date" />
           </div>
 
-          <div class="col-6 col-sm-4 col-lg-2">
-            <label class="form-label mb-1 fw-bold text-secondary" style="font-size:10.5px;">Media Type</label>
+          <div class="col-6 col-sm-6 col-lg-2">
             <select id="scMediaFilter" class="form-select form-select-sm glass-input">
-              <option value="all" ${f.mediaType === "all" ? "selected" : ""}>All (Photos + PDFs)</option>
+              <option value="all" ${f.mediaType === "all" ? "selected" : ""}>Photos &amp; PDFs</option>
               <option value="image" ${f.mediaType === "image" ? "selected" : ""}>Photos Only</option>
               <option value="pdf" ${f.mediaType === "pdf" ? "selected" : ""}>PDF Reports Only</option>
             </select>
           </div>
 
-          <div class="col-6 col-sm-4 col-lg-3">
-            <label class="form-label mb-1 fw-bold text-secondary" style="font-size:10.5px;">Category / Search</label>
-            <input type="text" id="scSearchInput" class="form-control form-control-sm glass-input" value="${window.AppUtils.escapeHtml(f.search || "")}" placeholder="Search title, category..." />
+          <div class="col-6 col-sm-6 col-lg-2">
+            <select id="scCategorySelect" class="form-select form-select-sm glass-input">
+              <option value="all" ${f.category === "all" ? "selected" : ""}>All Categories</option>
+              ${this.CATEGORIES.map(
+                (cat) => `<option value="${window.AppUtils.escapeHtml(cat)}" ${f.category === cat ? "selected" : ""}>${window.AppUtils.escapeHtml(cat)}</option>`
+              ).join("")}
+            </select>
           </div>
-        </div>
 
-        <div class="d-flex align-items-center justify-content-between gap-2 flex-wrap mt-2 pt-2 border-top border-secondary-subtle">
-          <div class="d-flex flex-wrap gap-1">
-            ${["all", ...this.CATEGORIES]
-              .map(
-                (cat) => `
-              <button type="button" class="btn btn-sm py-0 px-2 sc-cat-pill ${f.category === cat ? "btn-glass-dark" : "btn-glass-soft"}" data-cat="${window.AppUtils.escapeHtml(cat)}" style="font-size:10.5px;">
-                ${cat === "all" ? "All Categories" : window.AppUtils.escapeHtml(cat)}
-              </button>
-            `
-              )
-              .join("")}
+          <div class="col-12 col-lg-1 text-end">
+            <button type="button" id="scResetFiltersBtn" class="btn btn-glass-soft btn-sm w-100 py-1 px-2" style="font-size:11px;" title="Reset Filters">
+              Reset
+            </button>
           </div>
-          <button type="button" id="scResetFiltersBtn" class="btn btn-glass-soft btn-sm py-0 px-2" style="font-size:11px;">
-            Reset Filters
-          </button>
         </div>
       </div>
 
@@ -402,12 +389,6 @@ window.AppShowcase = {
       this.loadItems(true);
     });
 
-    document.getElementById("scMonthSelect")?.addEventListener("change", (e) => {
-      f.month = e.target.value;
-      f.entryDate = "";
-      this.loadItems(true);
-    });
-
     document.getElementById("scWeekSelect")?.addEventListener("change", (e) => {
       f.weekNumber = e.target.value;
       this.renderDomOnly();
@@ -420,6 +401,11 @@ window.AppShowcase = {
 
     document.getElementById("scMediaFilter")?.addEventListener("change", (e) => {
       f.mediaType = e.target.value;
+      this.renderDomOnly();
+    });
+
+    document.getElementById("scCategorySelect")?.addEventListener("change", (e) => {
+      f.category = e.target.value || "all";
       this.renderDomOnly();
     });
 
@@ -438,13 +424,6 @@ window.AppShowcase = {
       }, 140);
     });
 
-    document.querySelectorAll(".sc-cat-pill").forEach((b) => {
-      b.addEventListener("click", () => {
-        f.category = b.dataset.cat || "all";
-        this.renderDomOnly();
-      });
-    });
-
     document.getElementById("scResetFiltersBtn")?.addEventListener("click", () => {
       window.AppState.showcaseFilters = {
         month: window.AppState.month || "2026-12",
@@ -456,7 +435,7 @@ window.AppShowcase = {
         search: "",
         includePortal: Boolean(f.includePortal),
       };
-      this.loadItems(true);
+      this.renderDomOnly();
     });
 
     document.getElementById("scAddUploadBtn")?.addEventListener("click", () => this.openUploadModal());
@@ -549,8 +528,8 @@ window.AppShowcase = {
             <div class="text-muted mt-1" style="font-size:10px;">Max 4 MB per file (JPG, PNG, WEBP, GIF, PDF). Stored safely in Supabase Storage.</div>
           </div>
 
-          <div class="col-6">
-            <label class="form-label small fw-bold mb-1">Month (Dec 2026 – Dec 2027)</label>
+          <div class="col-12">
+            <label class="form-label small fw-bold mb-1">Month (Uses Header / Form Choice: Dec 2026 – Dec 2027)</label>
             <select id="sc_month" class="form-select form-select-sm glass-input">
               ${window.AppConfig.MONTH_OPTIONS.map((m) => `<option value="${m.value}" ${defaultMonth === m.value ? "selected" : ""}>${m.label}</option>`).join("")}
             </select>
@@ -665,7 +644,10 @@ window.AppShowcase = {
           uploadedCount += 1;
         }
 
+        window.AppState.month = billingMonth;
         window.AppState.showcaseFilters.month = billingMonth;
+        const monthSel = document.getElementById("monthSelect");
+        if (monthSel) monthSel.value = billingMonth;
         window.AppModal.close();
         await this.loadItems(true);
         window.AppNotifications.showToast("Uploaded!", `Added ${uploadedCount} item(s) to PG Showcase.`, "success");
