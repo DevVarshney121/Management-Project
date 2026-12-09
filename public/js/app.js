@@ -114,7 +114,7 @@ window.AppMain = {
     window.AppState.activeTab = tabName;
 
     document.querySelectorAll(".dock-btn").forEach((b) => {
-      const dockKey = tabName === "showcase" ? "more" : tabName;
+      const dockKey = ["showcase", "visitors", "staff"].includes(tabName) ? "more" : tabName;
       b.classList.toggle("active", b.dataset.tab === dockKey);
     });
 
@@ -138,6 +138,8 @@ window.AppMain = {
     window.AppState.paymentTrends = res.paymentTrends || [];
     window.AppState.backups = res.backups || [];
     window.AppState.notifications = res.notifications || [];
+    window.AppState.visitorSummary = res.visitorSummary || window.AppState.visitorSummary;
+    window.AppState.staffSummary = res.staffSummary || window.AppState.staffSummary;
     window.AppState.expiresAt = res.expiresAt || window.AppState.expiresAt;
 
     const headerPg = document.getElementById("headerPgName");
@@ -176,6 +178,14 @@ window.AppMain = {
     } else if (tab === "showcase") {
       if (window.AppShowcase?.render) {
         window.AppShowcase.render();
+      }
+    } else if (tab === "visitors") {
+      if (window.AppVisitors?.render) {
+        window.AppVisitors.render();
+      }
+    } else if (tab === "staff") {
+      if (window.AppStaff?.render) {
+        window.AppStaff.render();
       }
     } else if (tab === "more") {
       this.renderMoreTab();
@@ -533,123 +543,113 @@ window.AppMain = {
           <div>
             <h5 class="fw-bold mb-1"><i class="bi bi-grid-1x2-fill text-accent me-2"></i>More Modules</h5>
             <p class="small text-secondary mb-0">
-              Open Daily/Weekly/Monthly PG Photos &amp; Reports Showcase plus upcoming modules for ${window.AppUtils.escapeHtml(monthLabel)}.
+              PG Photos &amp; Reports, Live Visitor Enquiries (Google Form), &amp; Staff Salary Sheet for ${window.AppUtils.escapeHtml(monthLabel)}.
             </p>
           </div>
-          <span class="pill-badge pill-emerald">Showcase Live</span>
+          <span class="pill-badge pill-emerald">3 Modules Live</span>
         </div>
       </div>
 
-      <div class="row g-3">
-        <!-- ACTIVE MODULE: PG Photos & Reports Showcase (Same Card Size as Visitor Enquiries) -->
-        <div class="col-12 col-md-6">
-          <div class="glass-card glass-card-hover p-3 h-100 d-flex flex-column justify-content-between" style="cursor:pointer;" data-more-tab="showcase">
-            <div>
-              <div class="d-flex align-items-start justify-content-between mb-3">
-                <div class="glass-inset d-flex align-items-center justify-content-center" style="width:46px;height:46px;border-radius:14px;">
-                  <i class="bi bi-images fs-5 text-accent"></i>
-                </div>
-                <span class="pill-badge pill-emerald">Live Now</span>
+      <div class="more-cards-grid">
+        <!-- ACTIVE MODULE: PG Photos & Reports Showcase -->
+        <div class="glass-card glass-card-hover p-3 h-100 d-flex flex-column justify-content-between" style="cursor:pointer;" data-more-tab="showcase">
+          <div>
+            <div class="d-flex align-items-start justify-content-between mb-3">
+              <div class="glass-inset d-flex align-items-center justify-content-center" style="width:46px;height:46px;border-radius:14px;">
+                <i class="bi bi-images fs-5 text-accent"></i>
               </div>
-              <h5 class="fw-bold mb-1">PG Photos &amp; Reports</h5>
-              <p class="small text-secondary mb-3">
-                View &amp; present daily, weekly &amp; monthly Elite Stay PG photos and PDF reports for ${window.AppUtils.escapeHtml(monthLabel)}.
-              </p>
+              <span class="pill-badge pill-emerald">Live Now</span>
             </div>
-            <div class="d-flex align-items-center gap-3 small fw-bold text-accent pt-2 border-top border-secondary-subtle">
-              <span>Daily</span>
-              <span>Weekly</span>
-              <span>Monthly • Open</span>
-            </div>
+            <h5 class="fw-bold mb-1">PG Photos &amp; Reports</h5>
+            <p class="small text-secondary mb-3">
+              View &amp; present daily, weekly &amp; monthly Elite Stay PG photos and PDF reports for ${window.AppUtils.escapeHtml(monthLabel)}.
+            </p>
+          </div>
+          <div class="d-flex align-items-center gap-3 small fw-bold text-accent pt-2 border-top border-secondary-subtle">
+            <span>Daily</span>
+            <span>Weekly</span>
+            <span>Monthly • Open</span>
           </div>
         </div>
 
-        <!-- Beds Details Card (Like Reference Screenshot) -->
-        <div class="col-12 col-md-6">
-          <div class="glass-card glass-card-hover p-3 h-100 d-flex flex-column justify-content-between" style="cursor:pointer;" data-more-tab="beds">
-            <div>
-              <div class="d-flex align-items-start justify-content-between mb-3">
-                <div class="glass-inset d-flex align-items-center justify-content-center" style="width:46px;height:46px;border-radius:14px;">
-                  <i class="bi bi-building-fill fs-5 text-primary"></i>
-                </div>
-                <span class="pill-badge pill-indigo">0% Occupied • Soon</span>
+        <!-- Visitor Enquiries Card (Live Google Form Auto-Sync Module) -->
+        <div class="glass-card glass-card-hover p-3 h-100 d-flex flex-column justify-content-between" style="cursor:pointer;" data-more-tab="visitors">
+          <div>
+            <div class="d-flex align-items-start justify-content-between mb-3">
+              <div class="glass-inset d-flex align-items-center justify-content-center" style="width:46px;height:46px;border-radius:14px;">
+                <i class="bi bi-people-fill fs-5 text-accent"></i>
               </div>
-              <h5 class="fw-bold mb-1">Beds Details</h5>
-              <p class="small text-secondary mb-3">
-                View total beds, occupied/empty beds, floor-wise, room-wise &amp; seater-wise occupancy.
-              </p>
+              <span class="pill-badge pill-emerald">${window.AppState.visitorSummary?.totalAll || 0} Visitors • Live</span>
             </div>
-            <div class="d-flex align-items-center gap-3 small fw-bold text-primary pt-2 border-top border-secondary-subtle">
-              <span>Total: 0</span>
-              <span>Occupied: 0</span>
-              <span>Empty: 0</span>
-            </div>
+            <h5 class="fw-bold mb-1">Visitor Enquiries</h5>
+            <p class="small text-secondary mb-3">
+              Dynamic Google Form leads, room requirements, referral analytics &amp; 1-click resident conversion.
+            </p>
+          </div>
+          <div class="d-flex align-items-center gap-3 small fw-bold text-accent pt-2 border-top border-secondary-subtle">
+            <span>New: ${window.AppState.visitorSummary?.newCount || 0}</span>
+            <span>Converted: ${window.AppState.visitorSummary?.convertedCount || 0}</span>
           </div>
         </div>
 
-        <!-- Visitor Enquiries Card (Like Reference Screenshot) -->
-        <div class="col-12 col-md-6">
-          <div class="glass-card glass-card-hover p-3 h-100 d-flex flex-column justify-content-between" style="cursor:pointer;" data-more-coming="Visitor Enquiries">
-            <div>
-              <div class="d-flex align-items-start justify-content-between mb-3">
-                <div class="glass-inset d-flex align-items-center justify-content-center" style="width:46px;height:46px;border-radius:14px;">
-                  <i class="bi bi-people-fill fs-5 text-accent"></i>
-                </div>
-                <span class="pill-badge pill-emerald">0 Visitors • Soon</span>
+        <!-- Salary & Staff Sheet Card (Live Excel Payroll Module) -->
+        <div class="glass-card glass-card-hover p-3 h-100 d-flex flex-column justify-content-between" style="cursor:pointer;" data-more-tab="staff">
+          <div>
+            <div class="d-flex align-items-start justify-content-between mb-3">
+              <div class="glass-inset d-flex align-items-center justify-content-center" style="width:46px;height:46px;border-radius:14px;">
+                <i class="bi bi-person-workspace fs-5 text-dark"></i>
               </div>
-              <h5 class="fw-bold mb-1">Visitor Enquiries</h5>
-              <p class="small text-secondary mb-3">
-                Track all visitors, room required status, referral sources, charts and enquiry records.
-              </p>
+              <span class="pill-badge pill-emerald">Live Now</span>
             </div>
-            <div class="d-flex align-items-center gap-3 small fw-bold text-accent pt-2 border-top border-secondary-subtle">
-              <span>Room Required: 0</span>
-              <span>No Room: 0</span>
+            <h5 class="fw-bold mb-1">Staff Salary Sheet</h5>
+            <p class="small text-secondary mb-3">
+              Month-wise staff payroll, increments/decrements, active/left staff tracking &amp; PDF exports.
+            </p>
+          </div>
+          <div class="d-flex align-items-center gap-3 small fw-bold text-accent pt-2 border-top border-secondary-subtle">
+            <span>Staff: ${window.AppState.staffSummary?.activeEmployees ?? 0} Active</span>
+            <span>${window.AppState.staffSummary?.hasPayrollEntries ? `Monthly: ${window.AppUtils.formatRs(window.AppState.staffSummary?.payrollTotal || 0)}` : `Base: ${window.AppUtils.formatRs(window.AppState.staffSummary?.rosterSalaryTotal || 0)}`}</span>
+          </div>
+        </div>
+
+        <!-- Beds Details Card -->
+        <div class="glass-card glass-card-hover p-3 h-100 d-flex flex-column justify-content-between" style="cursor:pointer;" data-more-tab="beds">
+          <div>
+            <div class="d-flex align-items-start justify-content-between mb-3">
+              <div class="glass-inset d-flex align-items-center justify-content-center" style="width:46px;height:46px;border-radius:14px;">
+                <i class="bi bi-building-fill fs-5 text-primary"></i>
+              </div>
+              <span class="pill-badge pill-indigo">0% Occupied • Soon</span>
             </div>
+            <h5 class="fw-bold mb-1">Beds Details</h5>
+            <p class="small text-secondary mb-3">
+              View total beds, occupied/empty beds, floor-wise, room-wise &amp; seater-wise occupancy.
+            </p>
+          </div>
+          <div class="d-flex align-items-center gap-3 small fw-bold text-primary pt-2 border-top border-secondary-subtle">
+            <span>Total: 0</span>
+            <span>Occupied: 0</span>
+            <span>Empty: 0</span>
           </div>
         </div>
 
         <!-- Feedback Form Reports Card -->
-        <div class="col-12 col-md-6">
-          <div class="glass-card glass-card-hover p-3 h-100 d-flex flex-column justify-content-between" style="cursor:pointer;" data-more-coming="Feedback Reports">
-            <div>
-              <div class="d-flex align-items-start justify-content-between mb-3">
-                <div class="glass-inset d-flex align-items-center justify-content-center" style="width:46px;height:46px;border-radius:14px;">
-                  <i class="bi bi-chat-heart-fill fs-5" style="color:#b45309;"></i>
-                </div>
-                <span class="pill-badge pill-amber">Coming Soon</span>
+        <div class="glass-card glass-card-hover p-3 h-100 d-flex flex-column justify-content-between" style="cursor:pointer;" data-more-coming="Feedback Reports">
+          <div>
+            <div class="d-flex align-items-start justify-content-between mb-3">
+              <div class="glass-inset d-flex align-items-center justify-content-center" style="width:46px;height:46px;border-radius:14px;">
+                <i class="bi bi-chat-heart-fill fs-5" style="color:#b45309;"></i>
               </div>
-              <h5 class="fw-bold mb-1">Feedback Reports</h5>
-              <p class="small text-secondary mb-3">
-                Collect resident reviews, food &amp; cleanliness ratings, and monthly satisfaction analytics.
-              </p>
+              <span class="pill-badge pill-amber">Coming Soon</span>
             </div>
-            <div class="d-flex align-items-center gap-3 small fw-bold pt-2 border-top border-secondary-subtle" style="color:#b45309;">
-              <span>Responses: 0</span>
-              <span>Avg Rating: -</span>
-            </div>
+            <h5 class="fw-bold mb-1">Feedback Reports</h5>
+            <p class="small text-secondary mb-3">
+              Collect resident reviews, food &amp; cleanliness ratings, and monthly satisfaction analytics.
+            </p>
           </div>
-        </div>
-
-        <!-- Salary & Staff Sheet Card -->
-        <div class="col-12 col-md-6">
-          <div class="glass-card glass-card-hover p-3 h-100 d-flex flex-column justify-content-between" style="cursor:pointer;" data-more-coming="Staff Salary Sheet">
-            <div>
-              <div class="d-flex align-items-start justify-content-between mb-3">
-                <div class="glass-inset d-flex align-items-center justify-content-center" style="width:46px;height:46px;border-radius:14px;">
-                  <i class="bi bi-person-workspace fs-5 text-dark"></i>
-                </div>
-                <span class="pill-badge pill-amber">Coming Soon</span>
-              </div>
-              <h5 class="fw-bold mb-1">Staff Salary Sheet</h5>
-              <p class="small text-secondary mb-3">
-                Manage PG staff attendance, advance payments, and monthly salary reports.
-              </p>
-            </div>
-            <div class="d-flex align-items-center gap-3 small fw-bold text-secondary pt-2 border-top border-secondary-subtle">
-              <span>Staff: 0</span>
-              <span>Paid: ₹0</span>
-            </div>
+          <div class="d-flex align-items-center gap-3 small fw-bold pt-2 border-top border-secondary-subtle" style="color:#b45309;">
+            <span>Responses: 0</span>
+            <span>Avg Rating: -</span>
           </div>
         </div>
       </div>

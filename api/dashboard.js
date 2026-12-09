@@ -29,10 +29,10 @@ module.exports = async function handler(req, res) {
 
     const { supabase, userId } = await signInStatelessAdmin();
 
-    const [settingsRes, profilesRes, trendRes, expensesRes, expenseTrendRes, paymentsRes, paymentTrendRes, backupsRes, notifRes] = await Promise.all([
+    const [settingsRes, profilesRes, trendRes, expensesRes, expenseTrendRes, paymentsRes, paymentTrendRes, backupsRes, notifRes, visitorsSummaryRes, staffEmpRes, staffPayRes] = await Promise.all([
       supabase
         .from("mgmt_settings")
-        .select("id, pg_name, owner_phone, client_phone, whatsapp_mode, google_backup_webhook, brevo_api_key, mail_from_email, expense_columns, expense_owners, payment_columns, payment_due_day, payment_penalty_per_day, ai_provider, ai_api_key, ai_model, ai_storage_retention, updated_at")
+        .select("id, pg_name, owner_phone, client_phone, whatsapp_mode, google_backup_webhook, brevo_api_key, mail_from_email, expense_columns, expense_owners, payment_columns, payment_due_day, payment_penalty_per_day, visitor_sheet_csv_url, visitor_form_url, visitor_webhook_secret, ai_provider, ai_api_key, ai_model, ai_storage_retention, updated_at")
         .eq("owner_id", userId)
         .maybeSingle(),
       supabase
@@ -84,6 +84,19 @@ module.exports = async function handler(req, res) {
         .eq("owner_id", userId)
         .order("created_at", { ascending: false })
         .limit(35),
+      supabase
+        .from("mgmt_visitors")
+        .select("billing_month, visit_status, room_required")
+        .eq("owner_id", userId),
+      supabase
+        .from("mgmt_staff_employees")
+        .select("employment_status, joining_date, leaving_date, current_salary")
+        .eq("owner_id", userId),
+      supabase
+        .from("mgmt_staff_payroll")
+        .select("final_salary, base_salary, payment_status")
+        .eq("owner_id", userId)
+        .eq("billing_month", month),
     ]);
 
     const firstError =
@@ -95,7 +108,10 @@ module.exports = async function handler(req, res) {
       paymentsRes.error ||
       paymentTrendRes.error ||
       backupsRes.error ||
-      notifRes.error;
+      notifRes.error ||
+      visitorsSummaryRes.error ||
+      staffEmpRes.error ||
+      staffPayRes.error;
 
     if (firstError) {
       return sendJson(res, 500, { error: firstError.message });
@@ -178,6 +194,33 @@ module.exports = async function handler(req, res) {
       view_url: `/api/file?path=${encodeURIComponent(b.storage_path)}`,
     }));
 
+    const vRows = visitorsSummaryRes.data || [];
+    const vMonthRows = vRows.filter((v) => v.billing_month === month);
+    const visitorSummary = {
+      totalAll: vRows.length,
+      monthCount: vMonthRows.length,
+      newCount: vMonthRows.filter((v) => v.visit_status === "New").length,
+      convertedCount: vMonthRows.filter((v) => v.visit_status === "Converted").length,
+    };
+
+    const [yStr, mStr] = month.split("-");
+    const lastDay = new Date(Date.UTC(Number(yStr), Number(mStr), 0)).getUTCDate();
+    const monthStart = `${yStr}-${mStr}-01`;
+    const monthEnd = `${yStr}-${mStr}-${String(lastDay).padStart(2, "0")}`;
+    const sEmps = (staffEmpRes.data || []).filter((e) => String(e.joining_date || "2026-12-01").slice(0, 10) <= monthEnd);
+    const sActive = sEmps.filter((e) => e.employment_status !== "Left" || (e.leaving_date && String(e.leaving_date).slice(0, 10) >= monthStart));
+    const sPays = staffPayRes.data || [];
+    const sEntered = sPays.filter((p) => p.base_salary !== null && p.base_salary !== undefined);
+    const staffSummary = {
+      totalEmployees: sEmps.length,
+      activeEmployees: sActive.length,
+      leftEmployees: sEmps.filter((e) => e.employment_status === "Left" && (!e.leaving_date || String(e.leaving_date).slice(0, 10) <= monthEnd)).length,
+      paidTotal: sEntered.filter((p) => p.payment_status === "Paid").reduce((a, p) => a + Number(p.final_salary || 0), 0),
+      payrollTotal: sEntered.reduce((a, p) => a + Number(p.final_salary || 0), 0),
+      rosterSalaryTotal: sActive.reduce((a, e) => a + Number(e.current_salary || 0), 0),
+      hasPayrollEntries: sEntered.length > 0,
+    };
+
     return sendJson(res, 200, {
       ok: true,
       role: session.role,
@@ -203,6 +246,8 @@ module.exports = async function handler(req, res) {
       paymentTrends: Object.values(paymentMonthlyMap),
       backups,
       notifications: notifRes.data || [],
+      visitorSummary,
+      staffSummary,
     });
   } catch (err) {
     return sendJson(res, 500, { error: err?.message || "Failed to load dashboard." });

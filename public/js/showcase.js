@@ -125,7 +125,7 @@ window.AppShowcase = {
     const pdfCount = filtered.filter((x) => x.media_type === "pdf").length;
 
     container.innerHTML = `
-      <!-- Header Strip -->
+      <!-- Header Strip (Title & Actions Only) -->
       <div class="glass-card p-3 mb-3">
         <div class="d-flex align-items-center justify-content-between gap-2 flex-wrap">
           <div class="d-flex align-items-center gap-2 flex-wrap">
@@ -156,37 +156,6 @@ window.AppShowcase = {
             }
           </div>
         </div>
-
-        <!-- 4 Main Period Filter Tabs: Daily | Weekly | Monthly | All of Selected Month -->
-        <div class="d-flex align-items-center justify-content-between gap-2 flex-wrap mt-3 pt-2 border-top border-secondary-subtle">
-          <div class="view-mode-switch flex-wrap">
-            ${[
-              ["daily", `Daily (${dailyCount})`],
-              ["weekly", `Weekly (${weeklyCount})`],
-              ["monthly", `Monthly (${monthlyCount})`],
-              ["all", `All of Month (${baseList.length})`],
-            ]
-              .map(
-                ([val, lbl]) => `
-              <button type="button" class="view-mode-btn sc-period-tab ${f.periodType === val ? "active" : ""}" data-period="${val}">
-                ${lbl}
-              </button>
-            `
-              )
-              .join("")}
-          </div>
-
-          ${
-            isAdmin
-              ? `<div class="form-check form-switch mb-0">
-                  <input class="form-check-input" type="checkbox" id="scIncludePortalSwitch" ${f.includePortal ? "checked" : ""} />
-                  <label class="form-check-label small fw-semibold" style="font-size:11px;" for="scIncludePortalSwitch">
-                    Include Auto-Generated PDFs &amp; Bills
-                  </label>
-                </div>`
-              : ""
-          }
-        </div>
       </div>
 
       <!-- Summary KPIs -->
@@ -213,17 +182,54 @@ window.AppShowcase = {
         </div>
       </div>
 
-      <!-- Single Unified Filter Bar (Uses Header Month Selector — No Repeat Filters!) -->
+      <!-- Single Unified Filter & Period Bar (All Filters in One Clean Card — Uses Header Month Selector) -->
       <div class="glass-card p-3 mb-3">
-        <div class="row g-2 align-items-center">
-          <div class="col-12 col-sm-6 col-lg-3">
+        <div class="d-flex align-items-center justify-content-between gap-2 flex-wrap pb-2 mb-2 border-bottom border-secondary-subtle">
+          <div class="view-mode-switch flex-wrap">
+            ${[
+              ["daily", `Daily (${dailyCount})`],
+              ["weekly", `Weekly (${weeklyCount})`],
+              ["monthly", `Monthly (${monthlyCount})`],
+              ["all", `All of Month (${baseList.length})`],
+            ]
+              .map(
+                ([val, lbl]) => `
+              <button type="button" class="view-mode-btn sc-period-tab ${f.periodType === val ? "active" : ""}" data-period="${val}">
+                ${lbl}
+              </button>
+            `
+              )
+              .join("")}
+          </div>
+
+          <div class="d-flex align-items-center gap-2 flex-wrap">
+            ${
+              isAdmin
+                ? `<div class="form-check form-switch mb-0">
+                    <input class="form-check-input" type="checkbox" id="scIncludePortalSwitch" ${f.includePortal ? "checked" : ""} />
+                    <label class="form-check-label small fw-semibold" style="font-size:11px;" for="scIncludePortalSwitch">
+                      Include Auto PDFs
+                    </label>
+                  </div>`
+                : ""
+            }
+            <button type="button" id="scResetFiltersBtn" class="btn btn-glass-soft btn-sm py-1 px-2" style="font-size:11px;" title="Reset All Filters">
+              <i class="bi bi-arrow-counterclockwise me-1"></i>Reset
+            </button>
+          </div>
+        </div>
+
+        <div class="showcase-filter-grid">
+          <div class="showcase-filter-span2">
+            <label class="form-label mb-1 text-secondary fw-semibold" style="font-size:10.5px;" for="scSearchInput">Search</label>
             <div class="input-group input-group-sm">
               <span class="input-group-text glass-input border-end-0"><i class="bi bi-search"></i></span>
               <input type="text" id="scSearchInput" class="form-control glass-input border-start-0" value="${window.AppUtils.escapeHtml(f.search || "")}" placeholder="Search title, notes..." />
             </div>
           </div>
 
-          <div class="col-6 col-sm-3 col-lg-2">
+          <div>
+            <label class="form-label mb-1 text-secondary fw-semibold" style="font-size:10.5px;" for="scWeekSelect">Week Wise</label>
             <select id="scWeekSelect" class="form-select form-select-sm glass-input">
               <option value="all" ${f.weekNumber === "all" ? "selected" : ""}>All Weeks</option>
               <option value="1" ${String(f.weekNumber) === "1" ? "selected" : ""}>Week 1 (1–7)</option>
@@ -233,11 +239,13 @@ window.AppShowcase = {
             </select>
           </div>
 
-          <div class="col-6 col-sm-3 col-lg-2">
+          <div>
+            <label class="form-label mb-1 text-secondary fw-semibold" style="font-size:10.5px;" for="scDateFilter">Exact Date (Daily)</label>
             <input type="date" id="scDateFilter" class="form-control form-control-sm glass-input" value="${window.AppUtils.escapeHtml(f.entryDate || "")}" title="Filter exact Daily date" />
           </div>
 
-          <div class="col-6 col-sm-6 col-lg-2">
+          <div>
+            <label class="form-label mb-1 text-secondary fw-semibold" style="font-size:10.5px;" for="scMediaFilter">Media Type</label>
             <select id="scMediaFilter" class="form-select form-select-sm glass-input">
               <option value="all" ${f.mediaType === "all" ? "selected" : ""}>Photos &amp; PDFs</option>
               <option value="image" ${f.mediaType === "image" ? "selected" : ""}>Photos Only</option>
@@ -245,19 +253,14 @@ window.AppShowcase = {
             </select>
           </div>
 
-          <div class="col-6 col-sm-6 col-lg-2">
+          <div class="showcase-filter-span2">
+            <label class="form-label mb-1 text-secondary fw-semibold" style="font-size:10.5px;" for="scCategorySelect">Category</label>
             <select id="scCategorySelect" class="form-select form-select-sm glass-input">
               <option value="all" ${f.category === "all" ? "selected" : ""}>All Categories</option>
               ${this.CATEGORIES.map(
                 (cat) => `<option value="${window.AppUtils.escapeHtml(cat)}" ${f.category === cat ? "selected" : ""}>${window.AppUtils.escapeHtml(cat)}</option>`
               ).join("")}
             </select>
-          </div>
-
-          <div class="col-12 col-lg-1 text-end">
-            <button type="button" id="scResetFiltersBtn" class="btn btn-glass-soft btn-sm w-100 py-1 px-2" style="font-size:11px;" title="Reset Filters">
-              Reset
-            </button>
           </div>
         </div>
       </div>

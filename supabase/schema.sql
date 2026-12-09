@@ -21,6 +21,9 @@ create table if not exists public.mgmt_settings (
   payment_columns jsonb default null,
   payment_due_day integer not null default 5,
   payment_penalty_per_day numeric(10,2) not null default 100,
+  visitor_webhook_secret text not null default '',
+  visitor_sheet_csv_url text not null default '',
+  visitor_form_url text not null default 'https://forms.gle/sQusQkz8KfgMtGpJ9',
   ai_provider text not null default 'auto',
   ai_api_key text not null default '',
   ai_model text not null default 'gemini-2.5-flash',
@@ -190,4 +193,79 @@ create table if not exists public.mgmt_showcase_items (
   storage_path text not null,
   size_bytes bigint not null default 0,
   created_at timestamptz not null default now()
+);
+
+create table if not exists public.mgmt_visitors (
+  id bigint generated always as identity primary key,
+  owner_id uuid not null references auth.users(id) on delete cascade,
+  billing_month text not null check (billing_month ~ '^\d{4}-\d{2}$'),
+  visit_timestamp timestamptz not null default now(),
+  full_name text not null,
+  mobile_number text not null default '',
+  room_required text not null default 'Two sharing',
+  referral_source text not null default 'Google',
+  visit_status text not null default 'New' check (visit_status in ('New', 'Contacted', 'Visited', 'Converted', 'Closed')),
+  source text not null default 'manual' check (source in ('google_form', 'google_sheet', 'manual')),
+  external_key text not null default '',
+  notes text not null default '',
+  converted_profile_id bigint references public.mgmt_profiles(id) on delete set null,
+  is_favorite boolean not null default false,
+  raw_payload jsonb not null default '{}'::jsonb,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create table if not exists public.mgmt_staff_employees (
+  id bigint generated always as identity primary key,
+  owner_id uuid not null references auth.users(id) on delete cascade,
+  emp_code text not null,
+  full_name text not null,
+  role text not null default 'Staff',
+  mobile_number text not null default '',
+  joining_date date not null default current_date,
+  leaving_date date,
+  employment_status text not null default 'Active' check (employment_status in ('Active', 'Left')),
+  current_salary numeric(12,2) not null default 0 check (current_salary >= 0),
+  notes text not null default '',
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  unique (owner_id, emp_code)
+);
+
+create table if not exists public.mgmt_staff_salary_changes (
+  id bigint generated always as identity primary key,
+  owner_id uuid not null references auth.users(id) on delete cascade,
+  employee_id bigint not null references public.mgmt_staff_employees(id) on delete cascade,
+  effective_from date not null default current_date,
+  billing_month text not null check (billing_month ~ '^\d{4}-\d{2}$'),
+  emp_code text not null,
+  full_name text not null,
+  role text not null default '',
+  previous_salary numeric(12,2),
+  new_salary numeric(12,2) not null check (new_salary >= 0),
+  change_amount numeric(12,2),
+  change_percent numeric(8,4),
+  reason text not null default 'Salary revision',
+  approved_by text not null default 'Owner',
+  created_at timestamptz not null default now()
+);
+
+create table if not exists public.mgmt_staff_payroll (
+  id bigint generated always as identity primary key,
+  owner_id uuid not null references auth.users(id) on delete cascade,
+  employee_id bigint not null references public.mgmt_staff_employees(id) on delete cascade,
+  billing_month text not null check (billing_month ~ '^\d{4}-\d{2}$'),
+  payroll_month_date date,
+  emp_code text not null,
+  full_name text not null,
+  role text not null default '',
+  base_salary numeric(12,2) check (base_salary is null or base_salary >= 0),
+  extra_payment numeric(12,2) check (extra_payment is null or extra_payment >= 0),
+  deduction numeric(12,2) check (deduction is null or deduction >= 0),
+  final_salary numeric(12,2) check (final_salary is null or final_salary >= 0),
+  payment_status text not null default 'Pending Entry' check (payment_status in ('Pending Entry', 'Not Paid', 'Paid')),
+  payment_date date,
+  notes text not null default '',
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
 );

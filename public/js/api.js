@@ -14,6 +14,8 @@ window.AppState = {
   showExpenseCharts: false, // Hidden by default; toggled by clicking Charts button in Expenses
   paymentViewMode: "cards", // "cards" | "table"
   showPaymentCharts: false, // Hidden by default; toggled by clicking the Charts button
+  showVisitorCharts: false,
+  showStaffCharts: false,
   vaultShowLimit: 5, // Show 5 PDF backups at a time with "Show More"
   expenseVaultLimit: 5,
   paymentVaultLimit: 5,
@@ -43,6 +45,8 @@ window.AppState = {
   paymentTrends: [],
   backups: [],
   notifications: [],
+  visitorSummary: { totalAll: 0, monthCount: 0, newCount: 0, convertedCount: 0 },
+  staffSummary: { totalEmployees: 0, activeEmployees: 0, leftEmployees: 0, paidTotal: 0, payrollTotal: 0, rosterSalaryTotal: 0, hasPayrollEntries: false },
   filters: {
     search: "",
     residentType: "all",
@@ -81,6 +85,23 @@ window.AppState = {
     category: "all",
     search: "",
     includePortal: false,
+  },
+  visitorFilters: {
+    scope: "all", // "all" | "month"
+    search: "",
+    status: "all",
+    roomRequired: "all",
+    referralSource: "all",
+    sortBy: "newest",
+    favoritesOnly: false,
+  },
+  staffFilters: {
+    subTab: "payroll", // "payroll" | "roster" | "changes" | "compare"
+    search: "",
+    paymentStatus: "all",
+    role: "all",
+    empStatus: "all",
+    changeFilter: "all",
   },
 };
 

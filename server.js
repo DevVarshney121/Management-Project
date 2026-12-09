@@ -25,6 +25,8 @@ const API_ROUTES = {
   "backup-full": require("./api/backup-full"),
   "restore-full": require("./api/restore-full"),
   "google-sync": require("./api/google-sync"),
+  "visitors": require("./api/visitors"),
+  "staff": require("./api/staff"),
   "file": require("./api/file"),
   "notifications": require("./api/notifications"),
   "settings": require("./api/settings"),

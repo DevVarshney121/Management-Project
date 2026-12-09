@@ -17,7 +17,7 @@ module.exports = async function handler(req, res) {
       const { supabase, userId } = await signInStatelessAdmin();
       const { data, error } = await supabase
         .from("mgmt_settings")
-        .select("id, pg_name, owner_phone, client_phone, whatsapp_mode, google_backup_webhook, brevo_api_key, mail_from_email, expense_columns, expense_owners, payment_columns, payment_due_day, payment_penalty_per_day, ai_provider, ai_api_key, ai_model, ai_storage_retention, updated_at")
+        .select("id, pg_name, owner_phone, client_phone, whatsapp_mode, google_backup_webhook, brevo_api_key, mail_from_email, expense_columns, expense_owners, payment_columns, payment_due_day, payment_penalty_per_day, visitor_sheet_csv_url, visitor_form_url, visitor_webhook_secret, ai_provider, ai_api_key, ai_model, ai_storage_retention, updated_at")
         .eq("owner_id", userId)
         .maybeSingle();
 
@@ -63,6 +63,13 @@ module.exports = async function handler(req, res) {
           return sendJson(res, 400, { error: "Google Backup Webhook must start with https://" });
         }
         updates.google_backup_webhook = hook;
+      }
+      if (body.visitor_sheet_csv_url !== undefined) {
+        const csvUrl = String(body.visitor_sheet_csv_url || "").trim();
+        if (csvUrl && !/^https:\/\//i.test(csvUrl)) {
+          return sendJson(res, 400, { error: "Visitor Sheet CSV URL must start with https://" });
+        }
+        updates.visitor_sheet_csv_url = csvUrl;
       }
       if (body.brevo_api_key !== undefined) {
         const key = String(body.brevo_api_key || "").trim();
@@ -200,7 +207,7 @@ module.exports = async function handler(req, res) {
         .from("mgmt_settings")
         .update(updates)
         .eq("owner_id", userId)
-        .select("id, pg_name, owner_phone, client_phone, whatsapp_mode, google_backup_webhook, brevo_api_key, mail_from_email, expense_columns, expense_owners, payment_columns, payment_due_day, payment_penalty_per_day, ai_provider, ai_api_key, ai_model, ai_storage_retention, updated_at")
+        .select("id, pg_name, owner_phone, client_phone, whatsapp_mode, google_backup_webhook, brevo_api_key, mail_from_email, expense_columns, expense_owners, payment_columns, payment_due_day, payment_penalty_per_day, visitor_sheet_csv_url, visitor_form_url, visitor_webhook_secret, ai_provider, ai_api_key, ai_model, ai_storage_retention, updated_at")
         .single();
 
       if (error) return sendJson(res, 500, { error: error.message });

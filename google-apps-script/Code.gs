@@ -190,3 +190,38 @@ function doPost(e) {
       .setMimeType(ContentService.MimeType.JSON);
   }
 }
+
+/**
+ * OPTIONAL: REAL-TIME VISITOR ENQUIRY GOOGLE FORM TRIGGER
+ * Attach this function to "On form submit" inside the Visitor Form's
+ * linked Google Sheet (or Form Script Editor) using the webhook URL shown inside
+ * Management Portal -> More -> Visitor Enquiries -> Google Form Setup.
+ */
+function onVisitorFormSubmit(e) {
+  var webhookUrl = "PASTE_VISITOR_WEBHOOK_URL_FROM_PORTAL";
+  var named = (e && e.namedValues) ? e.namedValues : {};
+  var formResp = (e && e.response && e.response.getItemResponses) ? e.response : null;
+
+  var payload = {
+    source: "google_form",
+    response_id: formResp ? String(formResp.getId()) : "",
+    timestamp: new Date().toISOString(),
+    namedValues: named
+  };
+
+  if (formResp) {
+    var items = formResp.getItemResponses();
+    for (var i = 0; i < items.length; i++) {
+      var title = String(items[i].getItem().getTitle() || "").trim();
+      var ans = items[i].getResponse();
+      payload.namedValues[title] = Array.isArray(ans) ? ans : [String(ans || "")];
+    }
+  }
+
+  UrlFetchApp.fetch(webhookUrl, {
+    method: "post",
+    contentType: "application/json",
+    payload: JSON.stringify(payload),
+    muteHttpExceptions: true
+  });
+}
