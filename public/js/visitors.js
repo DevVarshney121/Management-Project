@@ -7,6 +7,7 @@ window.AppVisitors = {
   summary: { total: 0, byRoom: {}, byReferral: {}, byStatus: {} },
   totalAllMonths: 0,
   setupInfo: null,
+  sheetSyncStatus: null,
   formUrl: "https://forms.gle/sQusQkz8KfgMtGpJ9",
   loading: false,
   charts: {},
@@ -26,6 +27,7 @@ window.AppVisitors = {
       this.summary = res.summary || { total: 0, byRoom: {}, byReferral: {}, byStatus: {} };
       this.totalAllMonths = Number(res.totalAllMonths || this.visitors.length || 0);
       this.setupInfo = res.setupInfo || null;
+      this.sheetSyncStatus = res.sheetSyncStatus || null;
       this.formUrl = res.formUrl || this.formUrl;
       window.AppState.visitorSummary = {
         totalAll: this.totalAllMonths,
@@ -154,6 +156,26 @@ window.AppVisitors = {
           </div>
         </div>
       </div>
+
+      ${
+        isAdmin && this.sheetSyncStatus?.configured && this.sheetSyncStatus?.needsSharePermission
+          ? `<div class="glass-inset p-2 px-3 mb-3 d-flex align-items-center justify-content-between gap-2 flex-wrap" style="border-left:3px solid #d97706;">
+              <div class="small" style="font-size:11.5px;">
+                <strong style="color:#b45309;"><i class="bi bi-lock-fill me-1"></i>Google Sheet Linked (Private Lock On):</strong>
+                <span class="text-secondary">Open your Visitor Google Sheet -> click <strong>Share -> Anyone with the link (Viewer)</strong> once so future form entries sync automatically on Refresh!</span>
+              </div>
+              <a href="https://docs.google.com/spreadsheets/d/1rfsn0opAu7LOUx29jpGI5nxiA8zqXt3L7fSLST2tiBY/edit?gid=1487696435" target="_blank" rel="noopener" class="btn btn-glass-soft btn-sm px-2 py-1" style="font-size:11px;">
+                Open Sheet
+              </a>
+            </div>`
+          : isAdmin && this.sheetSyncStatus?.configured && this.sheetSyncStatus?.ok
+          ? `<div class="glass-inset p-2 px-3 mb-3 d-flex align-items-center justify-content-between gap-2 flex-wrap" style="border-left:3px solid #0f8a5f;">
+              <div class="small text-accent fw-semibold" style="font-size:11.5px;">
+                <i class="bi bi-check-circle-fill me-1"></i>Live Google Sheet Auto-Sync Connected${this.sheetSyncStatus.imported > 0 ? ` (+${this.sheetSyncStatus.imported} synced just now)` : ""}
+              </div>
+            </div>`
+          : ""
+      }
 
       <!-- KPIs -->
       <div class="kpi-grid mb-3">
@@ -666,12 +688,12 @@ window.AppVisitors = {
         </div>
 
         <div class="glass-card p-3">
-          <div class="fw-bold mb-1"><i class="bi bi-file-earmark-spreadsheet-fill text-primary me-1"></i>Option B: Sync From Published Google Sheet CSV</div>
+          <div class="fw-bold mb-1"><i class="bi bi-file-earmark-spreadsheet-fill text-primary me-1"></i>Option B: Auto-Sync Directly From Google Sheet Link</div>
           <div class="text-secondary mb-2" style="font-size:11px;">
-            In Google Form Response Sheet: <strong>File -> Share -> Publish to web -> CSV</strong>, paste link below to pull past &amp; new responses anytime.
+            Open your Visitor Google Sheet -> click <strong>Share -> Anyone with the link (Viewer)</strong>, then paste the Sheet URL (normal <code>/edit</code> link works automatically!).
           </div>
           <div class="input-group input-group-sm mb-2">
-            <input type="url" id="visSheetCsvInput" class="form-control glass-input" value="${window.AppUtils.escapeHtml(sheetCsvUrl)}" placeholder="https://docs.google.com/spreadsheets/d/e/.../pub?output=csv" />
+            <input type="url" id="visSheetCsvInput" class="form-control glass-input" value="${window.AppUtils.escapeHtml(sheetCsvUrl)}" placeholder="https://docs.google.com/spreadsheets/d/.../edit?gid=..." />
             <button type="button" id="visSyncCsvBtn" class="btn btn-glass-dark">Save &amp; Sync CSV</button>
           </div>
         </div>

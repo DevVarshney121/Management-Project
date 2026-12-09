@@ -4,6 +4,8 @@ const { cleanPhoneNumber, requireAuth } = require("../lib/auth");
 const { signInStatelessAdmin } = require("../lib/supabase");
 
 const DEFAULT_FORM_URL = "https://forms.gle/sQusQkz8KfgMtGpJ9";
+const DEFAULT_SHEET_EXPORT_URL =
+  "https://docs.google.com/spreadsheets/d/1rfsn0opAu7LOUx29jpGI5nxiA8zqXt3L7fSLST2tiBY/export?format=csv&gid=1487696435";
 const ALLOWED_STATUS = new Set(["New", "Contacted", "Visited", "Converted", "Closed"]);
 const ROOM_OPTIONS = ["One sharing", "Two sharing", "Three sharing", "Four sharing"];
 const REFERRAL_OPTIONS = ["Friend/Reference", "Google Map", "Instagram", "Google"];
@@ -21,6 +23,21 @@ function monthFromTimestamp(tsRaw) {
   if (ym < "2026-12") return "2026-12";
   if (ym > "2027-12") return "2027-12";
   return ym;
+}
+
+function parseSheetTimestampToIso(tsRaw) {
+  const raw = String(tsRaw || "").trim();
+  if (!raw) return new Date().toISOString();
+  // Match Google Forms US format: M/D/YYYY H:MM:SS (e.g. "12/9/2026 17:35:45" or "11/28/2026 18:12:48")
+  const mdy = raw.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})(?:\s+(\d{1,2}):(\d{2})(?::(\d{2}))?)?$/);
+  if (mdy) {
+    const [, mm, dd, yyyy, hh = "0", mi = "0", ss = "0"] = mdy;
+    const isoLocal = `${yyyy}-${mm.padStart(2, "0")}-${dd.padStart(2, "0")}T${hh.padStart(2, "0")}:${mi.padStart(2, "0")}:${ss.padStart(2, "0")}+05:30`;
+    const parsed = new Date(isoLocal);
+    if (!Number.isNaN(parsed.getTime())) return parsed.toISOString();
+  }
+  const fallback = new Date(raw);
+  return Number.isNaN(fallback.getTime()) ? new Date().toISOString() : fallback.toISOString();
 }
 
 function timingSafeMatch(expected, provided) {
@@ -50,6 +67,73 @@ function normalizeReferralSource(raw) {
   if (low.includes("insta")) return "Instagram";
   if (low.includes("google")) return "Google";
   return s.slice(0, 60);
+}
+
+function inferStatusFromResponse(discussion, response) {
+  const combined = `${discussion || ""} ${response || ""}`.toLowerCase();
+  if (!combined.trim()) return "New";
+  if (
+    combined.includes("already shifted") ||
+    combined.includes("taken the") ||
+    combined.includes("other pg") ||
+    combined.includes("not interested") ||
+    combined.includes("cancelled")
+  ) {
+    return "Closed";
+  }
+  if (combined.includes("booked") || combined.includes("confirmed") || combined.includes("joined")) {
+    return "Converted";
+  }
+  if (combined.includes("visited")) {
+    return "Visited";
+  }
+  if (combined.includes("waiting for response") || combined.includes("shared all details") || combined.includes("called")) {
+    return "Contacted";
+  }
+  return "New";
+}
+
+function formatVisitorNotes(discussion, response, fallbackNotes = "") {
+  const parts = [];
+  if (discussion && String(discussion).trim()) parts.push(`Discussion: ${String(discussion).trim()}`);
+  if (response && String(response).trim()) parts.push(`Response: ${String(response).trim()}`);
+  if (!parts.length && fallbackNotes) parts.push(String(fallbackNotes).trim());
+  return parts.join(" • ").slice(0, 500);
+}
+
+function dedupeSignature(fullName, mobile) {
+  const name = String(fullName || "").trim().toLowerCase().replace(/\s+/g, " ");
+  const digits = String(mobile || "").replace(/\D+/g, "").slice(-10);
+  return `${name}|${digits}`;
+}
+
+function normalizeGoogleSheetCsvUrl(rawUrl) {
+  const uStr = String(rawUrl || "").trim();
+  if (!uStr) return "";
+  try {
+    const u = new URL(uStr);
+    if (!u.hostname.includes("docs.google.com")) return uStr;
+    if (u.pathname.includes("/pub")) {
+      u.searchParams.set("output", "csv");
+      return u.toString();
+    }
+    const idMatch = u.pathname.match(/\/spreadsheets\/d\/([a-zA-Z0-9_-]+)/);
+    if (!idMatch) return uStr;
+    const sheetId = idMatch[1];
+    let gid = u.searchParams.get("gid") || "";
+    if (!gid && u.hash) {
+      const hm = u.hash.match(/gid=(\d+)/);
+      if (hm) gid = hm[1];
+    }
+    const out = new URL(`https://docs.google.com/spreadsheets/d/${sheetId}/export`);
+    out.searchParams.set("format", "csv");
+    if (gid) out.searchParams.set("gid", gid);
+    const rk = u.searchParams.get("resourcekey");
+    if (rk) out.searchParams.set("resourcekey", rk);
+    return out.toString();
+  } catch {
+    return uStr;
+  }
 }
 
 function extractFieldFromNamedValues(namedValues, candidates) {
@@ -99,14 +183,26 @@ function parseFormSubmissionPayload(body) {
       "Google"
   );
 
+  const discussion = String(
+    body.discussion_notes ||
+      body["Discussion Notes"] ||
+      extractFieldFromNamedValues(nv, ["discussion"]) ||
+      ""
+  ).trim();
+  const response = String(
+    body.visitor_response ||
+      body["Visitor Response"] ||
+      extractFieldFromNamedValues(nv, ["visitor response", "response"]) ||
+      ""
+  ).trim();
+
   const visitTsRaw =
     body.visit_timestamp ||
     body.timestamp ||
     body.Timestamp ||
     extractFieldFromNamedValues(nv, ["timestamp"]) ||
     new Date().toISOString();
-  const parsedTs = new Date(visitTsRaw);
-  const visitTimestamp = Number.isNaN(parsedTs.getTime()) ? new Date().toISOString() : parsedTs.toISOString();
+  const visitTimestamp = parseSheetTimestampToIso(visitTsRaw);
 
   const billingMonth = clampBillingMonth(
     body.billing_month || monthFromTimestamp(visitTimestamp),
@@ -119,7 +215,7 @@ function parseFormSubmissionPayload(body) {
     ? `gform_${responseId}`
     : `gf_${crypto
         .createHash("sha256")
-        .update(`${fullName.toLowerCase()}|${mobile}|${visitTimestamp.slice(0, 16)}`)
+        .update(`${fullName.toLowerCase()}|${mobile.slice(-10)}`)
         .digest("hex")
         .slice(0, 24)}`;
 
@@ -128,10 +224,11 @@ function parseFormSubmissionPayload(body) {
     mobile_number: mobile,
     room_required: roomRequired,
     referral_source: referralSource,
+    visit_status: inferStatusFromResponse(discussion, response),
     visit_timestamp: visitTimestamp,
     billing_month: billingMonth,
     external_key: externalKey,
-    notes: String(body.notes || "").trim().slice(0, 500),
+    notes: formatVisitorNotes(discussion, response, body.notes),
   };
 }
 
@@ -177,11 +274,178 @@ function parseCsvRows(csvText) {
   return rows;
 }
 
+async function syncVisitorSheetForOwner(supabase, userId, rawSheetUrl) {
+  const csvUrl = normalizeGoogleSheetCsvUrl(rawSheetUrl);
+  if (!csvUrl || !/^https:\/\//i.test(csvUrl)) {
+    return { configured: false, ok: false, needsSharePermission: false, imported: 0, updated: 0, message: "" };
+  }
+
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 3500);
+    const csvResp = await fetch(csvUrl, { redirect: "follow", signal: controller.signal });
+    clearTimeout(timer);
+
+    if (csvResp.status === 401 || csvResp.status === 403) {
+      return {
+        configured: true,
+        ok: false,
+        needsSharePermission: true,
+        imported: 0,
+        updated: 0,
+        message: "Google Sheet is currently Restricted (Private). Click Share -> 'Anyone with the link (Viewer)' once inside your Google Sheet so new entries auto-sync automatically.",
+      };
+    }
+
+    const csvText = await csvResp.text();
+    if (!csvResp.ok || csvText.trim().startsWith("<!DOCTYPE") || csvText.trim().startsWith("<html")) {
+      return {
+        configured: true,
+        ok: false,
+        needsSharePermission: true,
+        imported: 0,
+        updated: 0,
+        message: "Google Sheet returned a sign-in page instead of CSV. Change Sheet Share setting to 'Anyone with the link -> Viewer' (or use Apps Script trigger).",
+      };
+    }
+
+    const matrix = parseCsvRows(csvText);
+    if (matrix.length < 2) {
+      return { configured: true, ok: true, needsSharePermission: false, imported: 0, updated: 0, message: "Sheet connected (0 rows)." };
+    }
+
+    const headers = matrix[0].map((h) => String(h || "").trim().toLowerCase());
+    const findCol = (pats) => headers.findIndex((h) => pats.some((p) => h === p || h.includes(p)));
+    const tsIdx = findCol(["timestamp", "date"]);
+    const nameIdx = findCol(["full name", "name"]);
+    const mobIdx = findCol(["mobile", "phone", "number"]);
+    const roomIdx = findCol(["room required", "room", "sharing"]);
+    const refIdx = findCol(["how did you hear", "hear about", "source", "referral"]);
+    const discIdx = findCol(["discussion", "discussion notes"]);
+    const respIdx = findCol(["visitor response", "response"]);
+
+    if (nameIdx === -1) {
+      return {
+        configured: true,
+        ok: false,
+        needsSharePermission: false,
+        imported: 0,
+        updated: 0,
+        message: "Could not find a 'Full Name' column in Google Sheet CSV.",
+      };
+    }
+
+    const { data: existingAll } = await supabase
+      .from("mgmt_visitors")
+      .select("id, full_name, mobile_number, external_key, notes, visit_status")
+      .eq("owner_id", userId);
+
+    const byExtKey = new Map();
+    const bySig = new Map();
+    for (const ex of existingAll || []) {
+      if (ex.external_key) byExtKey.set(ex.external_key, ex);
+      bySig.set(dedupeSignature(ex.full_name, ex.mobile_number), ex);
+    }
+
+    const freshRows = [];
+    let updatedCount = 0;
+
+    for (let r = 1; r < matrix.length; r += 1) {
+      const line = matrix[r];
+      const fullName = String(line[nameIdx] || "").trim();
+      if (!fullName) continue;
+
+      const tsRaw = tsIdx >= 0 ? String(line[tsIdx] || "").trim() : "";
+      const visitTimestamp = parseSheetTimestampToIso(tsRaw);
+      const mobileRaw = mobIdx >= 0 ? String(line[mobIdx] || "").trim() : "";
+      const mobile = cleanPhoneNumber(mobileRaw) || mobileRaw.slice(0, 20);
+      const roomRequired = normalizeRoomChoice(roomIdx >= 0 ? line[roomIdx] : "Two sharing");
+      const referralSource = normalizeReferralSource(refIdx >= 0 ? line[refIdx] : "Google");
+      const discussion = discIdx >= 0 ? String(line[discIdx] || "").trim() : "";
+      const response = respIdx >= 0 ? String(line[respIdx] || "").trim() : "";
+      const notes = formatVisitorNotes(discussion, response);
+      const inferredStatus = inferStatusFromResponse(discussion, response);
+      const billingMonth = monthFromTimestamp(visitTimestamp);
+      const sig = dedupeSignature(fullName, mobile);
+      const externalKey = `gsheet_${crypto.createHash("sha256").update(sig).digest("hex").slice(0, 24)}`;
+
+      const existing = byExtKey.get(externalKey) || bySig.get(sig);
+      if (existing) {
+        // Update missing notes or keep existing synced smoothly
+        if (notes && !existing.notes) {
+          await supabase
+            .from("mgmt_visitors")
+            .update({
+              notes,
+              visit_status: existing.visit_status === "New" && inferredStatus !== "New" ? inferredStatus : existing.visit_status,
+              updated_at: new Date().toISOString(),
+            })
+            .eq("owner_id", userId)
+            .eq("id", existing.id);
+          updatedCount += 1;
+        }
+        continue;
+      }
+
+      const newObj = {
+        owner_id: userId,
+        billing_month: billingMonth,
+        visit_timestamp: visitTimestamp,
+        full_name: fullName,
+        mobile_number: mobile,
+        room_required: roomRequired,
+        referral_source: referralSource,
+        visit_status: inferredStatus,
+        source: "google_sheet",
+        external_key: externalKey,
+        notes,
+        raw_payload: { discussionNotes: discussion, visitorResponse: response },
+      };
+      byExtKey.set(externalKey, newObj);
+      bySig.set(sig, newObj);
+      freshRows.push(newObj);
+    }
+
+    if (freshRows.length > 0) {
+      const { error: batchErr } = await supabase.from("mgmt_visitors").insert(freshRows);
+      if (batchErr) {
+        return { configured: true, ok: false, needsSharePermission: false, imported: 0, updated: updatedCount, message: batchErr.message };
+      }
+      await supabase.from("mgmt_notifications").insert({
+        owner_id: userId,
+        billing_month: freshRows[0].billing_month,
+        title: `Synced ${freshRows.length} Visitor${freshRows.length === 1 ? "" : "s"} from Google Sheet`,
+        message: freshRows.slice(0, 3).map((x) => `${x.full_name} (${x.room_required})`).join(", "),
+        category: "system",
+        is_read: false,
+      });
+    }
+
+    return {
+      configured: true,
+      ok: true,
+      needsSharePermission: false,
+      imported: freshRows.length,
+      updated: updatedCount,
+      message: "Live Google Sheet Sync Active",
+    };
+  } catch (err) {
+    return {
+      configured: true,
+      ok: false,
+      needsSharePermission: false,
+      imported: 0,
+      updated: 0,
+      message: err?.name === "AbortError" ? "Sheet sync timed out; try Refresh." : err?.message || "Sheet sync error.",
+    };
+  }
+}
+
 function buildAppsScriptTemplate(webhookUrl) {
   return `/**
  * Google Form Live Sync for "The Elight Stay - Visitor Form"
- * Paste into Google Form -> 3 dots -> Script editor (OR linked Response Sheet -> Extensions -> Apps Script)
- * Trigger: From form/spreadsheet -> On form submit -> Run "onVisitorFormSubmit"
+ * Open Visitor Form Sheet -> Extensions -> Apps Script -> Paste & Save
+ * Trigger: From spreadsheet -> On form submit -> Run "onVisitorFormSubmit"
  */
 function onVisitorFormSubmit(e) {
   var webhookUrl = "${webhookUrl}";
@@ -221,7 +485,7 @@ function getBaseOrigin(req) {
 
 /**
  * /api/visitors
- * GET    -> Visitors list & breakdowns + (Admin only) webhook/sheet sync setup
+ * GET    -> Auto-syncs linked Google Sheet (if accessible) + returns Visitors list & breakdowns
  * POST   -> External Google Form webhook (token-authenticated) OR Admin manual add / CSV sync
  * PATCH  -> Admin updates status/notes/favorite or converts visitor into active PG profile
  * DELETE -> Admin removes visitor record
@@ -231,8 +495,7 @@ module.exports = async function handler(req, res) {
     const query = getQuery(req);
 
     // -------------------------------------------------------------------------
-    // POST /api/visitors (Check Webhook Token first so Google Form triggers work
-    // seamlessly without browser cookies, else require Admin cookie session)
+    // POST /api/visitors
     // -------------------------------------------------------------------------
     if (req.method === "POST") {
       const body = await readJsonBody(req);
@@ -242,9 +505,9 @@ module.exports = async function handler(req, res) {
         body.webhookToken ||
         "";
 
-      const isWebhookAttempt = Boolean(tokenCandidate) || body.source === "google_form";
+      const isWebhookAttempt = Boolean(tokenCandidate);
 
-      if (isWebhookAttempt && tokenCandidate) {
+      if (isWebhookAttempt) {
         const { supabase, userId } = await signInStatelessAdmin();
         const { data: settings, error: setErr } = await supabase
           .from("mgmt_settings")
@@ -262,12 +525,17 @@ module.exports = async function handler(req, res) {
           return sendJson(res, 400, { error: "Visitor Full Name is required in Google Form payload." });
         }
 
-        const { data: existing } = await supabase
+        const { data: existingAll } = await supabase
           .from("mgmt_visitors")
           .select("*")
-          .eq("owner_id", userId)
-          .eq("external_key", parsed.external_key)
-          .maybeSingle();
+          .eq("owner_id", userId);
+
+        const sig = dedupeSignature(parsed.full_name, parsed.mobile_number);
+        const existing = (existingAll || []).find(
+          (x) =>
+            (parsed.external_key && x.external_key === parsed.external_key) ||
+            dedupeSignature(x.full_name, x.mobile_number) === sig
+        );
 
         if (existing) {
           return sendJson(res, 200, { ok: true, duplicate: true, visitor: existing });
@@ -283,7 +551,7 @@ module.exports = async function handler(req, res) {
             mobile_number: parsed.mobile_number,
             room_required: parsed.room_required,
             referral_source: parsed.referral_source,
-            visit_status: "New",
+            visit_status: parsed.visit_status,
             source: "google_form",
             external_key: parsed.external_key,
             notes: parsed.notes,
@@ -306,13 +574,11 @@ module.exports = async function handler(req, res) {
         return sendJson(res, 201, { ok: true, visitor: inserted });
       }
 
-      // Otherwise require Admin session
       const session = requireAuth(req, res, { adminOnly: true });
       if (!session) return;
 
       const { supabase, userId } = await signInStatelessAdmin();
 
-      // Action 1: Regenerate Webhook Secret
       if (body.action === "regenerate_token") {
         const newSecret = crypto.randomBytes(24).toString("hex");
         const { error: updErr } = await supabase
@@ -328,123 +594,38 @@ module.exports = async function handler(req, res) {
         });
       }
 
-      // Action 2: Save / Pull Google Sheet CSV URL
       if (body.action === "sync_sheet_csv") {
-        const csvUrlInput = String(body.csv_url || "").trim();
+        const csvUrlRaw = String(body.csv_url || "").trim();
         const { data: cfg } = await supabase
           .from("mgmt_settings")
           .select("visitor_sheet_csv_url")
           .eq("owner_id", userId)
           .maybeSingle();
 
-        const csvUrl = csvUrlInput || String(cfg?.visitor_sheet_csv_url || "").trim();
-        if (!csvUrl || !/^https:\/\//i.test(csvUrl)) {
-          return sendJson(res, 400, { error: "Please provide a valid published Google Sheet CSV URL starting with https://" });
+        const chosenUrl = normalizeGoogleSheetCsvUrl(csvUrlRaw || cfg?.visitor_sheet_csv_url || DEFAULT_SHEET_EXPORT_URL);
+        if (!chosenUrl || !/^https:\/\//i.test(chosenUrl)) {
+          return sendJson(res, 400, { error: "Please provide a valid Google Sheet link starting with https://" });
         }
 
-        if (csvUrlInput && csvUrlInput !== cfg?.visitor_sheet_csv_url) {
+        if (csvUrlRaw && chosenUrl !== cfg?.visitor_sheet_csv_url) {
           await supabase
             .from("mgmt_settings")
-            .update({ visitor_sheet_csv_url: csvUrlInput, updated_at: new Date().toISOString() })
+            .update({ visitor_sheet_csv_url: chosenUrl, updated_at: new Date().toISOString() })
             .eq("owner_id", userId);
         }
 
-        const csvResp = await fetch(csvUrl);
-        if (!csvResp.ok) {
-          return sendJson(res, 400, { error: `Failed to fetch Google Sheet CSV (HTTP ${csvResp.status}). Make sure the Sheet is published or set to "Anyone with link -> Viewer".` });
+        const syncRes = await syncVisitorSheetForOwner(supabase, userId, chosenUrl);
+        if (!syncRes.ok) {
+          return sendJson(res, 400, { error: syncRes.message || "Sheet sync failed.", needsSharePermission: syncRes.needsSharePermission });
         }
-        const csvText = await csvResp.text();
-        if (csvText.trim().startsWith("<!DOCTYPE") || csvText.trim().startsWith("<html")) {
-          return sendJson(res, 400, { error: "URL returned an HTML page instead of CSV. Use File -> Share -> Publish to web -> CSV format." });
-        }
-
-        const matrix = parseCsvRows(csvText);
-        if (matrix.length < 2) {
-          return sendJson(res, 200, { ok: true, imported: 0, skipped: 0, message: "No visitor rows found in Sheet yet." });
-        }
-
-        const headers = matrix[0].map((h) => String(h || "").trim().toLowerCase());
-        const findCol = (pats) => headers.findIndex((h) => pats.some((p) => h === p || h.includes(p)));
-        const tsIdx = findCol(["timestamp", "date"]);
-        const nameIdx = findCol(["full name", "name"]);
-        const mobIdx = findCol(["mobile", "phone", "number"]);
-        const roomIdx = findCol(["room required", "room", "sharing"]);
-        const refIdx = findCol(["how did you hear", "hear about", "source", "referral"]);
-
-        if (nameIdx === -1) {
-          return sendJson(res, 400, { error: "Could not find a 'Full Name' column in Google Sheet CSV." });
-        }
-
-        const rowsToInsert = [];
-        for (let r = 1; r < matrix.length; r += 1) {
-          const line = matrix[r];
-          const fullName = String(line[nameIdx] || "").trim();
-          if (!fullName) continue;
-          const tsRaw = tsIdx >= 0 ? String(line[tsIdx] || "").trim() : "";
-          const parsedTs = tsRaw ? new Date(tsRaw) : new Date();
-          const visitTimestamp = Number.isNaN(parsedTs.getTime()) ? new Date().toISOString() : parsedTs.toISOString();
-          const mobileRaw = mobIdx >= 0 ? String(line[mobIdx] || "").trim() : "";
-          const mobile = cleanPhoneNumber(mobileRaw) || mobileRaw.slice(0, 20);
-          const roomRequired = normalizeRoomChoice(roomIdx >= 0 ? line[roomIdx] : "Two sharing");
-          const referralSource = normalizeReferralSource(refIdx >= 0 ? line[refIdx] : "Google");
-          const billingMonth = monthFromTimestamp(visitTimestamp);
-          const externalKey = `gsheet_${crypto
-            .createHash("sha256")
-            .update(`${fullName.toLowerCase()}|${mobile}|${tsRaw || r}`)
-            .digest("hex")
-            .slice(0, 24)}`;
-
-          rowsToInsert.push({
-            owner_id: userId,
-            billing_month: billingMonth,
-            visit_timestamp: visitTimestamp,
-            full_name: fullName,
-            mobile_number: mobile,
-            room_required: roomRequired,
-            referral_source: referralSource,
-            visit_status: "New",
-            source: "google_sheet",
-            external_key: externalKey,
-            notes: "",
-            raw_payload: { csv_row: line },
-          });
-        }
-
-        if (rowsToInsert.length === 0) {
-          return sendJson(res, 200, { ok: true, imported: 0, skipped: 0 });
-        }
-
-        const { data: existingRows } = await supabase
-          .from("mgmt_visitors")
-          .select("external_key")
-          .eq("owner_id", userId)
-          .in("external_key", rowsToInsert.map((x) => x.external_key));
-
-        const existingSet = new Set((existingRows || []).map((x) => x.external_key));
-        const fresh = rowsToInsert.filter((x) => !existingSet.has(x.external_key));
-
-        if (fresh.length > 0) {
-          const { error: batchErr } = await supabase.from("mgmt_visitors").insert(fresh);
-          if (batchErr) return sendJson(res, 500, { error: batchErr.message });
-
-          await supabase.from("mgmt_notifications").insert({
-            owner_id: userId,
-            billing_month: fresh[0].billing_month,
-            title: `Synced ${fresh.length} Visitor${fresh.length === 1 ? "" : "s"} from Google Sheet`,
-            message: fresh.slice(0, 3).map((x) => `${x.full_name} (${x.room_required})`).join(", "),
-            category: "system",
-            is_read: false,
-          });
-        }
-
         return sendJson(res, 200, {
           ok: true,
-          imported: fresh.length,
-          skipped: rowsToInsert.length - fresh.length,
+          imported: syncRes.imported,
+          updated: syncRes.updated,
+          skipped: 0,
         });
       }
 
-      // Action 3: Admin Manual Add / Test Lead Entry
       const fullName = String(body.full_name || "").trim();
       if (!fullName) {
         return sendJson(res, 400, { error: "Visitor Full Name is required." });
@@ -487,17 +668,29 @@ module.exports = async function handler(req, res) {
       return sendJson(res, 201, { ok: true, visitor: created });
     }
 
-    // All non-webhook methods require authenticated session
     const session = requireAuth(req, res);
     if (!session) return;
     const { supabase, userId } = await signInStatelessAdmin();
 
     // -------------------------------------------------------------------------
-    // GET /api/visitors?month=2026-12 (or month=all)
+    // GET /api/visitors?month=all|2026-12
     // -------------------------------------------------------------------------
     if (req.method === "GET") {
-      const requestedMonth = String(query.get("month") || "2026-12").trim();
+      const requestedMonth = String(query.get("month") || "all").trim();
       const monthFilter = requestedMonth === "all" ? "all" : clampBillingMonth(requestedMonth, "2026-12");
+
+      const { data: settingsRow } = await supabase
+        .from("mgmt_settings")
+        .select("visitor_webhook_secret, visitor_sheet_csv_url, visitor_form_url")
+        .eq("owner_id", userId)
+        .maybeSingle();
+
+      // Auto-sync live Google Sheet whenever a Sheet URL is configured (optional ?nosync=1 skips for tests)
+      let sheetSyncStatus = { configured: false, ok: false, needsSharePermission: false, imported: 0, message: "" };
+      const sheetUrlToSync = settingsRow?.visitor_sheet_csv_url || DEFAULT_SHEET_EXPORT_URL;
+      if (query.get("nosync") !== "1" && sheetUrlToSync) {
+        sheetSyncStatus = await syncVisitorSheetForOwner(supabase, userId, sheetUrlToSync);
+      }
 
       let listQuery = supabase
         .from("mgmt_visitors")
@@ -510,22 +703,15 @@ module.exports = async function handler(req, res) {
         listQuery = listQuery.eq("billing_month", monthFilter);
       }
 
-      const [listRes, allCountsRes, settingsRes] = await Promise.all([
+      const [listRes, allCountsRes] = await Promise.all([
         listQuery,
         supabase
           .from("mgmt_visitors")
           .select("billing_month, room_required, referral_source, visit_status")
           .eq("owner_id", userId),
-        session.role === "admin"
-          ? supabase
-              .from("mgmt_settings")
-              .select("visitor_webhook_secret, visitor_sheet_csv_url, visitor_form_url")
-              .eq("owner_id", userId)
-              .maybeSingle()
-          : Promise.resolve({ data: null, error: null }),
       ]);
 
-      const err = listRes.error || allCountsRes.error || settingsRes.error;
+      const err = listRes.error || allCountsRes.error;
       if (err) return sendJson(res, 500, { error: err.message });
 
       const visitors = listRes.data || [];
@@ -545,7 +731,7 @@ module.exports = async function handler(req, res) {
 
       let setupInfo = null;
       if (session.role === "admin") {
-        let secret = String(settingsRes.data?.visitor_webhook_secret || "");
+        let secret = String(settingsRow?.visitor_webhook_secret || "");
         if (!secret) {
           secret = crypto.randomBytes(24).toString("hex");
           await supabase
@@ -555,8 +741,8 @@ module.exports = async function handler(req, res) {
         }
         const webhookUrl = `${getBaseOrigin(req)}/api/visitors?token=${encodeURIComponent(secret)}`;
         setupInfo = {
-          formUrl: settingsRes.data?.visitor_form_url || DEFAULT_FORM_URL,
-          sheetCsvUrl: settingsRes.data?.visitor_sheet_csv_url || "",
+          formUrl: settingsRow?.visitor_form_url || DEFAULT_FORM_URL,
+          sheetCsvUrl: settingsRow?.visitor_sheet_csv_url || DEFAULT_SHEET_EXPORT_URL,
           webhookUrl,
           appsScriptCode: buildAppsScriptTemplate(webhookUrl),
         };
@@ -574,6 +760,7 @@ module.exports = async function handler(req, res) {
           byReferral,
           byStatus,
         },
+        sheetSyncStatus,
         setupInfo,
       });
     }
