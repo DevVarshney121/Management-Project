@@ -19,10 +19,11 @@ function clampBillingMonth(rawMonth, fallback = "2026-12") {
 function monthFromTimestamp(tsRaw) {
   const d = tsRaw ? new Date(tsRaw) : new Date();
   if (Number.isNaN(d.getTime())) return "2026-12";
-  const ym = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
-  if (ym < "2026-12") return "2026-12";
-  if (ym > "2027-12") return "2027-12";
-  return ym;
+  // Derive month strictly in IST (+05:30) without clamping so Nov 2026, Jan 2027, Mar 2027, etc. match exact submission month
+  const ist = new Date(d.getTime() + 5.5 * 60 * 60 * 1000);
+  const year = ist.getUTCFullYear();
+  const month = String(ist.getUTCMonth() + 1).padStart(2, "0");
+  return `${year}-${month}`;
 }
 
 function parseSheetTimestampToIso(tsRaw) {
@@ -197,16 +198,16 @@ function parseFormSubmissionPayload(body) {
   ).trim();
 
   const visitTsRaw =
+    extractFieldFromNamedValues(nv, ["timestamp"]) ||
     body.visit_timestamp ||
     body.timestamp ||
     body.Timestamp ||
-    extractFieldFromNamedValues(nv, ["timestamp"]) ||
     new Date().toISOString();
   const visitTimestamp = parseSheetTimestampToIso(visitTsRaw);
 
   const billingMonth = clampBillingMonth(
     body.billing_month || monthFromTimestamp(visitTimestamp),
-    "2026-12"
+    monthFromTimestamp(visitTimestamp)
   );
 
   const mobile = cleanPhoneNumber(rawMobile) || rawMobile.slice(0, 20);
@@ -833,12 +834,19 @@ module.exports = async function handler(req, res) {
         };
       }
 
+      const monthCounts = {};
+      for (const r of allRows) {
+        const bm = r.billing_month || "2026-12";
+        monthCounts[bm] = (monthCounts[bm] || 0) + 1;
+      }
+
       return sendJson(res, 200, {
         ok: true,
         month: monthFilter,
         formUrl: DEFAULT_FORM_URL,
         visitors,
         totalAllMonths: allRows.length,
+        monthCounts,
         summary: {
           total: visitors.length,
           byRoom,
@@ -947,6 +955,13 @@ module.exports = async function handler(req, res) {
       }
       if (body.billing_month !== undefined) {
         updates.billing_month = clampBillingMonth(body.billing_month, visitor.billing_month);
+      }
+      if (body.visit_timestamp !== undefined) {
+        const iso = parseSheetTimestampToIso(body.visit_timestamp);
+        updates.visit_timestamp = iso;
+        if (body.billing_month === undefined) {
+          updates.billing_month = monthFromTimestamp(iso);
+        }
       }
       if (body.notes !== undefined) {
         updates.notes = String(body.notes || "").trim().slice(0, 500);

@@ -313,10 +313,9 @@ body {
 .showcase-filter-grid .form-control-sm,
 .showcase-filter-grid .input-group-sm > .input-group-text,
 .showcase-filter-grid .input-group-sm > .form-control {
-  min-height: 36px;
-  font-size: 0.82rem;
-  padding-top: 0.35rem;
-  padding-bottom: 0.35rem;
+  min-height: 30px;
+  font-size: 0.77rem;
+  padding: 0.22rem 0.52rem;
 }
 
 [data-theme="bw"] .glass-input {
@@ -622,7 +621,7 @@ body {
 .showcase-filter-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
+  gap: 6px;
   align-items: end;
 }
 
@@ -635,11 +634,26 @@ body {
 }
 
 .laptop-expanded .showcase-filter-grid {
-  grid-template-columns: 1.4fr 1fr 1fr 1fr 1.2fr;
+  grid-template-columns: 1.4fr 1fr 1fr 1fr 1fr;
 }
 
 .laptop-expanded .showcase-filter-span2 {
   grid-column: auto;
+}
+
+.vis-list-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 8px;
+}
+
+.laptop-expanded .vis-list-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.vis-compact-card {
+  padding: 10px 13px !important;
+  border-radius: 16px !important;
 }
 
 .more-cards-grid {

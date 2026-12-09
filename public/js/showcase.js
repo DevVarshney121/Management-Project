@@ -182,8 +182,8 @@ window.AppShowcase = {
         </div>
       </div>
 
-      <!-- Single Unified Filter & Period Bar (All Filters in One Clean Card — Uses Header Month Selector) -->
-      <div class="glass-card p-3 mb-3">
+      <!-- Single Unified Filter & Period Bar (All Filters in One Clean Compact Card) -->
+      <div class="glass-card p-2 px-3 mb-2">
         <div class="d-flex align-items-center justify-content-between gap-2 flex-wrap pb-2 mb-2 border-bottom border-secondary-subtle">
           <div class="view-mode-switch flex-wrap">
             ${[
@@ -221,7 +221,7 @@ window.AppShowcase = {
 
         <div class="showcase-filter-grid">
           <div class="showcase-filter-span2">
-            <label class="form-label mb-1 text-secondary fw-semibold" style="font-size:10.5px;" for="scSearchInput">Search</label>
+            <label class="form-label mb-0 text-secondary fw-semibold" style="font-size:9.5px;" for="scSearchInput">Search</label>
             <div class="input-group input-group-sm">
               <span class="input-group-text glass-input border-end-0"><i class="bi bi-search"></i></span>
               <input type="text" id="scSearchInput" class="form-control glass-input border-start-0" value="${window.AppUtils.escapeHtml(f.search || "")}" placeholder="Search title, notes..." />
@@ -229,7 +229,7 @@ window.AppShowcase = {
           </div>
 
           <div>
-            <label class="form-label mb-1 text-secondary fw-semibold" style="font-size:10.5px;" for="scWeekSelect">Week Wise</label>
+            <label class="form-label mb-0 text-secondary fw-semibold" style="font-size:9.5px;" for="scWeekSelect">Week Wise</label>
             <select id="scWeekSelect" class="form-select form-select-sm glass-input">
               <option value="all" ${f.weekNumber === "all" ? "selected" : ""}>All Weeks</option>
               <option value="1" ${String(f.weekNumber) === "1" ? "selected" : ""}>Week 1 (1–7)</option>
@@ -240,12 +240,12 @@ window.AppShowcase = {
           </div>
 
           <div>
-            <label class="form-label mb-1 text-secondary fw-semibold" style="font-size:10.5px;" for="scDateFilter">Exact Date (Daily)</label>
+            <label class="form-label mb-0 text-secondary fw-semibold" style="font-size:9.5px;" for="scDateFilter">Exact Date (Daily)</label>
             <input type="date" id="scDateFilter" class="form-control form-control-sm glass-input" value="${window.AppUtils.escapeHtml(f.entryDate || "")}" title="Filter exact Daily date" />
           </div>
 
           <div>
-            <label class="form-label mb-1 text-secondary fw-semibold" style="font-size:10.5px;" for="scMediaFilter">Media Type</label>
+            <label class="form-label mb-0 text-secondary fw-semibold" style="font-size:9.5px;" for="scMediaFilter">Media Type</label>
             <select id="scMediaFilter" class="form-select form-select-sm glass-input">
               <option value="all" ${f.mediaType === "all" ? "selected" : ""}>Photos &amp; PDFs</option>
               <option value="image" ${f.mediaType === "image" ? "selected" : ""}>Photos Only</option>
@@ -253,8 +253,8 @@ window.AppShowcase = {
             </select>
           </div>
 
-          <div class="showcase-filter-span2">
-            <label class="form-label mb-1 text-secondary fw-semibold" style="font-size:10.5px;" for="scCategorySelect">Category</label>
+          <div>
+            <label class="form-label mb-0 text-secondary fw-semibold" style="font-size:9.5px;" for="scCategorySelect">Category</label>
             <select id="scCategorySelect" class="form-select form-select-sm glass-input">
               <option value="all" ${f.category === "all" ? "selected" : ""}>All Categories</option>
               ${this.CATEGORIES.map(

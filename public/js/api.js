@@ -87,7 +87,7 @@ window.AppState = {
     includePortal: false,
   },
   visitorFilters: {
-    scope: "all", // "all" | "month"
+    scope: "month", // "month" (Header Month wise) | "all"
     search: "",
     status: "all",
     roomRequired: "all",

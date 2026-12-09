@@ -542,7 +542,7 @@ window.AppStaff = {
               </tr>
             </thead>
             <tbody>
-              ${window.MONTH_OPTIONS.map((mOpt) => {
+              ${(window.AppConfig?.MONTH_OPTIONS || []).map((mOpt) => {
                 const row = this.monthComparison.find((x) => x.month === mOpt.value) || {
                   rows: 0,
                   entered: 0,
@@ -737,7 +737,7 @@ window.AppStaff = {
       row.addEventListener("click", () => {
         window.AppState.month = row.dataset.month;
         window.AppState.staffFilters.subTab = "payroll";
-        const monthSel = document.getElementById("headerMonthSelect");
+        const monthSel = document.getElementById("monthSelect");
         if (monthSel) monthSel.value = row.dataset.month;
         window.AppMain.loadDashboard();
       });
@@ -786,7 +786,14 @@ window.AppStaff = {
       </form>
     `;
 
-    window.AppModal.open(isEdit ? `Edit Employee: ${existing.full_name}` : "Add New PG Staff Member", body);
+    const stEmpTitle = isEdit ? `Edit Employee: ${window.AppUtils.escapeHtml(existing.full_name)}` : "Add New PG Staff Member";
+    window.AppModal.open(`
+      <div class="d-flex justify-content-between align-items-center mb-3">
+        <h5 class="fw-bold mb-0"><i class="bi bi-person-workspace text-accent me-2"></i>${stEmpTitle}</h5>
+        <button type="button" class="btn btn-glass-soft btn-sm px-2 py-1" data-close-modal><i class="bi bi-x-lg"></i></button>
+      </div>
+      ${body}
+    `);
 
     document.getElementById("stEmpForm")?.addEventListener("submit", async (e) => {
       e.preventDefault();
@@ -872,7 +879,13 @@ window.AppStaff = {
       </form>
     `;
 
-    window.AppModal.open(`Salary Increment / Decrement — ${emp.full_name}`, body);
+    window.AppModal.open(`
+      <div class="d-flex justify-content-between align-items-center mb-3">
+        <h5 class="fw-bold mb-0"><i class="bi bi-sliders text-primary me-2"></i>Salary Increment / Decrement — ${window.AppUtils.escapeHtml(emp.full_name)}</h5>
+        <button type="button" class="btn btn-glass-soft btn-sm px-2 py-1" data-close-modal><i class="bi bi-x-lg"></i></button>
+      </div>
+      ${body}
+    `);
 
     const updatePreview = () => {
       const typ = document.getElementById("stAdjType").value;
@@ -940,7 +953,13 @@ window.AppStaff = {
       </form>
     `;
 
-    window.AppModal.open(`${isLeft ? "Rejoin" : "Mark Left"} — ${emp.full_name}`, body);
+    window.AppModal.open(`
+      <div class="d-flex justify-content-between align-items-center mb-3">
+        <h5 class="fw-bold mb-0">${isLeft ? "Rejoin" : "Mark Left"} — ${window.AppUtils.escapeHtml(emp.full_name)}</h5>
+        <button type="button" class="btn btn-glass-soft btn-sm px-2 py-1" data-close-modal><i class="bi bi-x-lg"></i></button>
+      </div>
+      ${body}
+    `);
 
     document.getElementById("stStatusForm")?.addEventListener("submit", async (e) => {
       e.preventDefault();
@@ -1003,7 +1022,13 @@ window.AppStaff = {
       </form>
     `;
 
-    window.AppModal.open(`Edit Monthly Payroll — ${p.full_name}`, body);
+    window.AppModal.open(`
+      <div class="d-flex justify-content-between align-items-center mb-3">
+        <h5 class="fw-bold mb-0"><i class="bi bi-cash-coin text-accent me-2"></i>Edit Monthly Payroll — ${window.AppUtils.escapeHtml(p.full_name)}</h5>
+        <button type="button" class="btn btn-glass-soft btn-sm px-2 py-1" data-close-modal><i class="bi bi-x-lg"></i></button>
+      </div>
+      ${body}
+    `);
 
     document.getElementById("stPayEditForm")?.addEventListener("submit", async (e) => {
       e.preventDefault();
