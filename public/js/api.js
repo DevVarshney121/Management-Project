@@ -72,6 +72,16 @@ window.AppState = {
     sortBy: "newest",
     favoritesOnly: false,
   },
+  showcaseFilters: {
+    month: "2026-12", // "all" | "2026-12" .. "2027-12"
+    periodType: "all", // "daily" | "weekly" | "monthly" | "all"
+    weekNumber: "all", // "all" | "1" | "2" | "3" | "4"
+    entryDate: "",
+    mediaType: "all", // "all" | "image" | "pdf"
+    category: "all",
+    search: "",
+    includePortal: false,
+  },
 };
 
 /**

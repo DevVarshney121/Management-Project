@@ -174,3 +174,20 @@ create table if not exists public.mgmt_ai_chats (
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
+
+create table if not exists public.mgmt_showcase_items (
+  id bigint generated always as identity primary key,
+  owner_id uuid not null references auth.users(id) on delete cascade,
+  billing_month text not null check (billing_month ~ '^\d{4}-\d{2}$'),
+  entry_date date not null default current_date,
+  week_number integer not null default 1 check (week_number between 1 and 4),
+  period_type text not null default 'daily' check (period_type in ('daily', 'weekly', 'monthly')),
+  media_type text not null default 'image' check (media_type in ('image', 'pdf')),
+  category text not null default 'PG Campus & Rooms',
+  title text not null,
+  description text not null default '',
+  file_name text not null,
+  storage_path text not null,
+  size_bytes bigint not null default 0,
+  created_at timestamptz not null default now()
+);

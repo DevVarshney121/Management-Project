@@ -114,7 +114,8 @@ window.AppMain = {
     window.AppState.activeTab = tabName;
 
     document.querySelectorAll(".dock-btn").forEach((b) => {
-      b.classList.toggle("active", b.dataset.tab === tabName);
+      const dockKey = tabName === "showcase" ? "more" : tabName;
+      b.classList.toggle("active", b.dataset.tab === dockKey);
     });
 
     document.querySelectorAll(".tab-view").forEach((pane) => {
@@ -171,6 +172,10 @@ window.AppMain = {
     } else if (tab === "ai") {
       if (window.AppAiChat?.render) {
         window.AppAiChat.render();
+      }
+    } else if (tab === "showcase") {
+      if (window.AppShowcase?.render) {
+        window.AppShowcase.render();
       }
     } else if (tab === "more") {
       this.renderMoreTab();
@@ -528,14 +533,38 @@ window.AppMain = {
           <div>
             <h5 class="fw-bold mb-1"><i class="bi bi-grid-1x2-fill text-accent me-2"></i>More Modules</h5>
             <p class="small text-secondary mb-0">
-              Access Beds Details, Visitor Enquiries, Feedback &amp; additional reports for ${window.AppUtils.escapeHtml(monthLabel)}.
+              Open Daily/Weekly/Monthly PG Photos &amp; Reports Showcase plus upcoming modules for ${window.AppUtils.escapeHtml(monthLabel)}.
             </p>
           </div>
-          <span class="pill-badge pill-amber">Coming Soon</span>
+          <span class="pill-badge pill-emerald">Showcase Live</span>
         </div>
       </div>
 
       <div class="row g-3">
+        <!-- ACTIVE MODULE: PG Daily / Weekly / Monthly Photos & Reports Showcase -->
+        <div class="col-12">
+          <div class="glass-card glass-card-hover p-3 border border-success-subtle" style="cursor:pointer;" data-more-tab="showcase">
+            <div class="d-flex align-items-start justify-content-between gap-2 mb-2">
+              <div class="d-flex align-items-center gap-3">
+                <div class="glass-inset d-flex align-items-center justify-content-center flex-shrink-0" style="width:50px;height:50px;border-radius:16px;">
+                  <i class="bi bi-images fs-4 text-accent"></i>
+                </div>
+                <div>
+                  <h5 class="fw-bold mb-1">PG Photos &amp; Reports Showcase (Owner View)</h5>
+                  <p class="small text-secondary mb-0">
+                    Present daily, weekly &amp; monthly Elite Stay PG photos &amp; PDF reports (Dec 2026 – Dec 2027) with Daily / Weekly / Monthly / All-Month filters.
+                  </p>
+                </div>
+              </div>
+              <span class="pill-badge pill-emerald flex-shrink-0">Live Now</span>
+            </div>
+            <div class="d-flex align-items-center justify-content-between flex-wrap gap-2 small fw-bold text-accent pt-2 border-top border-secondary-subtle">
+              <span><i class="bi bi-calendar-range me-1"></i>Daily • Weekly • Monthly • All of Selected Month</span>
+              <span>Open Gallery <i class="bi bi-arrow-right ms-1"></i></span>
+            </div>
+          </div>
+        </div>
+
         <!-- Beds Details Card (Like Reference Screenshot) -->
         <div class="col-12 col-md-6">
           <div class="glass-card glass-card-hover p-3 h-100 d-flex flex-column justify-content-between" style="cursor:pointer;" data-more-tab="beds">
