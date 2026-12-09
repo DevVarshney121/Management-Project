@@ -11,10 +11,20 @@ window.AppVisitors = {
   formUrl: "https://forms.gle/sQusQkz8KfgMtGpJ9",
   loading: false,
   charts: {},
+  _pollTimer: null,
 
   ROOM_OPTIONS: ["One sharing", "Two sharing", "Three sharing", "Four sharing"],
   REFERRAL_OPTIONS: ["Friend/Reference", "Google Map", "Instagram", "Google"],
   STATUS_OPTIONS: ["New", "Contacted", "Visited", "Converted", "Closed"],
+
+  startAutoPoll() {
+    if (this._pollTimer) return;
+    this._pollTimer = setInterval(() => {
+      if (window.AppState.authenticated && window.AppState.activeTab === "visitors" && !this.loading) {
+        this.load(true);
+      }
+    }, 18000);
+  },
 
   async load(silent = false) {
     this.loading = true;
@@ -44,6 +54,7 @@ window.AppVisitors = {
   },
 
   render() {
+    this.startAutoPoll();
     this.renderDomOnly();
     this.load(true);
   },
@@ -159,19 +170,25 @@ window.AppVisitors = {
 
       ${
         isAdmin && this.sheetSyncStatus?.configured && this.sheetSyncStatus?.needsSharePermission
-          ? `<div class="glass-inset p-2 px-3 mb-3 d-flex align-items-center justify-content-between gap-2 flex-wrap" style="border-left:3px solid #d97706;">
-              <div class="small" style="font-size:11.5px;">
-                <strong style="color:#b45309;"><i class="bi bi-lock-fill me-1"></i>Google Sheet Linked (Private Lock On):</strong>
-                <span class="text-secondary">Open your Visitor Google Sheet -> click <strong>Share -> Anyone with the link (Viewer)</strong> once so future form entries sync automatically on Refresh!</span>
+          ? `<div class="glass-inset p-3 mb-3 d-flex align-items-center justify-content-between gap-2 flex-wrap" style="border-left:4px solid #d97706;">
+              <div class="small" style="font-size:11.5px;line-height:1.45;">
+                <strong style="color:#b45309;"><i class="bi bi-lock-fill me-1"></i>Auto-Sync Blocked by Google Sheet Lock (Restricted):</strong>
+                <span class="text-secondary">Aapki Google Sheet abhi <strong>Private (🔒)</strong> hai, isliye Google naye form entries website ko read nahi karne de raha.
+                <br/><strong>Quick Fix (10 sec):</strong> Sheet kholein -> top-right blue <strong>Share</strong> dabayein -> <strong>Anyone with the link (Viewer)</strong> select karein -> phir <strong>Check Sync Now</strong> dabayein (ya Apps Script via <strong>Google Sync</strong> lagayein).</span>
               </div>
-              <a href="https://docs.google.com/spreadsheets/d/1rfsn0opAu7LOUx29jpGI5nxiA8zqXt3L7fSLST2tiBY/edit?gid=1487696435" target="_blank" rel="noopener" class="btn btn-glass-soft btn-sm px-2 py-1" style="font-size:11px;">
-                Open Sheet
-              </a>
+              <div class="d-flex gap-2 flex-wrap">
+                <a href="https://docs.google.com/spreadsheets/d/1rfsn0opAu7LOUx29jpGI5nxiA8zqXt3L7fSLST2tiBY/edit?gid=1487696435" target="_blank" rel="noopener" class="btn btn-glass-soft btn-sm px-2 py-1" style="font-size:11px;">
+                  <i class="bi bi-box-arrow-up-right me-1"></i>Open Sheet
+                </a>
+                <button type="button" id="visCheckSyncNowBtn" class="btn btn-glass-emerald btn-sm px-2 py-1" style="font-size:11px;">
+                  <i class="bi bi-arrow-repeat me-1"></i>Check Sync Now
+                </button>
+              </div>
             </div>`
           : isAdmin && this.sheetSyncStatus?.configured && this.sheetSyncStatus?.ok
           ? `<div class="glass-inset p-2 px-3 mb-3 d-flex align-items-center justify-content-between gap-2 flex-wrap" style="border-left:3px solid #0f8a5f;">
               <div class="small text-accent fw-semibold" style="font-size:11.5px;">
-                <i class="bi bi-check-circle-fill me-1"></i>Live Google Sheet Auto-Sync Connected${this.sheetSyncStatus.imported > 0 ? ` (+${this.sheetSyncStatus.imported} synced just now)` : ""}
+                <i class="bi bi-check-circle-fill me-1"></i>Live Google Sheet Auto-Sync Active (Updates automatically every 18s)${this.sheetSyncStatus.imported > 0 ? ` • +${this.sheetSyncStatus.imported} new synced!` : ""}
               </div>
             </div>`
           : ""
@@ -458,6 +475,7 @@ window.AppVisitors = {
   bindEvents() {
     document.getElementById("visBackToMoreBtn")?.addEventListener("click", () => window.AppMain.switchTab("more"));
     document.getElementById("visRefreshBtn")?.addEventListener("click", () => this.load(false));
+    document.getElementById("visCheckSyncNowBtn")?.addEventListener("click", () => this.load(false));
     document.getElementById("visToggleChartsBtn")?.addEventListener("click", () => {
       window.AppState.showVisitorCharts = !window.AppState.showVisitorCharts;
       this.renderDomOnly();
@@ -669,9 +687,9 @@ window.AppVisitors = {
             <button type="button" id="visRegenTokenBtn" class="btn btn-glass-soft btn-sm px-2 py-0" style="font-size:10.5px;">Regenerate Key</button>
           </div>
           <ol class="ps-3 mb-2 text-secondary" style="font-size:11.5px;">
-            <li>Open your Google Form -> <strong>Responses</strong> -> Open linked Google Sheet -> <strong>Extensions -> Apps Script</strong>.</li>
-            <li>Paste the ready script below and click <strong>Save</strong>.</li>
-            <li>Open <strong>Triggers (Clock icon)</strong> -> <strong>+ Add Trigger</strong> -> Function: <code>onVisitorFormSubmit</code> -> Event: <strong>From spreadsheet -> On form submit</strong> -> Save!</li>
+            <li>Open your Visitor Form Sheet -> <strong>Extensions -> Apps Script</strong> -> Delete old code, paste ALL code below &amp; click <strong>Save</strong>.</li>
+            <li>Select function <code>syncAllExistingVisitors</code> at top -> click <strong>Run</strong> (Allow permission -> syncs all existing rows like <em>Ansg</em> immediately!).</li>
+            <li>Click <strong>Triggers (Clock icon left)</strong> -> <strong>+ Add Trigger</strong> -> Function: <code>onVisitorFormSubmit</code> -> Event: <strong>From spreadsheet -> On form submit</strong> -> <strong>Save</strong>!</li>
           </ol>
           <div class="mb-2">
             <label class="form-label fw-bold mb-1" style="font-size:11px;">Live Webhook URL</label>

@@ -443,14 +443,27 @@ async function syncVisitorSheetForOwner(supabase, userId, rawSheetUrl) {
 
 function buildAppsScriptTemplate(webhookUrl) {
   return `/**
- * Google Form Live Sync for "The Elight Stay - Visitor Form"
- * Open Visitor Form Sheet -> Extensions -> Apps Script -> Paste & Save
- * Trigger: From spreadsheet -> On form submit -> Run "onVisitorFormSubmit"
+ * Google Form + Sheet Live Auto-Sync ("The Elight Stay - Visitor Form")
+ * 1. Open Visitor Form Sheet -> Extensions -> Apps Script -> Paste ALL code -> Save
+ * 2. Click Run -> choose "syncAllExistingVisitors" once (authorizes & syncs past rows including Ansg!)
+ * 3. Click Triggers (Clock icon left) -> + Add Trigger ->
+ *    Function: onVisitorFormSubmit | Event: From spreadsheet -> On form submit -> Save!
  */
+var VISITOR_WEBHOOK_URL = "${webhookUrl}";
+
 function onVisitorFormSubmit(e) {
-  var webhookUrl = "${webhookUrl}";
   var named = (e && e.namedValues) ? e.namedValues : {};
   var formResp = (e && e.response && e.response.getItemResponses) ? e.response : null;
+
+  if ((!named || Object.keys(named).length === 0) && e && e.range) {
+    var sh = e.range.getSheet();
+    var headers = sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0];
+    var rowVals = sh.getRange(e.range.getRow(), 1, 1, sh.getLastColumn()).getValues()[0];
+    named = {};
+    for (var c = 0; c < headers.length; c++) {
+      named[String(headers[c] || "").trim()] = [rowVals[c]];
+    }
+  }
 
   var payload = {
     source: "google_form",
@@ -468,10 +481,32 @@ function onVisitorFormSubmit(e) {
     }
   }
 
-  UrlFetchApp.fetch(webhookUrl, {
+  UrlFetchApp.fetch(VISITOR_WEBHOOK_URL, {
     method: "post",
     contentType: "application/json",
     payload: JSON.stringify(payload),
+    muteHttpExceptions: true
+  });
+}
+
+function syncAllExistingVisitors() {
+  var sheet = SpreadsheetApp.getActiveSpreadsheet().getSheets()[0];
+  var data = sheet.getDataRange().getValues();
+  if (data.length < 2) return;
+  var headers = data[0];
+  var rows = [];
+  for (var r = 1; r < data.length; r++) {
+    var obj = {};
+    for (var c = 0; c < headers.length; c++) {
+      var h = String(headers[c] || "").trim();
+      if (h) obj[h] = [String(data[r][c] || "")];
+    }
+    rows.push({ namedValues: obj });
+  }
+  UrlFetchApp.fetch(VISITOR_WEBHOOK_URL, {
+    method: "post",
+    contentType: "application/json",
+    payload: JSON.stringify({ source: "google_form", rows: rows }),
     muteHttpExceptions: true
   });
 }`;
@@ -518,6 +553,56 @@ module.exports = async function handler(req, res) {
         if (setErr) return sendJson(res, 500, { error: setErr.message });
         if (!settings?.visitor_webhook_secret || !timingSafeMatch(settings.visitor_webhook_secret, tokenCandidate)) {
           return sendJson(res, 401, { error: "Invalid Visitor Form webhook token." });
+        }
+
+        // Handle batch rows push (e.g., from syncAllExistingVisitors) cleanly
+        if (Array.isArray(body.rows)) {
+          const { data: existingAll } = await supabase
+            .from("mgmt_visitors")
+            .select("*")
+            .eq("owner_id", userId);
+          const bySig = new Map((existingAll || []).map((x) => [dedupeSignature(x.full_name, x.mobile_number), x]));
+          const byExt = new Map((existingAll || []).filter((x) => x.external_key).map((x) => [x.external_key, x]));
+
+          const toInsert = [];
+          for (const rawItem of body.rows) {
+            const parsed = parseFormSubmissionPayload(rawItem);
+            if (!parsed.full_name) continue;
+            const sig = dedupeSignature(parsed.full_name, parsed.mobile_number);
+            if (byExt.has(parsed.external_key) || bySig.has(sig)) continue;
+            const rowObj = {
+              owner_id: userId,
+              billing_month: parsed.billing_month,
+              visit_timestamp: parsed.visit_timestamp,
+              full_name: parsed.full_name,
+              mobile_number: parsed.mobile_number,
+              room_required: parsed.room_required,
+              referral_source: parsed.referral_source,
+              visit_status: parsed.visit_status,
+              source: "google_form",
+              external_key: parsed.external_key,
+              notes: parsed.notes,
+              raw_payload: rawItem.namedValues || rawItem || {},
+            };
+            byExt.set(parsed.external_key, rowObj);
+            bySig.set(sig, rowObj);
+            toInsert.push(rowObj);
+          }
+
+          if (toInsert.length > 0) {
+            const { error: bErr } = await supabase.from("mgmt_visitors").insert(toInsert);
+            if (bErr) return sendJson(res, 500, { error: bErr.message });
+            await supabase.from("mgmt_notifications").insert({
+              owner_id: userId,
+              billing_month: toInsert[0].billing_month,
+              title: `Synced ${toInsert.length} Visitor${toInsert.length === 1 ? "" : "s"} from Google Form`,
+              message: toInsert.slice(0, 3).map((x) => `${x.full_name} (${x.room_required})`).join(", "),
+              category: "system",
+              is_read: false,
+            });
+          }
+
+          return sendJson(res, 200, { ok: true, imported: toInsert.length });
         }
 
         const parsed = parseFormSubmissionPayload(body);
