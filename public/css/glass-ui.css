@@ -1580,6 +1580,60 @@ body {
   cursor: pointer;
 }
 
+.st-subtab-scroll {
+  display: flex;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+  gap: 4px;
+  max-width: 100%;
+}
+
+.st-subtab-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+.st-subtab-scroll .view-mode-btn {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.st-att-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 5px;
+}
+
+.st-att-cell {
+  border-radius: 10px;
+  padding: 5px 4px;
+  text-align: center;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  cursor: pointer;
+  min-height: 46px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+}
+
+@media print {
+  .desktop-sidebar,
+  .bottom-dock-wrap,
+  .app-header,
+  .no-print {
+    display: none !important;
+  }
+  .app-shell,
+  .app-workspace,
+  .app-scroll-body {
+    height: auto !important;
+    overflow: visible !important;
+    box-shadow: none !important;
+    border: none !important;
+  }
+}
+
 .ai-send-circle:disabled {
   opacity: 0.55;
 }

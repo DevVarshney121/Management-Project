@@ -78,7 +78,41 @@ window.AppUtils = {
 
   getMonthLabel(monthKey) {
     const found = window.AppConfig.MONTH_OPTIONS.find((m) => m.value === monthKey);
-    return found ? found.label : monthKey;
+    if (found) return found.label;
+    const m = String(monthKey || "").match(/^(\d{4})-(\d{2})$/);
+    if (m) {
+      const d = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, 1));
+      if (!Number.isNaN(d.getTime())) {
+        return d.toLocaleDateString("en-US", { month: "long", year: "numeric", timeZone: "UTC" });
+      }
+    }
+    return monthKey;
+  },
+
+  ensureMonths(monthKeys = []) {
+    const opts = window.AppConfig.MONTH_OPTIONS;
+    let added = false;
+    for (const k of monthKeys || []) {
+      const s = String(k || "").trim();
+      if (!/^\d{4}-\d{2}$/.test(s)) continue;
+      if (!opts.some((m) => m.value === s)) {
+        const d = new Date(Date.UTC(Number(s.slice(0, 4)), Number(s.slice(5, 7)) - 1, 1));
+        const label = d.toLocaleDateString("en-US", { month: "long", year: "numeric", timeZone: "UTC" });
+        const short = d.toLocaleDateString("en-US", { month: "short", year: "numeric", timeZone: "UTC" });
+        opts.push({ value: s, label, short });
+        added = true;
+      }
+    }
+    if (added) {
+      opts.sort((a, b) => a.value.localeCompare(b.value));
+      const select = document.getElementById("monthSelect");
+      if (select) {
+        const cur = window.AppState?.month || select.value;
+        select.innerHTML = opts
+          .map((m) => `<option value="${m.value}" ${m.value === cur ? "selected" : ""}>${m.short}</option>`)
+          .join("");
+      }
+    }
   },
 
   isPdfUrl(url) {

@@ -95,7 +95,7 @@ module.exports = async function handler(req, res) {
         .eq("owner_id", userId),
       supabase
         .from("mgmt_staff_payroll")
-        .select("final_salary, base_salary, payment_status")
+        .select("final_salary, base_salary, paid_amount, payment_status")
         .eq("owner_id", userId)
         .eq("billing_month", month),
     ]);
@@ -208,15 +208,19 @@ module.exports = async function handler(req, res) {
     const lastDay = new Date(Date.UTC(Number(yStr), Number(mStr), 0)).getUTCDate();
     const monthStart = `${yStr}-${mStr}-01`;
     const monthEnd = `${yStr}-${mStr}-${String(lastDay).padStart(2, "0")}`;
-    const sEmps = (staffEmpRes.data || []).filter((e) => String(e.joining_date || "2026-12-01").slice(0, 10) <= monthEnd);
+    const sEmps = (staffEmpRes.data || []).filter((e) => {
+      const join = e.joining_date ? String(e.joining_date).slice(0, 10) : "";
+      return !join || join <= monthEnd;
+    });
     const sActive = sEmps.filter((e) => e.employment_status !== "Left" || (e.leaving_date && String(e.leaving_date).slice(0, 10) >= monthStart));
     const sPays = staffPayRes.data || [];
     const sEntered = sPays.filter((p) => p.base_salary !== null && p.base_salary !== undefined);
     const staffSummary = {
       totalEmployees: sEmps.length,
-      activeEmployees: sActive.length,
+      activeEmployees: sActive.filter((e) => e.employment_status === "Active").length,
+      onLeaveEmployees: sActive.filter((e) => e.employment_status === "On Leave").length,
       leftEmployees: sEmps.filter((e) => e.employment_status === "Left" && (!e.leaving_date || String(e.leaving_date).slice(0, 10) <= monthEnd)).length,
-      paidTotal: sEntered.filter((p) => p.payment_status === "Paid").reduce((a, p) => a + Number(p.final_salary || 0), 0),
+      paidTotal: sEntered.reduce((a, p) => a + Number(p.paid_amount ?? (p.payment_status === "Paid" ? p.final_salary || 0 : 0)), 0),
       payrollTotal: sEntered.reduce((a, p) => a + Number(p.final_salary || 0), 0),
       rosterSalaryTotal: sActive.reduce((a, e) => a + Number(e.current_salary || 0), 0),
       hasPayrollEntries: sEntered.length > 0,
