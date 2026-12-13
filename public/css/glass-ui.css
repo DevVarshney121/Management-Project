@@ -723,13 +723,16 @@ body {
 
 .vis-list-grid {
   display: grid;
-  grid-template-columns: 1fr;
+  grid-template-columns: minmax(0, 1fr);
   gap: 10px;
 }
 
 .vis-compact-card {
   padding: 10px 13px !important;
   border-radius: 16px !important;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
 }
 
 .more-cards-grid {

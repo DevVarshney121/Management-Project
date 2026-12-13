@@ -603,9 +603,9 @@ window.AppVisitors = {
 
                   return `
                     <div class="glass-card glass-card-hover vis-compact-card" data-vis-card="${v.id}" style="cursor:pointer;">
-                      <div class="d-flex align-items-center justify-content-between gap-2">
+                      <div class="d-flex align-items-center justify-content-between gap-2 w-100" style="min-width:0;">
                         <!-- Left Details (Minimal text, fast scan) -->
-                        <div style="min-width:0;flex:1;">
+                        <div style="min-width:0;flex:1;overflow:hidden;">
                           <div class="d-flex align-items-center gap-1 flex-wrap">
                             <span class="fw-bold text-truncate" style="font-size:13px;">${window.AppUtils.escapeHtml(v.full_name)}</span>
                             <span class="pill-badge" style="font-size:9px;padding:1px 6px;background:rgba(15,138,95,0.1);color:var(--accent);">${window.AppUtils.escapeHtml(v.room_required)}</span>
