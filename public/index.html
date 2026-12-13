@@ -40,7 +40,7 @@
            SCREEN 1: COMMON GLASS LOGIN PAGE (Admin & Client share 1 prompt)
            ================================================================ -->
       <section id="loginScreen" class="position-relative z-1 flex-grow-1 d-flex flex-column justify-content-center p-4 d-none">
-        <div id="loginCard" class="glass-card p-4 text-center animate-enter">
+        <div id="loginCard" class="glass-card p-4 text-center animate-enter mx-auto w-100" style="max-width:420px;">
           <div class="mx-auto mb-3 d-flex align-items-center justify-content-center glass-card" style="width:74px;height:74px;border-radius:24px;">
             <img src="/assets/logo.svg" alt="The Elite Stay PG" width="48" height="48" class="rounded-3" />
           </div>
@@ -113,19 +113,14 @@
               <span id="notifUnreadDot" class="position-absolute top-0 start-100 translate-middle badge rounded-pill bg-danger d-none" style="font-size:9px;">0</span>
             </button>
 
-            <!-- Laptop Expand Toggle (Hidden on phones, shown on sm+ screens) -->
-            <button type="button" id="expandLaptopBtn" class="btn btn-glass-soft btn-sm d-none d-sm-inline-flex align-items-center gap-1 px-2 py-1" title="Switch Phone / Laptop Wide View">
-              <i class="bi bi-arrows-angle-expand"></i>
+            <!-- Laptop Expand / Phone Preview Toggle (Hidden on phones, shown on md+ screens) -->
+            <button type="button" id="expandLaptopBtn" class="btn btn-glass-soft btn-sm d-none d-md-inline-flex align-items-center gap-1 px-2 py-1" title="Switch Desktop Full / Phone Preview">
+              <i class="bi bi-phone"></i>
             </button>
 
             <!-- Refresh -->
             <button type="button" id="refreshBtn" class="btn btn-glass-soft btn-sm px-2 py-1" title="Refresh Data">
               <i class="bi bi-arrow-clockwise"></i>
-            </button>
-
-            <!-- EliteMind AI Chat Shortcut -->
-            <button type="button" id="headerAiBtn" class="btn btn-glass-soft btn-sm px-2 py-1 text-accent" title="EliteMind AI Assistant">
-              <i class="bi bi-stars"></i>
             </button>
 
             <!-- Settings (Theme, Click Sound & Important Settings) -->
@@ -142,7 +137,7 @@
 
         <!-- Workspace Body (Desktop Left Sidebar + Scrollable Content Pane) -->
         <div class="app-workspace">
-          <!-- Desktop Sidebar (Visible in Laptop/Desktop Expanded View — exact same sequence as Mobile Dock) -->
+          <!-- Desktop Sidebar (Full-screen default on desktop — exact same sequence as Mobile Dock) -->
           <aside id="desktopSidebar" class="desktop-sidebar" aria-label="Desktop Sidebar Navigation">
             <div class="sidebar-nav-list">
               <button type="button" class="sidebar-nav-btn active" data-tab="expenses">
@@ -160,6 +155,10 @@
               <button type="button" class="sidebar-nav-btn" data-tab="visitors">
                 <i class="bi bi-person-plus-fill"></i>
                 <span>Visitor Enquiry</span>
+              </button>
+              <button type="button" class="sidebar-nav-btn sidebar-ai-btn" data-tab="ai" title="EliteMind AI Assistant">
+                <i class="bi bi-stars"></i>
+                <span>AI Chat</span>
               </button>
               <button type="button" class="sidebar-nav-btn" data-tab="more">
                 <i class="bi bi-grid-fill"></i>
@@ -182,14 +181,16 @@
             <!-- TAB 4: VISITOR ENQUIRIES (MAIN NAV #4) -->
             <div id="tab-visitors" class="tab-view d-none animate-enter"></div>
 
-            <!-- TAB 5: MORE (CONTAINS PROFILE, PAYMENT, BED, AI) -->
+            <!-- TAB 5: ELITEMIND AI CHAT (MAIN NAV #5) -->
+            <div id="tab-ai" class="tab-view d-none animate-enter"></div>
+
+            <!-- TAB 6: MORE (CONTAINS PROFILE, PAYMENT, BED) -->
             <div id="tab-more" class="tab-view d-none animate-enter"></div>
 
             <!-- SUB-MODULES LAUNCHED FROM MORE -->
             <div id="tab-profiles" class="tab-view d-none animate-enter"></div>
             <div id="tab-payments" class="tab-view d-none animate-enter"></div>
             <div id="tab-beds" class="tab-view d-none animate-enter"></div>
-            <div id="tab-ai" class="tab-view d-none animate-enter"></div>
           </div>
         </div>
 
@@ -211,6 +212,10 @@
             <button type="button" class="dock-btn" data-tab="visitors">
               <i class="bi bi-person-plus-fill fs-6"></i>
               <span>Visitors</span>
+            </button>
+            <button type="button" class="dock-btn dock-ai-btn" data-tab="ai" title="EliteMind AI Assistant">
+              <i class="bi bi-stars fs-6"></i>
+              <span>AI Chat</span>
             </button>
             <button type="button" class="dock-btn" data-tab="more">
               <i class="bi bi-grid-fill fs-6"></i>

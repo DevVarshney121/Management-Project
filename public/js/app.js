@@ -58,10 +58,6 @@ window.AppMain = {
       });
     });
 
-    document.getElementById("headerAiBtn")?.addEventListener("click", () => {
-      this.switchTab("ai");
-    });
-
     document.getElementById("bellBtn")?.addEventListener("click", () => {
       window.AppNotifications.openCenter();
     });
@@ -78,10 +74,10 @@ window.AppMain = {
     document.getElementById("expandLaptopBtn")?.addEventListener("click", () => {
       const shell = document.getElementById("appShell");
       const btn = document.getElementById("expandLaptopBtn");
-      const expanded = shell.classList.toggle("laptop-expanded");
-      btn.innerHTML = expanded
-        ? `<i class="bi bi-phone"></i>`
-        : `<i class="bi bi-arrows-angle-expand"></i>`;
+      const isPhone = shell.classList.toggle("phone-preview");
+      btn.innerHTML = isPhone
+        ? `<i class="bi bi-arrows-angle-expand"></i>`
+        : `<i class="bi bi-phone"></i>`;
       setTimeout(() => {
         if (
           window.AppState.activeTab === "profiles" &&
@@ -122,7 +118,6 @@ window.AppMain = {
     document.querySelectorAll(".dock-btn, .sidebar-nav-btn").forEach((b) => {
       b.classList.toggle("active", b.dataset.tab === navKey);
     });
-    document.getElementById("headerAiBtn")?.classList.toggle("btn-glass-dark", tabName === "ai");
 
     document.querySelectorAll(".tab-view").forEach((pane) => {
       pane.classList.toggle("d-none", pane.id !== `tab-${tabName}`);
