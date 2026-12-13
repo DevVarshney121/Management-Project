@@ -337,54 +337,36 @@ window.AppExpenses = {
 
       ${
         !isTableMode && showInsights
-          ? `
-          <!-- Category-wise & Dynamic Submitted By Summary Cards (Inside Summary Tab) -->
-          <div class="row g-2 mb-2">
-            <div class="col-12 col-lg-8">
-              <div class="glass-card p-3 h-100">
-                <div class="fw-bold small mb-2"><i class="bi bi-tags-fill text-accent me-1"></i>Category-wise Total (${window.AppUtils.escapeHtml(periodMeta.label)})</div>
-                ${
-                  catEntries.length === 0
-                    ? `<div class="small text-muted">No category amounts for selected period.</div>`
-                    : `<div class="d-flex flex-wrap gap-2">
-                        ${catEntries
-                          .map(
-                            ([cName, cAmt]) => `
-                          <div class="glass-inset px-3 py-2">
-                            <div class="text-muted" style="font-size:10px;font-weight:700;">${window.AppUtils.escapeHtml(cName)}</div>
-                            <div class="fw-bold mono-num text-accent" style="font-size:13px;">${window.AppUtils.formatCurrency(cAmt)}</div>
-                          </div>
-                        `
-                          )
-                          .join("")}
-                      </div>`
-                }
-              </div>
+          ? (() => {
+              const wkTotals = [1, 2, 3, 4].map((w) => ({
+                w,
+                amt: allMonthExpenses
+                  .filter((e) => Number(e.week_number) === w)
+                  .reduce((s, e) => s + Number(e.total_amount || 0), 0),
+              }));
+              return `
+          <!-- Clean Weekly & Monthly Overview (Inside Summary Tab) -->
+          <div class="glass-card p-2 p-sm-3 mb-2">
+            <div class="d-flex align-items-center justify-content-between gap-2 flex-wrap mb-2">
+              <span class="fw-bold small"><i class="bi bi-calendar2-week-fill text-accent me-1"></i>Weekly &amp; Monthly Summary (${window.AppUtils.escapeHtml(monthLabel)})</span>
+              <span class="pill-badge pill-emerald" style="font-size:11px;">Month Total: <strong class="mono-num ms-1">${window.AppUtils.formatCurrency(monthTotal)}</strong></span>
             </div>
-
-            <div class="col-12 col-lg-4">
-              <div class="glass-card p-3 h-100">
-                <div class="d-flex align-items-center justify-content-between mb-2">
-                  <span class="fw-bold small"><i class="bi bi-people-fill text-primary me-1"></i>Submitted By</span>
-                  <span class="text-muted" style="font-size:10px;">${subEntries.length} ${subEntries.length === 1 ? "Owner/Staff" : "Owners/Staff"}</span>
+            <div class="row g-2">
+              ${wkTotals
+                .map(
+                  (wt) => `
+                <div class="col-6 col-sm-3">
+                  <div class="glass-inset px-2 py-2 d-flex align-items-center justify-content-between">
+                    <span class="small fw-semibold text-secondary">Week ${wt.w}</span>
+                    <strong class="mono-num text-accent small">${window.AppUtils.formatCurrency(wt.amt)}</strong>
+                  </div>
                 </div>
-                ${
-                  subEntries.length === 0
-                    ? `<div class="small text-muted">No monetary entries yet.</div>`
-                    : subEntries
-                        .map(
-                          ([who, amt]) => `
-                        <div class="d-flex justify-content-between align-items-center py-1 border-bottom border-secondary-subtle small">
-                          <span class="fw-bold">${window.AppUtils.escapeHtml(who)}</span>
-                          <span class="fw-bold mono-num text-accent">${window.AppUtils.formatCurrency(amt)}</span>
-                        </div>
-                      `
-                        )
-                        .join("")
-                }
-              </div>
+              `
+                )
+                .join("")}
             </div>
-          </div>`
+          </div>`;
+            })()
           : ""
       }
 
@@ -574,7 +556,7 @@ window.AppExpenses = {
               const cardLimit = window.AppState.expenseCardLimit || 6;
               const visibleCards = filtered.slice(0, cardLimit);
               return `
-                <div class="profiles-grid mb-2">
+                <div class="exp-cards-grid mb-2">
                   ${visibleCards.map((item) => this.renderExpenseCard(item, isAdmin)).join("")}
                 </div>
                 ${
@@ -678,8 +660,7 @@ window.AppExpenses = {
         ? allMonthBills
         : allMonthBills.filter((b) => b.label === this.billGalleryFilter);
 
-    // Simple Owner Takeaways
-    const avgDailyAmt = dailyCount > 0 ? Math.round(dailyRunningTotal / dailyCount) : 0;
+    // Weekly & Monthly Owner Takeaways
     const takeaways = [];
     if (totalSpend === 0 && allMonthBills.length === 0) {
       takeaways.push(`No expenses or utility bills recorded yet for ${periodMeta.label}.`);
@@ -687,12 +668,7 @@ window.AppExpenses = {
       if (topCategory) {
         const topShare = totalSpend > 0 ? Math.round((topCategory[1] / totalSpend) * 100) : 0;
         takeaways.push(
-          `Sabse bada kharch "${topCategory[0]}" par hua — ${window.AppUtils.formatCurrency(topCategory[1])} (${topShare}% of selected spend).`
-        );
-      }
-      if (dailyCount > 0) {
-        takeaways.push(
-          `Daily operational spend total ${window.AppUtils.formatCurrency(dailyRunningTotal)} raha across ${dailyCount} daily entries (average ${window.AppUtils.formatCurrency(avgDailyAmt)} per entry).`
+          `Sabse bada kharch "${topCategory[0]}" par hua — ${window.AppUtils.formatCurrency(topCategory[1])} (${topShare}%).`
         );
       }
       if (peakWeekVal > 0) {
@@ -701,40 +677,24 @@ window.AppExpenses = {
         );
       }
       takeaways.push(
-        `${allMonthBills.length} bill / receipt ${allMonthBills.length === 1 ? "photo/file" : "photos/files"} iss mahine attach hain.`
+        `${allMonthBills.length} bill / receipt ${allMonthBills.length === 1 ? "file" : "files"} iss mahine attach hain.`
       );
     }
 
     return `
-      <section class="glass-card p-3 p-sm-4 mt-4 mb-2 border border-primary-subtle">
-        <div class="d-flex align-items-center justify-content-between gap-2 flex-wrap mb-3 pb-2 border-bottom border-secondary-subtle">
-          <div>
-            <h3 class="h6 fw-bold mb-0"><i class="bi bi-lightbulb-fill text-warning me-1"></i>Owner &amp; Client Expense Guide — Data Summary</h3>
-            <div class="text-secondary" style="font-size:11px;">Simple breakdown to understand Fixed vs Daily spend, Owner contribution &amp; Uploaded Bills (${window.AppUtils.escapeHtml(periodMeta.label)})</div>
+      <section class="glass-card p-3 mt-3 mb-2">
+        <div class="d-flex align-items-center justify-content-between gap-2 flex-wrap mb-2 pb-2 border-bottom border-secondary-subtle">
+          <div class="d-flex align-items-center gap-2">
+            <i class="bi bi-bar-chart-steps text-accent"></i>
+            <span class="small fw-bold">Breakdown &amp; Insights</span>
+            <span class="text-muted" style="font-size:11px;">(${window.AppUtils.escapeHtml(periodMeta.label)})</span>
           </div>
-          <span class="pill-badge pill-indigo"><i class="bi bi-stars"></i>Easy Insights</span>
+          <span class="mono-num fw-bold small text-accent">${window.AppUtils.formatCurrency(totalSpend)}</span>
         </div>
 
-        <!-- A. Fixed Monthly vs Daily Running + Previous Month Comparison -->
-        <div class="row g-2 mb-3">
-          <div class="col-12 col-lg-6">
-            <div class="glass-inset p-3 h-100">
-              <div class="d-flex justify-content-between align-items-center mb-1">
-                <span class="small fw-bold">Fixed Monthly vs Daily Running Spend</span>
-                <span class="mono-num fw-bold small text-accent">${window.AppUtils.formatCurrency(totalSpend)}</span>
-              </div>
-              <div class="progress rounded-pill my-2" style="height:10px;background:rgba(15,23,42,0.08);">
-                <div class="progress-bar bg-primary" style="width:${monthlyPct}%" title="Monthly Fixed ${monthlyPct}%"></div>
-                <div class="progress-bar bg-success" style="width:${dailyPct}%" title="Daily Running ${dailyPct}%"></div>
-              </div>
-              <div class="d-flex justify-content-between small flex-wrap gap-2">
-                <span><span class="badge bg-primary me-1">&nbsp;</span>Monthly Fixed (${monthlyCount}): <strong class="mono-num">${window.AppUtils.formatCurrency(monthlyFixedTotal)}</strong> (${monthlyPct}%)</span>
-                <span><span class="badge bg-success me-1">&nbsp;</span>Daily Running (${dailyCount}): <strong class="mono-num">${window.AppUtils.formatCurrency(dailyRunningTotal)}</strong> (${dailyPct}%)</span>
-              </div>
-            </div>
-          </div>
-
-          <div class="col-12 col-lg-6">
+        <!-- A. Month Comparison & Peak Week -->
+        <div class="row g-2 mb-2">
+          <div class="col-12">
             <div class="glass-inset p-3 h-100 d-flex flex-column justify-content-between">
               <div class="d-flex justify-content-between align-items-center mb-1">
                 <span class="small fw-bold">Month Comparison &amp; Peak Week</span>
@@ -751,16 +711,18 @@ window.AppExpenses = {
           </div>
         </div>
 
-        <!-- B. Visual Share Bars: Top Categories % & Owner/Staff % -->
-        <div class="row g-2 mb-3">
+        <!-- B. Clean Category Breakdown & Submitted By -->
+        <div class="row g-2 mb-2">
           <div class="col-12 col-lg-7">
             <div class="glass-inset p-3 h-100">
-              <div class="fw-bold small mb-2"><i class="bi bi-pie-chart-fill text-accent me-1"></i>Where Money Went (% Breakdown)</div>
+              <div class="d-flex align-items-center justify-content-between mb-2">
+                <span class="fw-bold small"><i class="bi bi-tags-fill text-accent me-1"></i>Category-wise Total</span>
+                <span class="text-muted" style="font-size:10px;">${catSorted.length} Categories</span>
+              </div>
               ${
                 catSorted.length === 0
-                  ? `<div class="small text-muted">No monetary expense categories in this view.</div>`
+                  ? `<div class="small text-muted">No category amounts for selected period.</div>`
                   : catSorted
-                      .slice(0, 7)
                       .map(([cat, amt]) => {
                         const pct = totalSpend > 0 ? Math.max(2, Math.round((amt / totalSpend) * 100)) : 0;
                         return `
@@ -769,7 +731,7 @@ window.AppExpenses = {
                               <span class="fw-semibold">${window.AppUtils.escapeHtml(cat)}</span>
                               <span class="mono-num"><strong>${window.AppUtils.formatCurrency(amt)}</strong> <span class="text-muted">(${pct}%)</span></span>
                             </div>
-                            <div class="progress rounded-pill mt-1" style="height:6px;background:rgba(15,23,42,0.08);">
+                            <div class="progress rounded-pill mt-1" style="height:5px;background:rgba(15,23,42,0.08);">
                               <div class="progress-bar bg-success" style="width:${pct}%"></div>
                             </div>
                           </div>
@@ -782,10 +744,13 @@ window.AppExpenses = {
 
           <div class="col-12 col-lg-5">
             <div class="glass-inset p-3 h-100">
-              <div class="fw-bold small mb-2"><i class="bi bi-person-check-fill text-primary me-1"></i>Owner / Staff Contribution Share</div>
+              <div class="d-flex align-items-center justify-content-between mb-2">
+                <span class="fw-bold small"><i class="bi bi-people-fill text-primary me-1"></i>Submitted By</span>
+                <span class="text-muted" style="font-size:10px;">${subSorted.length} ${subSorted.length === 1 ? "Member" : "Members"}</span>
+              </div>
               ${
                 subSorted.length === 0
-                  ? `<div class="small text-muted">No owner spend breakdown available yet.</div>`
+                  ? `<div class="small text-muted">No entries yet.</div>`
                   : subSorted
                       .map(([who, amt]) => {
                         const pct = totalSpend > 0 ? Math.max(2, Math.round((amt / totalSpend) * 100)) : 0;
@@ -796,7 +761,7 @@ window.AppExpenses = {
                               <span class="fw-bold">${window.AppUtils.escapeHtml(who)} <span class="text-muted fw-normal">(${cnt})</span></span>
                               <span class="mono-num text-primary fw-bold">${window.AppUtils.formatCurrency(amt)} (${pct}%)</span>
                             </div>
-                            <div class="progress rounded-pill mt-1" style="height:6px;background:rgba(15,23,42,0.08);">
+                            <div class="progress rounded-pill mt-1" style="height:5px;background:rgba(15,23,42,0.08);">
                               <div class="progress-bar bg-primary" style="width:${pct}%"></div>
                             </div>
                           </div>
@@ -806,7 +771,7 @@ window.AppExpenses = {
               }
 
               <hr class="my-2 border-secondary-subtle" />
-              <div class="fw-bold small mb-1"><i class="bi bi-journal-check text-accent me-1"></i>Quick Understanding Notes</div>
+              <div class="fw-bold small mb-1"><i class="bi bi-check2-circle text-accent me-1"></i>Summary Notes</div>
               <ul class="ps-3 mb-0 small text-secondary">
                 ${takeaways.map((t) => `<li class="mb-1">${window.AppUtils.escapeHtml(t)}</li>`).join("")}
               </ul>
@@ -1381,68 +1346,45 @@ window.AppExpenses = {
     const bills = this.getEntryBillsList(item);
     const displayFreq = this.normalizeFrequency(item.expense_frequency);
     const isBillOnly = Number(item.total_amount || 0) === 0 && bills.length > 0;
+    const summaryText = isBillOnly
+      ? bills.map((b) => b.label).join(", ")
+      : cats.map(([k, v]) => `${k}: ₹${Number(v).toLocaleString("en-IN")}`).join(" • ") || item.notes || displayFreq;
 
     return `
-      <div class="glass-card glass-card-hover p-3 d-flex flex-column justify-content-between" data-exp-card="${item.id}" style="cursor:pointer;">
+      <div class="glass-card glass-card-hover exp-compact-card d-flex flex-column justify-content-between" data-exp-card="${item.id}" style="cursor:pointer;">
         <div>
-          <div class="d-flex align-items-start justify-content-between gap-2 mb-2">
-            <div>
-              <div class="d-flex align-items-center gap-2 flex-wrap">
-                <span class="fw-bold">${window.AppUtils.escapeHtml(item.submitted_by || "Staff")}</span>
-                <span class="pill-badge pill-indigo" style="font-size:10px;">Week ${item.week_number}</span>
-                <span class="pill-badge pill-amber" style="font-size:10px;">${window.AppUtils.escapeHtml(displayFreq)}</span>
-              </div>
-              <div class="text-muted" style="font-size:11px;">
-                ${window.AppUtils.formatDateTime(item.expense_timestamp || item.expense_date)}
-                ${item.email ? ` • ${window.AppUtils.escapeHtml(item.email)}` : ""}
-              </div>
+          <div class="d-flex align-items-center justify-content-between gap-1 mb-1">
+            <span class="pill-badge pill-indigo" style="font-size:9px;padding:1px 6px;">W${item.week_number}</span>
+            <div class="d-flex align-items-center gap-1 min-w-0">
+              ${bills.length > 0 ? `<span class="text-primary fw-bold" style="font-size:9.5px;" title="${bills.length} Bill(s)"><i class="bi bi-paperclip"></i>${bills.length}</span>` : ""}
+              <span class="text-muted text-truncate" style="font-size:9.5px;">${window.AppUtils.formatDate(item.expense_date)}</span>
             </div>
-            ${
-              isBillOnly
-                ? `<span class="pill-badge pill-emerald" style="font-size:11px;"><i class="bi bi-images"></i> ${bills.length} Bill${bills.length === 1 ? "" : "s"}</span>`
-                : `<div class="fs-5 fw-bold mono-num text-accent">${window.AppUtils.formatCurrency(item.total_amount)}</div>`
-            }
           </div>
 
-          <div class="d-flex flex-wrap gap-1 mb-2">
-            ${cats
-              .map(
-                ([k, v]) => `
-              <span class="glass-inset px-2 py-1" style="font-size:11px;">
-                <span class="text-secondary">${window.AppUtils.escapeHtml(k)}:</span>
-                <strong class="mono-num">₹${Number(v).toLocaleString("en-IN")}</strong>
-              </span>
-            `
-              )
-              .join("")}
-            ${
-              isBillOnly
-                ? bills
-                    .map(
-                      (b) => `
-                  <span class="glass-inset px-2 py-1" style="font-size:11px;">
-                    <i class="bi bi-paperclip text-primary"></i> ${window.AppUtils.escapeHtml(b.label)}
-                  </span>
-                `
-                    )
-                    .join("")
-                : ""
-            }
+          <div class="d-flex align-items-center justify-content-between gap-1 mb-1">
+            <div class="fw-bold text-truncate" style="font-size:12px;">${window.AppUtils.escapeHtml(item.submitted_by || "Staff")}</div>
+            <div class="fw-bold mono-num text-accent text-nowrap" style="font-size:12.5px;">
+              ${isBillOnly ? `${bills.length} Bill${bills.length === 1 ? "" : "s"}` : window.AppUtils.formatCurrency(item.total_amount)}
+            </div>
+          </div>
+
+          <div class="text-secondary text-truncate mb-2" style="font-size:10.5px;line-height:1.3;" title="${window.AppUtils.escapeHtml(summaryText)}">
+            ${window.AppUtils.escapeHtml(summaryText)}
           </div>
         </div>
 
-        <div class="d-flex align-items-center justify-content-between gap-2 pt-1">
-          <button type="button" class="btn btn-glass-soft btn-sm flex-grow-1" style="font-size:11px;">
-            <i class="bi bi-eye-fill me-1"></i>View Details &amp; Bill
+        <div class="d-flex align-items-center gap-1 pt-1 border-top border-secondary-subtle">
+          <button type="button" class="btn btn-glass-soft btn-sm flex-grow-1 py-1 px-1 px-sm-2 text-nowrap" style="font-size:10px;">
+            <i class="bi bi-eye me-1"></i><span>View</span>
           </button>
-          <button type="button" class="btn btn-glass-soft btn-sm fav-btn exp-fav-btn px-2 ${item.is_favorite ? "is-saved" : ""}" data-id="${item.id}">
-            <i class="bi ${item.is_favorite ? "bi-bookmark-fill" : "bi-bookmark"}"></i>
+          <button type="button" class="btn btn-glass-soft btn-sm fav-btn exp-fav-btn py-1 px-1 px-sm-2 ${item.is_favorite ? "is-saved" : ""}" data-id="${item.id}" title="Save">
+            <i class="bi ${item.is_favorite ? "bi-bookmark-fill" : "bi-bookmark"}" style="font-size:11px;"></i>
           </button>
           ${
             isAdmin
               ? `
-              <button type="button" class="btn btn-glass-soft btn-sm exp-edit-btn px-2" data-id="${item.id}" title="Edit"><i class="bi bi-pencil-square text-primary"></i></button>
-              <button type="button" class="btn btn-glass-soft btn-sm exp-del-btn px-2" data-id="${item.id}" title="Delete"><i class="bi bi-trash3-fill text-danger"></i></button>
+              <button type="button" class="btn btn-glass-soft btn-sm exp-edit-btn py-1 px-1 px-sm-2" data-id="${item.id}" title="Edit"><i class="bi bi-pencil-square text-primary" style="font-size:11px;"></i></button>
+              <button type="button" class="btn btn-glass-soft btn-sm exp-del-btn py-1 px-1 px-sm-2" data-id="${item.id}" title="Delete"><i class="bi bi-trash3-fill text-danger" style="font-size:11px;"></i></button>
             `
               : ""
           }
@@ -1894,17 +1836,18 @@ window.AppExpenses = {
                   ${bills
                     .map((b) => {
                       const isPdf = window.AppUtils.isPdfUrl(b.url);
+                      const viewUrl = window.AppUtils.getPreviewUrl(b.url);
                       return `
                         <div class="col-12 col-sm-6">
                           <div class="glass-inset p-2">
-                            <div class="small fw-bold mb-1">${window.AppUtils.escapeHtml(b.label)}</div>
+                            <div class="small fw-bold mb-1 text-truncate">${window.AppUtils.escapeHtml(b.label)}</div>
                             ${
                               isPdf
-                                ? isAdmin
-                                  ? `<a href="${window.AppUtils.escapeHtml(b.url)}" target="_blank" class="btn btn-glass-soft btn-sm"><i class="bi bi-file-earmark-pdf-fill text-danger me-1"></i>Open PDF Receipt</a>`
-                                  : `<div class="small text-muted">PDF Receipt attached (Admin only)</div>`
-                                : `<a href="${window.AppUtils.escapeHtml(window.AppUtils.getPreviewUrl(b.url))}" target="_blank" title="Open Full Image">
-                                    <img src="${window.AppUtils.escapeHtml(window.AppUtils.getPreviewUrl(b.url))}" class="img-fluid rounded-3" style="max-height:220px;width:100%;object-fit:cover;" onerror="this.src='/assets/logo.svg'" />
+                                ? `<a href="${window.AppUtils.escapeHtml(viewUrl)}" target="_blank" class="btn btn-glass-soft btn-sm w-100">
+                                    <i class="bi bi-file-earmark-pdf-fill text-danger me-1"></i>Open PDF Receipt
+                                  </a>`
+                                : `<a href="${window.AppUtils.escapeHtml(viewUrl)}" target="_blank" title="Open Full Image">
+                                    <img src="${window.AppUtils.escapeHtml(viewUrl)}" class="img-fluid rounded-3" style="max-height:220px;width:100%;object-fit:contain;" onerror="this.src='/assets/logo.svg'" />
                                   </a>`
                             }
                           </div>

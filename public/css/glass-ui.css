@@ -738,13 +738,15 @@ body {
   gap: 14px;
 }
 
-.sc-cards-grid {
+.sc-cards-grid,
+.exp-cards-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
 }
 
-.sc-gallery-card {
+.sc-gallery-card,
+.exp-compact-card {
   padding: 7px !important;
   border-radius: 14px !important;
 }
@@ -820,12 +822,18 @@ body {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  .app-shell:not(.phone-preview) .sc-cards-grid {
+  .app-shell:not(.phone-preview) .sc-cards-grid,
+  .app-shell:not(.phone-preview) .exp-cards-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 12px;
   }
 
-  .app-shell:not(.phone-preview) .sc-gallery-card {
+  .app-shell:not(.phone-preview) .exp-cards-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .app-shell:not(.phone-preview) .sc-gallery-card,
+  .app-shell:not(.phone-preview) .exp-compact-card {
     padding: 10px !important;
     border-radius: 18px !important;
   }
@@ -852,7 +860,8 @@ body {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 
-  .app-shell:not(.phone-preview) .sc-cards-grid {
+  .app-shell:not(.phone-preview) .sc-cards-grid,
+  .app-shell:not(.phone-preview) .exp-cards-grid {
     grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 }
@@ -866,7 +875,8 @@ body {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 
-  .app-shell:not(.phone-preview) .sc-cards-grid {
+  .app-shell:not(.phone-preview) .sc-cards-grid,
+  .app-shell:not(.phone-preview) .exp-cards-grid {
     grid-template-columns: repeat(5, minmax(0, 1fr));
   }
 }
