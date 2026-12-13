@@ -9,17 +9,15 @@
 
 window.AppShowcase = {
   items: [],
-  portalItems: [],
   loading: false,
   loadedMonth: null,
-  loadedIncludePortal: null,
 
   CATEGORIES: [
     "PG Campus & Rooms",
     "Food / Mess",
     "Maintenance / Cleanliness",
     "Financial Report",
-    "Attendance / Event",
+    "Expense",
     "Other",
   ],
 
@@ -39,25 +37,29 @@ window.AppShowcase = {
     return "pill-emerald";
   },
 
+  formatSize(bytes) {
+    const b = Number(bytes || 0);
+    if (!b) return "";
+    if (b >= 1024 * 1024) return `${(b / (1024 * 1024)).toFixed(1)} MB`;
+    return `${(b / 1024).toFixed(1)} KB`;
+  },
+
   async loadItems(force = false) {
     const f = window.AppState.showcaseFilters;
     const month = window.AppState.month || "2026-12";
     f.month = month;
-    const includePortal = window.AppState.role === "admin" && Boolean(f.includePortal);
 
-    if (!force && this.loadedMonth === month && this.loadedIncludePortal === includePortal) {
+    if (!force && this.loadedMonth === month) {
       return;
     }
 
     this.loading = true;
     this.renderDomOnly();
     try {
-      const url = `/api/storage?scope=showcase&month=${encodeURIComponent(month)}${includePortal ? "&includePortal=1" : ""}`;
+      const url = `/api/storage?scope=showcase&month=${encodeURIComponent(month)}`;
       const res = await window.apiFetch(url);
       this.items = res.items || [];
-      this.portalItems = res.portalItems || [];
       this.loadedMonth = month;
-      this.loadedIncludePortal = includePortal;
     } catch (err) {
       window.AppNotifications.showToast("Load Error", err.message, "danger");
     } finally {
@@ -70,17 +72,13 @@ window.AppShowcase = {
 
   getFilteredList() {
     const f = window.AppState.showcaseFilters;
-    const isAdmin = window.AppState.role === "admin";
-    const combined =
-      isAdmin && f.includePortal
-        ? [...this.items, ...this.portalItems]
-        : [...this.items];
-
+    const combined = [...this.items];
     const q = String(f.search || "").trim().toLowerCase();
 
     return combined.filter((it) => {
+      const derivedWeek = it.entry_date ? this.computeWeek(it.entry_date) : Number(it.week_number || 1);
       if (f.periodType !== "all" && it.period_type !== f.periodType) return false;
-      if (f.weekNumber !== "all" && Number(it.week_number) !== Number(f.weekNumber)) return false;
+      if (f.weekNumber !== "all" && derivedWeek !== Number(f.weekNumber)) return false;
       if (f.entryDate && String(it.entry_date) !== String(f.entryDate)) return false;
       if (f.mediaType !== "all" && it.media_type !== f.mediaType) return false;
       if (f.category !== "all" && it.category !== f.category) return false;
@@ -114,8 +112,7 @@ window.AppShowcase = {
     const month = window.AppState.month || f.month || "2026-12";
     const monthLabel = window.AppUtils.getMonthLabel(month);
 
-    const isAllPortal = isAdmin && Boolean(f.includePortal);
-    const baseList = isAllPortal ? [...this.items, ...this.portalItems] : [...this.items];
+    const baseList = [...this.items];
     const filtered = this.getFilteredList();
 
     const dailyCount = baseList.filter((x) => x.period_type === "daily").length;
@@ -153,11 +150,7 @@ window.AppShowcase = {
             isAdmin
               ? `<button type="button" id="scSummaryPdfBtn" class="btn btn-glass-soft btn-sm px-2 py-1" style="font-size:10.5px;">
                   <i class="bi bi-file-earmark-pdf-fill text-danger"></i> Index PDF
-                </button>
-                <div class="form-check form-switch mb-0 ms-1">
-                  <input class="form-check-input" type="checkbox" id="scIncludePortalSwitch" ${f.includePortal ? "checked" : ""} />
-                  <label class="form-check-label small fw-semibold" style="font-size:10.5px;" for="scIncludePortalSwitch">Auto PDFs</label>
-                </div>`
+                </button>`
               : ""
           }
         </div>
@@ -274,7 +267,7 @@ window.AppShowcase = {
                   : ""
               }
             </div>`
-          : `<div class="row g-3 mb-3">
+          : `<div class="sc-cards-grid mb-3">
               ${filtered.map((item, idx) => this.renderCard(item, idx, isAdmin)).join("")}
             </div>`
       }
@@ -285,72 +278,48 @@ window.AppShowcase = {
 
   renderCard(item, idx, isAdmin) {
     const isPdf = item.media_type === "pdf";
-    const isPortalSrc = item.source !== "showcase";
-    const sizeLabel = item.size_bytes > 0 ? `${(Number(item.size_bytes) / 1024).toFixed(1)} KB` : "";
+    const sizeLabel = this.formatSize(item.size_bytes);
+    const periodRaw = String(item.period_type || "daily").toLowerCase();
+    const periodLabel = periodRaw.charAt(0).toUpperCase() + periodRaw.slice(1);
+    const periodTextCls = periodRaw === "monthly" ? "text-primary" : periodRaw === "weekly" ? "text-warning" : "text-accent";
+    const subtitle = item.description ? item.description : item.category;
 
     return `
-      <div class="col-12 col-sm-6 col-lg-4">
-        <div class="glass-card glass-card-hover p-3 h-100 d-flex flex-column justify-content-between">
-          <div>
-            <div class="d-flex align-items-center justify-content-between gap-1 mb-2">
-              <div class="d-flex align-items-center gap-1 flex-wrap">
-                <span class="pill-badge ${this.getBadgeForPeriod(item.period_type)}" style="font-size:10px;padding:2px 8px;">
-                  ${window.AppUtils.escapeHtml(String(item.period_type || "daily").toUpperCase())}
-                </span>
-                <span class="pill-badge pill-amber" style="font-size:10px;padding:2px 7px;">
-                  Week ${Number(item.week_number || 1)}
-                </span>
-              </div>
-              <span class="text-muted mono-num" style="font-size:10px;">
-                ${window.AppUtils.escapeHtml(window.AppUtils.formatDate(item.entry_date))}
-              </span>
-            </div>
-
+      <div class="glass-card glass-card-hover sc-gallery-card d-flex flex-column justify-content-between">
+        <div>
+          <div class="sc-thumb-box sc-open-preview mb-2" data-idx="${idx}">
             ${
               isPdf
-                ? `<div class="rounded-4 glass-inset text-center py-4 mb-2 sc-open-preview" data-idx="${idx}" style="cursor:pointer;">
-                    <i class="bi bi-file-earmark-pdf-fill text-danger" style="font-size:2.4rem;"></i>
-                    <div class="small fw-bold mt-1">PDF Report</div>
-                    <div class="text-muted" style="font-size:10px;">Click to Preview / Download</div>
+                ? `<div class="w-100 h-100 d-flex flex-column align-items-center justify-content-center glass-inset">
+                    <i class="bi bi-file-earmark-pdf-fill text-danger fs-2"></i>
+                    <span class="fw-bold text-secondary mt-1" style="font-size:10.5px;">PDF Report</span>
                   </div>`
-                : `<div class="rounded-4 overflow-hidden mb-2 sc-open-preview" data-idx="${idx}" style="cursor:pointer;background:rgba(15,23,42,0.06);">
-                    <img src="${window.AppUtils.escapeHtml(window.AppUtils.getPreviewUrl(item.view_url))}" alt="${window.AppUtils.escapeHtml(item.title)}" class="w-100" style="height:175px;object-fit:cover;display:block;" onerror="this.src='/assets/samples/receipt-sample.svg'" />
-                  </div>`
+                : `<img src="${window.AppUtils.escapeHtml(window.AppUtils.getPreviewUrl(item.view_url))}" alt="${window.AppUtils.escapeHtml(item.title)}" style="width:100%;height:100%;object-fit:cover;display:block;" onerror="this.src='/assets/samples/receipt-sample.svg'" />`
             }
-
-            <div class="fw-bold small text-truncate" title="${window.AppUtils.escapeHtml(item.title)}">${window.AppUtils.escapeHtml(item.title)}</div>
-            <div class="d-flex align-items-center gap-2 flex-wrap mt-1">
-              <span class="text-accent fw-semibold" style="font-size:10.5px;">${window.AppUtils.escapeHtml(item.category)}</span>
-              ${sizeLabel ? `<span class="text-muted mono-num" style="font-size:10px;">• ${sizeLabel}</span>` : ""}
-              ${isPortalSrc ? `<span class="badge bg-secondary" style="font-size:9px;">Auto Portal File</span>` : ""}
-            </div>
-            ${
-              item.description
-                ? `<div class="text-secondary mt-1" style="font-size:11px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;">
-                    ${window.AppUtils.escapeHtml(item.description)}
-                  </div>`
-                : ""
-            }
+            <span class="sc-overlay-pill ${periodTextCls}">${window.AppUtils.escapeHtml(periodLabel)}</span>
+            <span class="sc-overlay-date mono-num">${window.AppUtils.escapeHtml(window.AppUtils.formatDate(item.entry_date))}</span>
           </div>
 
-          <div class="d-flex align-items-center justify-content-between gap-1 mt-2 pt-2 border-top border-secondary-subtle">
-            <button type="button" class="btn btn-glass-soft btn-sm flex-grow-1 sc-open-preview" data-idx="${idx}" style="font-size:11px;">
-              <i class="bi ${isPdf ? "bi-file-earmark-pdf text-danger" : "bi-arrows-fullscreen text-primary"} me-1"></i>${isPdf ? "View PDF" : "Full View"}
-            </button>
-            <a href="${window.AppUtils.escapeHtml(item.download_url)}" class="btn btn-glass-soft btn-sm px-2 text-accent" title="Download" style="font-size:11px;">
-              <i class="bi bi-download"></i>
-            </a>
-            ${
-              isAdmin && !isPortalSrc
-                ? `<button type="button" class="btn btn-glass-soft btn-sm px-2 sc-edit-item-btn" data-id="${item.id}" title="Edit Details"><i class="bi bi-pencil-square text-primary"></i></button>
-                   <button type="button" class="btn btn-glass-soft btn-sm px-2 sc-del-item-btn" data-id="${item.id}" title="Delete"><i class="bi bi-trash3-fill text-danger"></i></button>`
-                : isAdmin && isPortalSrc && item.storage_path
-                ? `<button type="button" class="btn btn-glass-emerald btn-sm px-2 sc-publish-item-btn" data-idx="${idx}" style="font-size:10.5px;" title="Copy into Public/Owner Showcase so Client view also shows it">
-                    Publish
-                  </button>`
-                : ""
-            }
+          <div class="d-flex align-items-center justify-content-between gap-2">
+            <div class="fw-bold text-truncate" style="font-size:12.5px;line-height:1.3;">${window.AppUtils.escapeHtml(item.title)}</div>
+            ${sizeLabel ? `<span class="text-muted mono-num flex-shrink-0" style="font-size:10.5px;">${sizeLabel}</span>` : ""}
           </div>
+          <div class="text-secondary text-truncate mt-1" style="font-size:11px;line-height:1.3;">${window.AppUtils.escapeHtml(subtitle || "-")}</div>
+        </div>
+
+        <div class="d-flex align-items-center gap-1 mt-2 pt-2 border-top border-secondary-subtle">
+          <button type="button" class="btn btn-glass-soft btn-sm flex-grow-1 sc-open-preview text-nowrap" data-idx="${idx}" style="font-size:11px;padding:4px 6px;">
+            <i class="bi bi-eye me-1"></i>Preview
+          </button>
+          <a href="${window.AppUtils.escapeHtml(item.download_url)}" class="btn btn-glass-soft btn-sm flex-grow-1 text-nowrap" style="font-size:11px;padding:4px 6px;" title="Download">
+            <i class="bi bi-download me-1"></i>Download
+          </a>
+          ${
+            isAdmin
+              ? `<button type="button" class="btn btn-glass-soft btn-sm px-2 sc-edit-item-btn flex-shrink-0" data-id="${item.id}" style="padding:4px 6px;" title="Edit Details"><i class="bi bi-pencil-square text-primary"></i></button>
+                 <button type="button" class="btn btn-glass-soft btn-sm px-2 sc-del-item-btn flex-shrink-0" data-id="${item.id}" style="padding:4px 6px;" title="Delete"><i class="bi bi-trash3-fill text-danger"></i></button>`
+              : ""
+          }
         </div>
       </div>
     `;
@@ -372,11 +341,6 @@ window.AppShowcase = {
         f.periodType = b.dataset.period || "all";
         this.renderDomOnly();
       });
-    });
-
-    document.getElementById("scIncludePortalSwitch")?.addEventListener("change", (e) => {
-      f.includePortal = Boolean(e.target.checked);
-      this.loadItems(true);
     });
 
     document.getElementById("scToggleFiltersBtn")?.addEventListener("click", () => {
@@ -428,7 +392,6 @@ window.AppShowcase = {
         mediaType: "all",
         category: "all",
         search: "",
-        includePortal: Boolean(f.includePortal),
       };
       this.renderDomOnly();
     });
@@ -438,21 +401,24 @@ window.AppShowcase = {
     document.getElementById("scSummaryPdfBtn")?.addEventListener("click", () => this.downloadShowcaseSummaryPdf(filtered));
 
     document.querySelectorAll(".sc-open-preview").forEach((el) => {
-      el.addEventListener("click", () => {
+      el.addEventListener("click", (e) => {
+        e.stopPropagation();
         const idx = Number(el.dataset.idx);
         if (filtered[idx]) this.openPreviewModal(filtered, idx);
       });
     });
 
     document.querySelectorAll(".sc-edit-item-btn").forEach((b) => {
-      b.addEventListener("click", () => {
+      b.addEventListener("click", (e) => {
+        e.stopPropagation();
         const item = this.items.find((x) => Number(x.id) === Number(b.dataset.id));
         if (item) this.openEditModal(item);
       });
     });
 
     document.querySelectorAll(".sc-del-item-btn").forEach((b) => {
-      b.addEventListener("click", async () => {
+      b.addEventListener("click", async (e) => {
+        e.stopPropagation();
         const item = this.items.find((x) => Number(x.id) === Number(b.dataset.id));
         if (!item || !window.confirm(`Delete "${item.title}" from PG Showcase & Storage?`)) return;
         try {
@@ -461,39 +427,6 @@ window.AppShowcase = {
           window.AppNotifications.showToast("Removed", `"${item.title}" deleted cleanly.`, "warning");
         } catch (err) {
           window.AppNotifications.showToast("Delete Error", err.message, "danger");
-        }
-      });
-    });
-
-    document.querySelectorAll(".sc-publish-item-btn").forEach((b) => {
-      b.addEventListener("click", async () => {
-        const item = filtered[Number(b.dataset.idx)];
-        if (!item || !item.storage_path) return;
-        try {
-          b.disabled = true;
-          b.textContent = "Saving...";
-          await window.apiFetch("/api/storage", {
-            method: "POST",
-            body: JSON.stringify({
-              scope: "showcase",
-              action: "publish_existing",
-              sourcePath: item.storage_path,
-              billingMonth: item.billing_month || window.AppState.month || "2026-12",
-              entryDate: item.entry_date,
-              weekNumber: item.week_number,
-              periodType: item.period_type || "monthly",
-              category: "Financial Report",
-              title: item.title,
-              description: item.description,
-              fileName: item.file_name,
-            }),
-          });
-          await this.loadItems(true);
-          window.AppNotifications.showToast("Published!", "Added to PG Owner Showcase.", "success");
-        } catch (err) {
-          b.disabled = false;
-          b.textContent = "Publish";
-          window.AppNotifications.showToast("Publish Failed", err.message, "danger");
         }
       });
     });
@@ -523,8 +456,8 @@ window.AppShowcase = {
             <div class="text-muted mt-1" style="font-size:10px;">Max 4 MB per file (JPG, PNG, WEBP, GIF, PDF). Stored safely in Supabase Storage.</div>
           </div>
 
-          <div class="col-12">
-            <label class="form-label small fw-bold mb-1">Month (Uses Header / Form Choice: Dec 2026 – Dec 2027)</label>
+          <div class="col-6">
+            <label class="form-label small fw-bold mb-1">Month (Dec 2026 – Dec 2027)</label>
             <select id="sc_month" class="form-select form-select-sm glass-input">
               ${window.AppConfig.MONTH_OPTIONS.map((m) => `<option value="${m.value}" ${defaultMonth === m.value ? "selected" : ""}>${m.label}</option>`).join("")}
             </select>
@@ -595,7 +528,9 @@ window.AppShowcase = {
       const billingMonth = document.getElementById("sc_month").value;
       const entryDate = document.getElementById("sc_date").value;
       const periodType = document.getElementById("sc_period").value;
-      const weekNumber = Number(document.getElementById("sc_week").value || 1);
+      const weekNumber = /^\d{4}-\d{2}-\d{2}$/.test(entryDate)
+        ? this.computeWeek(entryDate)
+        : Number(document.getElementById("sc_week").value || 1);
       const category = document.getElementById("sc_category").value;
       const customTitle = document.getElementById("sc_title").value.trim();
       const description = document.getElementById("sc_desc").value.trim();
@@ -707,8 +642,23 @@ window.AppShowcase = {
       </div>
     `);
 
+    document.getElementById("sce_date")?.addEventListener("change", (e) => {
+      const val = e.target.value;
+      if (/^\d{4}-\d{2}-\d{2}$/.test(val)) {
+        const w = this.computeWeek(val);
+        document.getElementById("sce_week").value = String(w);
+        const ym = val.slice(0, 7);
+        const mSel = document.getElementById("sce_month");
+        if (mSel && Array.from(mSel.options).some((o) => o.value === ym)) mSel.value = ym;
+      }
+    });
+
     document.getElementById("scEditForm")?.addEventListener("submit", async (e) => {
       e.preventDefault();
+      const entryDate = document.getElementById("sce_date").value;
+      const computedWeek = /^\d{4}-\d{2}-\d{2}$/.test(entryDate)
+        ? this.computeWeek(entryDate)
+        : Number(document.getElementById("sce_week").value);
       try {
         await window.apiFetch("/api/storage", {
           method: "PATCH",
@@ -717,9 +667,9 @@ window.AppShowcase = {
             id: item.id,
             title: document.getElementById("sce_title").value.trim(),
             billingMonth: document.getElementById("sce_month").value,
-            entryDate: document.getElementById("sce_date").value,
+            entryDate,
             periodType: document.getElementById("sce_period").value,
-            weekNumber: Number(document.getElementById("sce_week").value),
+            weekNumber: computedWeek,
             category: document.getElementById("sce_category").value,
             description: document.getElementById("sce_desc").value.trim(),
           }),
@@ -739,44 +689,51 @@ window.AppShowcase = {
       const item = list[idx];
       if (!item) return;
       const isPdf = item.media_type === "pdf";
+      const weekNum = item.entry_date ? this.computeWeek(item.entry_date) : Number(item.week_number || 1);
 
       window.AppModal.open(`
-        <div class="p-3 p-sm-4">
+        <div class="p-3">
           <div class="d-flex align-items-start justify-content-between gap-2 mb-2">
-            <div>
+            <div class="min-w-0 flex-grow-1">
               <div class="d-flex align-items-center gap-1 flex-wrap mb-1">
-                <span class="pill-badge ${this.getBadgeForPeriod(item.period_type)}" style="font-size:10px;">${window.AppUtils.escapeHtml(String(item.period_type || "daily").toUpperCase())}</span>
-                <span class="pill-badge pill-amber" style="font-size:10px;">Week ${Number(item.week_number || 1)}</span>
-                <span class="pill-badge pill-indigo" style="font-size:10px;">${window.AppUtils.escapeHtml(window.AppUtils.formatDate(item.entry_date))}</span>
+                <span class="pill-badge ${this.getBadgeForPeriod(item.period_type)}" style="font-size:10px;padding:2px 7px;">${window.AppUtils.escapeHtml(String(item.period_type || "daily").toUpperCase())}</span>
+                <span class="pill-badge pill-amber" style="font-size:10px;padding:2px 7px;">Week ${weekNum}</span>
+                <span class="pill-badge pill-indigo" style="font-size:10px;padding:2px 7px;">${window.AppUtils.escapeHtml(window.AppUtils.formatDate(item.entry_date))}</span>
+                <span class="text-accent fw-semibold" style="font-size:10.5px;">${window.AppUtils.escapeHtml(item.category || "")}</span>
               </div>
-              <h5 class="fw-bold mb-0">${window.AppUtils.escapeHtml(item.title)}</h5>
-              <div class="small text-secondary">${window.AppUtils.escapeHtml(item.category)}${item.description ? ` • ${window.AppUtils.escapeHtml(item.description)}` : ""}</div>
+              <h6 class="fw-bold mb-1" style="word-break:break-word;line-height:1.3;">${window.AppUtils.escapeHtml(item.title)}</h6>
             </div>
-            <button type="button" class="btn btn-glass-soft btn-sm px-2" data-close-modal="1"><i class="bi bi-x-lg"></i></button>
+            <button type="button" class="btn btn-glass-soft btn-sm px-2 flex-shrink-0" data-close-modal="1"><i class="bi bi-x-lg"></i></button>
           </div>
 
-          <div class="glass-card p-2 text-center mb-3">
+          <div class="glass-card p-2 text-center mb-2">
             ${
               isPdf
-                ? `<iframe src="${window.AppUtils.escapeHtml(item.view_url)}" class="w-100 rounded-3 border" style="height:390px;" title="${window.AppUtils.escapeHtml(item.title)}"></iframe>`
-                : `<img src="${window.AppUtils.escapeHtml(window.AppUtils.getPreviewUrl(item.view_url))}" class="img-fluid rounded-4" style="max-height:430px;object-fit:contain;" onerror="this.src='/assets/samples/receipt-sample.svg'" />`
+                ? `<iframe src="${window.AppUtils.escapeHtml(item.view_url)}" class="w-100 rounded-3 border" style="height:290px;" title="${window.AppUtils.escapeHtml(item.title)}"></iframe>`
+                : `<img src="${window.AppUtils.escapeHtml(window.AppUtils.getPreviewUrl(item.view_url))}" class="img-fluid rounded-3" style="max-height:280px;width:100%;object-fit:contain;" onerror="this.src='/assets/samples/receipt-sample.svg'" />`
             }
           </div>
 
+          ${
+            item.description
+              ? `<div class="glass-inset p-2 mb-2 text-secondary" style="font-size:11.5px;max-height:76px;overflow-y:auto;white-space:pre-wrap;word-break:break-word;line-height:1.35;">${window.AppUtils.escapeHtml(item.description)}</div>`
+              : ""
+          }
+
           <div class="d-flex align-items-center justify-content-between gap-2 flex-wrap">
             <div class="d-flex gap-1">
-              <button type="button" id="scPrevSlideBtn" class="btn btn-glass-soft btn-sm px-3" ${idx <= 0 ? "disabled" : ""}>
+              <button type="button" id="scPrevSlideBtn" class="btn btn-glass-soft btn-sm px-2 py-1" style="font-size:11px;" ${idx <= 0 ? "disabled" : ""}>
                 <i class="bi bi-chevron-left me-1"></i>Prev
               </button>
-              <button type="button" id="scNextSlideBtn" class="btn btn-glass-soft btn-sm px-3" ${idx >= list.length - 1 ? "disabled" : ""}>
+              <button type="button" id="scNextSlideBtn" class="btn btn-glass-soft btn-sm px-2 py-1" style="font-size:11px;" ${idx >= list.length - 1 ? "disabled" : ""}>
                 Next<i class="bi bi-chevron-right ms-1"></i>
               </button>
             </div>
-            <div class="d-flex gap-2">
-              <a href="${window.AppUtils.escapeHtml(item.view_url)}" target="_blank" class="btn btn-glass-soft btn-sm px-3">
+            <div class="d-flex gap-1">
+              <a href="${window.AppUtils.escapeHtml(item.view_url)}" target="_blank" class="btn btn-glass-soft btn-sm px-2 py-1" style="font-size:11px;">
                 <i class="bi bi-box-arrow-up-right me-1"></i>Open Full
               </a>
-              <a href="${window.AppUtils.escapeHtml(item.download_url)}" class="btn btn-glass-emerald btn-sm px-3">
+              <a href="${window.AppUtils.escapeHtml(item.download_url)}" class="btn btn-glass-emerald btn-sm px-2 py-1" style="font-size:11px;">
                 <i class="bi bi-download me-1"></i>Download
               </a>
             </div>

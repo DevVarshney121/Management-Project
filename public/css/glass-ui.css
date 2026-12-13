@@ -738,6 +738,59 @@ body {
   gap: 14px;
 }
 
+.sc-cards-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 12px;
+}
+
+.sc-gallery-card {
+  padding: 10px !important;
+  border-radius: 18px !important;
+}
+
+.sc-thumb-box {
+  position: relative;
+  height: 126px;
+  border-radius: 13px;
+  overflow: hidden;
+  cursor: pointer;
+  background: rgba(15, 23, 42, 0.06);
+}
+
+.sc-overlay-pill {
+  position: absolute;
+  top: 7px;
+  left: 7px;
+  background: rgba(255, 255, 255, 0.92);
+  backdrop-filter: blur(8px);
+  border-radius: 999px;
+  padding: 2px 8px;
+  font-size: 10px;
+  font-weight: 700;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.14);
+}
+
+.sc-overlay-date {
+  position: absolute;
+  top: 7px;
+  right: 7px;
+  background: rgba(255, 255, 255, 0.92);
+  color: #334155;
+  backdrop-filter: blur(8px);
+  border-radius: 999px;
+  padding: 2px 8px;
+  font-size: 10px;
+  font-weight: 700;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.14);
+}
+
+[data-theme="bw"] .sc-overlay-pill,
+[data-theme="bw"] .sc-overlay-date {
+  background: rgba(15, 23, 42, 0.88);
+  color: #f8fafc;
+}
+
 @media (min-width: 768px) {
   .app-shell:not(.phone-preview) .kpi-grid {
     grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -766,6 +819,10 @@ body {
   .app-shell:not(.phone-preview) .more-cards-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+
+  .app-shell:not(.phone-preview) .sc-cards-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
 @media (min-width: 1024px) {
@@ -776,15 +833,23 @@ body {
   .app-shell:not(.phone-preview) .more-cards-grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
+
+  .app-shell:not(.phone-preview) .sc-cards-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
 }
 
-@media (min-width: 1480px) {
+@media (min-width: 1400px) {
   .app-shell:not(.phone-preview) .profiles-grid {
     grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 
   .app-shell:not(.phone-preview) .vis-list-grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .app-shell:not(.phone-preview) .sc-cards-grid {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
   }
 }
 

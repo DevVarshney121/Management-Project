@@ -102,7 +102,6 @@ window.AppState = {
     mediaType: "all", // "all" | "image" | "pdf"
     category: "all",
     search: "",
-    includePortal: false,
   },
   visitorFilters: {
     scope: "month", // "month" (Header Month wise) | "all"
