@@ -12,11 +12,16 @@ window.AppState = {
   profileViewMode: "cards", // "cards" (Analytics + Cards) | "table" (Quick No-Scroll Table)
   expenseViewMode: "cards", // "cards" | "table"
   showExpenseCharts: false, // Hidden by default; toggled by clicking Charts button in Expenses
+  showExpenseFilters: false,
+  showExpenseExports: false,
+  showExpenseInsights: false,
   paymentViewMode: "cards", // "cards" | "table"
   showPaymentCharts: false, // Hidden by default; toggled by clicking the Charts button
   showVisitorCharts: false,
   showVisitorFilters: false,
+  showShowcaseFilters: false,
   showStaffCharts: false,
+  showStaffFilters: false,
   vaultShowLimit: 5, // Show 5 PDF backups at a time with "Show More"
   expenseVaultLimit: 5,
   paymentVaultLimit: 5,

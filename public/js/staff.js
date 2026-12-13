@@ -61,103 +61,88 @@ window.AppStaff = {
     const month = window.AppState.month || "2026-12";
     const monthLabel = window.AppUtils.getMonthLabel(month);
     const st = this.stats || {};
+    const shortMonth = (window.AppConfig?.MONTH_OPTIONS?.find((m) => m.value === month)?.short) || monthLabel;
+    const showFilters = Boolean(window.AppState.showStaffFilters);
+    const hasExtraFilter = f.paymentStatus !== "all" || f.role !== "all";
+    const salaryDisplay = window.AppUtils.formatRs(st.hasPayrollEntries ? (st.payrollFinalTotal || 0) : (st.activeRosterSalary || 0));
 
     container.innerHTML = `
-      <!-- Header Strip -->
-      <div class="glass-card p-3 mb-3">
-        <div class="d-flex align-items-center justify-content-between gap-2 flex-wrap">
-          <div class="d-flex align-items-center gap-2 flex-wrap">
+      <!-- Compact Header Strip (Consistent with Visitor Enquiries) -->
+      <div class="glass-card p-2 px-3 mb-2">
+        <div class="d-flex align-items-center justify-content-between gap-2">
+          <div class="d-flex align-items-center gap-2" style="min-width:0;">
             <button type="button" id="stBackToMoreBtn" class="btn btn-glass-soft btn-sm px-2 py-1" style="font-size:11px;">
-              <i class="bi bi-arrow-left me-1"></i>More
+              <i class="bi bi-arrow-left"></i>
             </button>
-            <div>
-              <h2 class="h6 fw-bold mb-0"><i class="bi bi-person-workspace text-accent me-1"></i>Employee &amp; Salary Dashboard</h2>
-              <div class="text-secondary" style="font-size:11px;">
-                Month-wise Payroll, Increments / Decrements &amp; Staff Roster • <strong>${window.AppUtils.escapeHtml(monthLabel)}</strong>
-              </div>
-            </div>
+            <h2 class="h6 fw-bold mb-0 text-truncate"><i class="bi bi-person-workspace text-accent me-1"></i>Staff Salary</h2>
+            <span class="pill-badge pill-emerald" style="font-size:10px;padding:2px 7px;">${window.AppUtils.escapeHtml(shortMonth)}</span>
           </div>
+          ${
+            isAdmin
+              ? `<button type="button" id="stAddEmpBtn" class="btn btn-glass-emerald btn-sm px-2 py-1 flex-shrink-0" style="font-size:11px;">
+                  <i class="bi bi-plus-lg me-1"></i>Add
+                </button>`
+              : ""
+          }
+        </div>
 
-          <div class="d-flex align-items-center gap-2 flex-wrap">
-            <button type="button" id="stRefreshBtn" class="btn btn-glass-soft btn-sm px-2 py-1" style="font-size:11px;" ${this.loading ? "disabled" : ""}>
-              <i class="bi bi-arrow-clockwise me-1"></i>${this.loading ? "Loading..." : "Refresh"}
-            </button>
-            <button type="button" id="stToggleChartsBtn" class="btn btn-glass-soft btn-sm px-2 py-1" style="font-size:11px;">
-              <i class="bi bi-bar-chart-fill text-primary me-1"></i>${window.AppState.showStaffCharts ? "Hide Charts" : "Charts"}
-            </button>
-            <button type="button" id="stPdfBtn" class="btn btn-glass-soft btn-sm px-2 py-1" style="font-size:11px;">
-              <i class="bi bi-file-earmark-pdf-fill text-danger me-1"></i>PDF
-            </button>
-            ${
-              isAdmin
-                ? `<button type="button" id="stAddEmpBtn" class="btn btn-glass-emerald btn-sm px-3 py-1" style="font-size:11.5px;">
-                    <i class="bi bi-person-plus-fill me-1"></i>Add Staff
-                  </button>`
-                : ""
-            }
-          </div>
+        <div class="d-flex align-items-center gap-1 flex-wrap mt-2">
+          <button type="button" id="stRefreshBtn" class="btn btn-glass-soft btn-sm px-2 py-1" style="font-size:10.5px;" ${this.loading ? "disabled" : ""}>
+            <i class="bi bi-arrow-clockwise"></i> ${this.loading ? "..." : "Sync"}
+          </button>
+          <button type="button" id="stToggleChartsBtn" class="btn btn-sm px-2 py-1 ${window.AppState.showStaffCharts ? "btn-dark-pill" : "btn-glass-soft"}" style="font-size:10.5px;">
+            <i class="bi bi-bar-chart-fill text-primary"></i> ${window.AppState.showStaffCharts ? "Hide" : "Charts"}
+          </button>
+          <button type="button" id="stPdfBtn" class="btn btn-glass-soft btn-sm px-2 py-1" style="font-size:10.5px;">
+            <i class="bi bi-file-earmark-pdf-fill text-danger"></i> PDF
+          </button>
         </div>
       </div>
 
-      <!-- 4 Owner Dashboard KPIs (Matched to Salary_Sheet_2.xlsx) -->
-      <div class="kpi-grid mb-3">
-        <div class="glass-card p-3">
-          <div class="text-muted fw-bold" style="font-size:10.5px;">TOTAL EMPLOYEES</div>
-          <div class="fs-4 fw-bold mono-num text-dark mt-1">${st.totalEmployees ?? this.employees.length}</div>
-          <div class="text-secondary" style="font-size:11px;">Registered up to ${window.AppUtils.escapeHtml(monthLabel)}</div>
+      <!-- 1-Line Compact Stats Strip -->
+      <div class="glass-card p-2 px-3 mb-2 d-flex align-items-center justify-content-between gap-2 flex-wrap" style="font-size:11px;">
+        <div>
+          <span class="text-secondary">Staff:</span> <strong>${st.totalEmployees ?? this.employees.length}</strong>
+          <span class="text-muted mx-1">•</span>
+          <span class="text-secondary">Active:</span> <strong class="text-accent">${st.activeEmployees ?? 0}</strong>
+          <span class="text-muted mx-1">•</span>
+          <span class="text-secondary">Left:</span> <strong class="text-danger">${st.leftEmployees ?? 0}</strong>
         </div>
-        <div class="glass-card p-3">
-          <div class="text-muted fw-bold" style="font-size:10.5px;">ACTIVE EMPLOYEES</div>
-          <div class="fs-4 fw-bold mono-num text-accent mt-1">${st.activeEmployees ?? 0}</div>
-          <div class="text-secondary" style="font-size:11px;">On payroll in ${window.AppUtils.escapeHtml(monthLabel)}</div>
-        </div>
-        <div class="glass-card p-3">
-          <div class="text-muted fw-bold" style="font-size:10.5px;">EMPLOYEES LEFT</div>
-          <div class="fs-4 fw-bold mono-num text-danger mt-1">${st.leftEmployees ?? 0}</div>
-          <div class="text-secondary" style="font-size:11px;">Total exited staff</div>
-        </div>
-        <div class="glass-card p-3">
-          <div class="text-muted fw-bold" style="font-size:10.5px;">MONTHLY SALARY</div>
-          <div class="fs-4 fw-bold mono-num text-primary mt-1">${window.AppUtils.formatRs(st.hasPayrollEntries ? (st.payrollFinalTotal || 0) : (st.activeRosterSalary || 0))}</div>
-          <div class="text-secondary" style="font-size:11px;">
-            ${
-              st.hasPayrollEntries
-                ? `Paid: ${window.AppUtils.formatRs(st.paidTotal || 0)} • Unpaid: ${window.AppUtils.formatRs(st.notPaidTotal || 0)}`
-                : `Active roster base (${st.pendingEntryCount || 0} blank cells)`
-            }
-          </div>
+        <div class="mono-num">
+          <span class="text-secondary">Salary:</span> <strong class="text-primary">${salaryDisplay}</strong>
+          ${st.hasPayrollEntries ? `<span class="text-muted" style="font-size:10px;">(Paid ${window.AppUtils.formatRs(st.paidTotal || 0)})</span>` : `<span class="text-muted" style="font-size:10px;">(Blank)</span>`}
         </div>
       </div>
 
       <!-- Optional Toggleable Charts -->
       ${
         window.AppState.showStaffCharts
-          ? `<div class="charts-grid mb-3">
+          ? `<div class="charts-grid mb-2">
               <div class="glass-card p-3">
-                <div class="fw-bold small mb-2"><i class="bi bi-cash-stack text-accent me-1"></i>Salary Distribution by Employee (${window.AppUtils.escapeHtml(monthLabel)})</div>
-                <div style="height:210px;position:relative;"><canvas id="stEmpSalaryChart"></canvas></div>
+                <div class="fw-bold small mb-2"><i class="bi bi-cash-stack text-accent me-1"></i>Salary Distribution (${window.AppUtils.escapeHtml(shortMonth)})</div>
+                <div style="height:190px;position:relative;"><canvas id="stEmpSalaryChart"></canvas></div>
               </div>
               <div class="glass-card p-3">
-                <div class="fw-bold small mb-2"><i class="bi bi-pie-chart-fill text-primary me-1"></i>Paid vs Not Paid Status</div>
-                <div style="height:210px;position:relative;"><canvas id="stPayStatusChart"></canvas></div>
+                <div class="fw-bold small mb-2"><i class="bi bi-pie-chart-fill text-primary me-1"></i>Paid vs Not Paid</div>
+                <div style="height:190px;position:relative;"><canvas id="stPayStatusChart"></canvas></div>
               </div>
             </div>`
           : ""
       }
 
-      <!-- Sub-Navigation & Single Filter Bar -->
-      <div class="glass-card p-3 mb-3">
-        <div class="d-flex align-items-center justify-content-between gap-2 flex-wrap pb-2 mb-2 border-bottom border-secondary-subtle">
+      <!-- Hide/Show Sub-Tabs & Consistent Filter Bar -->
+      <div class="glass-card p-2 px-3 mb-2">
+        <div class="d-flex align-items-center justify-content-between gap-1 flex-wrap">
           <div class="view-mode-switch flex-wrap">
             ${[
-              ["payroll", `${window.AppUtils.escapeHtml(monthLabel)} Payroll (${this.payroll.length})`],
-              ["roster", `Employees Roster (${this.employees.length})`],
-              ["changes", `Increments / Decrements (${this.salaryChanges.length})`],
-              ["compare", `Monthly Summary`],
+              ["payroll", `Payroll (${this.payroll.length})`],
+              ["roster", `Roster (${this.employees.length})`],
+              ["changes", `Changes (${this.salaryChanges.length})`],
+              ["compare", `Summary`],
             ]
               .map(
                 ([k, lbl]) => `
-                  <button type="button" class="view-mode-btn st-subtab-btn ${f.subTab === k ? "active" : ""}" data-subtab="${k}">
+                  <button type="button" class="view-mode-btn st-subtab-btn ${f.subTab === k ? "active" : ""}" data-subtab="${k}" style="font-size:10.5px;padding:3px 8px;">
                     ${lbl}
                   </button>
                 `
@@ -167,70 +152,70 @@ window.AppStaff = {
 
           ${
             f.subTab === "payroll"
-              ? `<button type="button" id="stResetBtn" class="btn btn-glass-soft btn-sm px-2 py-1" style="font-size:11px;">
-                  <i class="bi bi-arrow-counterclockwise me-1"></i>Reset
-                </button>`
+              ? `<div class="d-flex align-items-center gap-1">
+                  <button type="button" id="stToggleFiltersBtn" class="btn ${showFilters || hasExtraFilter ? "btn-glass-dark" : "btn-glass-soft"} btn-sm px-2 py-0" style="font-size:10.5px;min-height:26px;">
+                    <i class="bi bi-funnel-fill me-1"></i>Filters${hasExtraFilter ? " •" : ""}
+                  </button>
+                  <button type="button" id="stResetBtn" class="btn btn-glass-soft btn-sm px-2 py-0" style="font-size:10.5px;min-height:26px;" title="Reset">
+                    <i class="bi bi-arrow-counterclockwise"></i>
+                  </button>
+                </div>`
               : ""
           }
         </div>
 
         ${
           f.subTab === "payroll"
-            ? `<div class="showcase-filter-grid">
-                <div class="showcase-filter-span2">
-                  <label class="form-label mb-1 text-secondary fw-semibold" style="font-size:10.5px;" for="stSearchInput">Search Staff</label>
-                  <div class="input-group input-group-sm">
-                    <span class="input-group-text glass-input border-end-0"><i class="bi bi-search"></i></span>
-                    <input type="text" id="stSearchInput" class="form-control glass-input border-start-0" value="${window.AppUtils.escapeHtml(f.search || "")}" placeholder="Name, ID (E-001), role..." />
-                  </div>
-                </div>
-                <div>
-                  <label class="form-label mb-1 text-secondary fw-semibold" style="font-size:10.5px;" for="stPayFilter">Payment Status</label>
-                  <select id="stPayFilter" class="form-select form-select-sm glass-input">
-                    <option value="all" ${f.paymentStatus === "all" ? "selected" : ""}>All Statuses</option>
-                    <option value="Paid" ${f.paymentStatus === "Paid" ? "selected" : ""}>Paid</option>
-                    <option value="Not Paid" ${f.paymentStatus === "Not Paid" ? "selected" : ""}>Not Paid</option>
-                    <option value="Pending Entry" ${f.paymentStatus === "Pending Entry" ? "selected" : ""}>Blank / Pending</option>
-                  </select>
-                </div>
-                <div>
-                  <label class="form-label mb-1 text-secondary fw-semibold" style="font-size:10.5px;" for="stRoleFilter">Role</label>
-                  <select id="stRoleFilter" class="form-select form-select-sm glass-input">
-                    <option value="all" ${f.role === "all" ? "selected" : ""}>All Roles</option>
-                    ${[...new Set(this.employees.map((e) => e.role).filter(Boolean))]
-                      .map((r) => `<option value="${window.AppUtils.escapeHtml(r)}" ${f.role === r ? "selected" : ""}>${window.AppUtils.escapeHtml(r)}</option>`)
-                      .join("")}
-                  </select>
-                </div>
-              </div>`
+            ? `<div class="input-group input-group-sm mt-2">
+                <span class="input-group-text glass-input border-end-0"><i class="bi bi-search"></i></span>
+                <input type="text" id="stSearchInput" class="form-control glass-input border-start-0" style="min-height:30px;font-size:0.78rem;" value="${window.AppUtils.escapeHtml(f.search || "")}" placeholder="Search name, ID (E-001), role..." />
+              </div>
+              ${
+                showFilters
+                  ? `<div class="showcase-filter-grid mt-2 pt-2 border-top border-secondary-subtle">
+                      <div>
+                        <label class="form-label mb-0 text-secondary fw-semibold" style="font-size:9.5px;" for="stPayFilter">Status</label>
+                        <select id="stPayFilter" class="form-select form-select-sm glass-input">
+                          <option value="all" ${f.paymentStatus === "all" ? "selected" : ""}>All Status</option>
+                          <option value="Paid" ${f.paymentStatus === "Paid" ? "selected" : ""}>Paid</option>
+                          <option value="Not Paid" ${f.paymentStatus === "Not Paid" ? "selected" : ""}>Not Paid</option>
+                          <option value="Pending Entry" ${f.paymentStatus === "Pending Entry" ? "selected" : ""}>Blank</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label class="form-label mb-0 text-secondary fw-semibold" style="font-size:9.5px;" for="stRoleFilter">Role</label>
+                        <select id="stRoleFilter" class="form-select form-select-sm glass-input">
+                          <option value="all" ${f.role === "all" ? "selected" : ""}>All Roles</option>
+                          ${[...new Set(this.employees.map((e) => e.role).filter(Boolean))]
+                            .map((r) => `<option value="${window.AppUtils.escapeHtml(r)}" ${f.role === r ? "selected" : ""}>${window.AppUtils.escapeHtml(r)}</option>`)
+                            .join("")}
+                        </select>
+                      </div>
+                    </div>`
+                  : ""
+              }`
             : f.subTab === "roster"
-            ? `<div class="d-flex gap-2 flex-wrap align-items-center justify-content-between">
-                <div class="d-flex gap-2 flex-wrap">
-                  ${["all", "Active", "Left"]
-                    .map(
-                      (s) => `<button type="button" class="btn ${f.empStatus === s ? "btn-glass-dark" : "btn-glass-soft"} btn-sm px-3 py-1 st-empstatus-btn" data-status="${s}" style="font-size:11px;">${s === "all" ? "All Staff" : s}</button>`
-                    )
-                    .join("")}
-                </div>
-                <span class="small text-secondary">Mark employee <strong>Left</strong> or apply <strong>+/− Salary</strong> increment/decrement anytime.</span>
+            ? `<div class="d-flex gap-1 flex-wrap align-items-center mt-2 pt-2 border-top border-secondary-subtle">
+                ${["all", "Active", "Left"]
+                  .map(
+                    (s) => `<button type="button" class="btn ${f.empStatus === s ? "btn-glass-dark" : "btn-glass-soft"} btn-sm px-2 py-0 st-empstatus-btn" data-status="${s}" style="font-size:10.5px;min-height:26px;">${s === "all" ? "All" : s}</button>`
+                  )
+                  .join("")}
               </div>`
             : f.subTab === "changes"
-            ? `<div class="d-flex gap-2 flex-wrap align-items-center justify-content-between">
-                <div class="d-flex gap-2 flex-wrap">
-                  ${[
-                    ["all", "All Logs"],
-                    ["increment", "Increments (+₹)"],
-                    ["decrement", "Decrements (-₹)"],
-                    ["starting", "Starting Salary"],
-                  ]
-                    .map(
-                      ([k, lbl]) => `<button type="button" class="btn ${f.changeFilter === k ? "btn-glass-dark" : "btn-glass-soft"} btn-sm px-3 py-1 st-chgfilter-btn" data-filter="${k}" style="font-size:11px;">${lbl}</button>`
-                    )
-                    .join("")}
-                </div>
-                <span class="small text-secondary">Complete increment &amp; decrement audit history.</span>
+            ? `<div class="d-flex gap-1 flex-wrap align-items-center mt-2 pt-2 border-top border-secondary-subtle">
+                ${[
+                  ["all", "All"],
+                  ["increment", "+ Increment"],
+                  ["decrement", "- Decrement"],
+                  ["starting", "Starting"],
+                ]
+                  .map(
+                    ([k, lbl]) => `<button type="button" class="btn ${f.changeFilter === k ? "btn-glass-dark" : "btn-glass-soft"} btn-sm px-2 py-0 st-chgfilter-btn" data-filter="${k}" style="font-size:10.5px;min-height:26px;">${lbl}</button>`
+                  )
+                  .join("")}
               </div>`
-            : `<div class="small text-secondary">Click any month row below to view or enter payroll for that month.</div>`
+            : ""
         }
       </div>
 
@@ -618,6 +603,10 @@ window.AppStaff = {
     document.getElementById("stRefreshBtn")?.addEventListener("click", () => this.load(false));
     document.getElementById("stToggleChartsBtn")?.addEventListener("click", () => {
       window.AppState.showStaffCharts = !window.AppState.showStaffCharts;
+      this.renderDomOnly();
+    });
+    document.getElementById("stToggleFiltersBtn")?.addEventListener("click", () => {
+      window.AppState.showStaffFilters = !window.AppState.showStaffFilters;
       this.renderDomOnly();
     });
     document.getElementById("stPdfBtn")?.addEventListener("click", () => this.exportPdf());

@@ -124,145 +124,135 @@ window.AppShowcase = {
     const photosCount = filtered.filter((x) => x.media_type === "image").length;
     const pdfCount = filtered.filter((x) => x.media_type === "pdf").length;
 
+    const shortMonth = (window.AppConfig?.MONTH_OPTIONS?.find((m) => m.value === month)?.short) || monthLabel;
+    const showFilters = Boolean(window.AppState.showShowcaseFilters);
+    const hasExtraFilter = f.weekNumber !== "all" || Boolean(f.entryDate) || f.mediaType !== "all" || f.category !== "all";
+
     container.innerHTML = `
-      <!-- Header Strip (Title & Actions Only) -->
-      <div class="glass-card p-3 mb-3">
-        <div class="d-flex align-items-center justify-content-between gap-2 flex-wrap">
-          <div class="d-flex align-items-center gap-2 flex-wrap">
-            <button type="button" id="scBackToMoreBtn" class="btn btn-glass-soft btn-sm px-2 py-1" style="font-size:11px;">
-              <i class="bi bi-arrow-left me-1"></i>More
-            </button>
-            <div>
-              <h2 class="h6 fw-bold mb-0"><i class="bi bi-images text-accent me-1"></i>PG Photos &amp; Reports Showcase</h2>
-              <div class="text-secondary" style="font-size:11px;">
-                Daily, Weekly &amp; Monthly Elite Stay PG Gallery &amp; PDFs • <strong>${window.AppUtils.escapeHtml(monthLabel)}</strong>
-              </div>
-            </div>
-          </div>
-
-          <div class="d-flex align-items-center gap-2 flex-wrap">
-            <button type="button" id="scRefreshBtn" class="btn btn-glass-soft btn-sm px-2 py-1" style="font-size:11px;" ${this.loading ? "disabled" : ""}>
-              <i class="bi bi-arrow-clockwise me-1"></i>${this.loading ? "Loading..." : "Refresh"}
-            </button>
-            ${
-              isAdmin
-                ? `<button type="button" id="scSummaryPdfBtn" class="btn btn-glass-soft btn-sm px-2 py-1" style="font-size:11px;" title="Download Showcase Index PDF">
-                    <i class="bi bi-file-earmark-pdf-fill text-danger me-1"></i>Index PDF
-                  </button>
-                  <button type="button" id="scAddUploadBtn" class="btn btn-glass-emerald btn-sm px-3 py-1" style="font-size:11.5px;">
-                    <i class="bi bi-cloud-arrow-up-fill me-1"></i>Add Photo / PDF
-                  </button>`
-                : ""
-            }
-          </div>
-        </div>
-      </div>
-
-      <!-- Summary KPIs -->
-      <div class="kpi-grid mb-3">
-        <div class="glass-card p-3">
-          <div class="text-muted fw-bold" style="font-size:10.5px;">SHOWING ITEMS</div>
-          <div class="fs-4 fw-bold mono-num text-accent mt-1">${filtered.length}</div>
-          <div class="text-secondary" style="font-size:11px;">${window.AppUtils.escapeHtml(monthLabel)}</div>
-        </div>
-        <div class="glass-card p-3">
-          <div class="text-muted fw-bold" style="font-size:10.5px;">PG PHOTOS</div>
-          <div class="fs-4 fw-bold mono-num text-primary mt-1">${photosCount}</div>
-          <div class="text-secondary" style="font-size:11px;">Click any photo to zoom</div>
-        </div>
-        <div class="glass-card p-3">
-          <div class="text-muted fw-bold" style="font-size:10.5px;">PDF REPORTS</div>
-          <div class="fs-4 fw-bold mono-num text-danger mt-1">${pdfCount}</div>
-          <div class="text-secondary" style="font-size:11px;">Instant View / Download</div>
-        </div>
-        <div class="glass-card p-3">
-          <div class="text-muted fw-bold" style="font-size:10.5px;">PERIOD BREAKDOWN</div>
-          <div class="fw-bold mono-num text-accent mt-1" style="font-size:13px;">D:${dailyCount} • W:${weeklyCount} • M:${monthlyCount}</div>
-          <div class="text-secondary" style="font-size:11px;">Daily / Weekly / Monthly</div>
-        </div>
-      </div>
-
-      <!-- Single Unified Filter & Period Bar (All Filters in One Clean Compact Card) -->
+      <!-- Compact Header Strip (Consistent with Visitor Enquiries) -->
       <div class="glass-card p-2 px-3 mb-2">
-        <div class="d-flex align-items-center justify-content-between gap-2 flex-wrap pb-2 mb-2 border-bottom border-secondary-subtle">
+        <div class="d-flex align-items-center justify-content-between gap-2">
+          <div class="d-flex align-items-center gap-2" style="min-width:0;">
+            <button type="button" id="scBackToMoreBtn" class="btn btn-glass-soft btn-sm px-2 py-1" style="font-size:11px;">
+              <i class="bi bi-arrow-left"></i>
+            </button>
+            <h2 class="h6 fw-bold mb-0 text-truncate"><i class="bi bi-images text-accent me-1"></i>PG Gallery</h2>
+            <span class="pill-badge pill-emerald" style="font-size:10px;padding:2px 7px;">${window.AppUtils.escapeHtml(shortMonth)}</span>
+          </div>
+          ${
+            isAdmin
+              ? `<button type="button" id="scAddUploadBtn" class="btn btn-glass-emerald btn-sm px-2 py-1 flex-shrink-0" style="font-size:11px;">
+                  <i class="bi bi-plus-lg me-1"></i>Add
+                </button>`
+              : ""
+          }
+        </div>
+
+        <div class="d-flex align-items-center gap-1 flex-wrap mt-2">
+          <button type="button" id="scRefreshBtn" class="btn btn-glass-soft btn-sm px-2 py-1" style="font-size:10.5px;" ${this.loading ? "disabled" : ""}>
+            <i class="bi bi-arrow-clockwise"></i> ${this.loading ? "..." : "Sync"}
+          </button>
+          ${
+            isAdmin
+              ? `<button type="button" id="scSummaryPdfBtn" class="btn btn-glass-soft btn-sm px-2 py-1" style="font-size:10.5px;">
+                  <i class="bi bi-file-earmark-pdf-fill text-danger"></i> Index PDF
+                </button>
+                <div class="form-check form-switch mb-0 ms-1">
+                  <input class="form-check-input" type="checkbox" id="scIncludePortalSwitch" ${f.includePortal ? "checked" : ""} />
+                  <label class="form-check-label small fw-semibold" style="font-size:10.5px;" for="scIncludePortalSwitch">Auto PDFs</label>
+                </div>`
+              : ""
+          }
+        </div>
+      </div>
+
+      <!-- 1-Line Compact Stats Strip -->
+      <div class="glass-card p-2 px-3 mb-2 d-flex align-items-center justify-content-between gap-2 flex-wrap" style="font-size:11px;">
+        <div>
+          <span class="text-secondary">Showing:</span> <strong class="text-accent">${filtered.length}</strong>
+          <span class="text-muted mx-1">•</span>
+          <span class="text-secondary">Photos:</span> <strong class="text-primary">${photosCount}</strong>
+          <span class="text-muted mx-1">•</span>
+          <span class="text-secondary">PDFs:</span> <strong class="text-danger">${pdfCount}</strong>
+        </div>
+        <span class="text-secondary mono-num" style="font-size:10.5px;">D:${dailyCount} • W:${weeklyCount} • M:${monthlyCount}</span>
+      </div>
+
+      <!-- Compact Period + Search + Collapsible Filters -->
+      <div class="glass-card p-2 px-3 mb-2">
+        <div class="d-flex align-items-center justify-content-between gap-1 flex-wrap">
           <div class="view-mode-switch flex-wrap">
             ${[
               ["daily", `Daily (${dailyCount})`],
               ["weekly", `Weekly (${weeklyCount})`],
               ["monthly", `Monthly (${monthlyCount})`],
-              ["all", `All of Month (${baseList.length})`],
+              ["all", `All (${baseList.length})`],
             ]
               .map(
                 ([val, lbl]) => `
-              <button type="button" class="view-mode-btn sc-period-tab ${f.periodType === val ? "active" : ""}" data-period="${val}">
-                ${lbl}
-              </button>
-            `
+                  <button type="button" class="view-mode-btn sc-period-tab ${f.periodType === val ? "active" : ""}" data-period="${val}" style="font-size:10.5px;padding:3px 8px;">
+                    ${lbl}
+                  </button>
+                `
               )
               .join("")}
           </div>
 
-          <div class="d-flex align-items-center gap-2 flex-wrap">
-            ${
-              isAdmin
-                ? `<div class="form-check form-switch mb-0">
-                    <input class="form-check-input" type="checkbox" id="scIncludePortalSwitch" ${f.includePortal ? "checked" : ""} />
-                    <label class="form-check-label small fw-semibold" style="font-size:11px;" for="scIncludePortalSwitch">
-                      Include Auto PDFs
-                    </label>
-                  </div>`
-                : ""
-            }
-            <button type="button" id="scResetFiltersBtn" class="btn btn-glass-soft btn-sm py-1 px-2" style="font-size:11px;" title="Reset All Filters">
-              <i class="bi bi-arrow-counterclockwise me-1"></i>Reset
+          <div class="d-flex align-items-center gap-1">
+            <button type="button" id="scToggleFiltersBtn" class="btn ${showFilters || hasExtraFilter ? "btn-glass-dark" : "btn-glass-soft"} btn-sm px-2 py-0" style="font-size:10.5px;min-height:26px;">
+              <i class="bi bi-funnel-fill me-1"></i>Filters${hasExtraFilter ? " •" : ""}
+            </button>
+            <button type="button" id="scResetFiltersBtn" class="btn btn-glass-soft btn-sm px-2 py-0" style="font-size:10.5px;min-height:26px;" title="Reset">
+              <i class="bi bi-arrow-counterclockwise"></i>
             </button>
           </div>
         </div>
 
-        <div class="showcase-filter-grid">
-          <div class="showcase-filter-span2">
-            <label class="form-label mb-0 text-secondary fw-semibold" style="font-size:9.5px;" for="scSearchInput">Search</label>
-            <div class="input-group input-group-sm">
-              <span class="input-group-text glass-input border-end-0"><i class="bi bi-search"></i></span>
-              <input type="text" id="scSearchInput" class="form-control glass-input border-start-0" value="${window.AppUtils.escapeHtml(f.search || "")}" placeholder="Search title, notes..." />
-            </div>
-          </div>
-
-          <div>
-            <label class="form-label mb-0 text-secondary fw-semibold" style="font-size:9.5px;" for="scWeekSelect">Week Wise</label>
-            <select id="scWeekSelect" class="form-select form-select-sm glass-input">
-              <option value="all" ${f.weekNumber === "all" ? "selected" : ""}>All Weeks</option>
-              <option value="1" ${String(f.weekNumber) === "1" ? "selected" : ""}>Week 1 (1–7)</option>
-              <option value="2" ${String(f.weekNumber) === "2" ? "selected" : ""}>Week 2 (8–14)</option>
-              <option value="3" ${String(f.weekNumber) === "3" ? "selected" : ""}>Week 3 (15–21)</option>
-              <option value="4" ${String(f.weekNumber) === "4" ? "selected" : ""}>Week 4 (22–31)</option>
-            </select>
-          </div>
-
-          <div>
-            <label class="form-label mb-0 text-secondary fw-semibold" style="font-size:9.5px;" for="scDateFilter">Exact Date (Daily)</label>
-            <input type="date" id="scDateFilter" class="form-control form-control-sm glass-input" value="${window.AppUtils.escapeHtml(f.entryDate || "")}" title="Filter exact Daily date" />
-          </div>
-
-          <div>
-            <label class="form-label mb-0 text-secondary fw-semibold" style="font-size:9.5px;" for="scMediaFilter">Media Type</label>
-            <select id="scMediaFilter" class="form-select form-select-sm glass-input">
-              <option value="all" ${f.mediaType === "all" ? "selected" : ""}>Photos &amp; PDFs</option>
-              <option value="image" ${f.mediaType === "image" ? "selected" : ""}>Photos Only</option>
-              <option value="pdf" ${f.mediaType === "pdf" ? "selected" : ""}>PDF Reports Only</option>
-            </select>
-          </div>
-
-          <div>
-            <label class="form-label mb-0 text-secondary fw-semibold" style="font-size:9.5px;" for="scCategorySelect">Category</label>
-            <select id="scCategorySelect" class="form-select form-select-sm glass-input">
-              <option value="all" ${f.category === "all" ? "selected" : ""}>All Categories</option>
-              ${this.CATEGORIES.map(
-                (cat) => `<option value="${window.AppUtils.escapeHtml(cat)}" ${f.category === cat ? "selected" : ""}>${window.AppUtils.escapeHtml(cat)}</option>`
-              ).join("")}
-            </select>
-          </div>
+        <div class="input-group input-group-sm mt-2">
+          <span class="input-group-text glass-input border-end-0"><i class="bi bi-search"></i></span>
+          <input type="text" id="scSearchInput" class="form-control glass-input border-start-0" style="min-height:30px;font-size:0.78rem;" value="${window.AppUtils.escapeHtml(f.search || "")}" placeholder="Search title, notes..." />
         </div>
+
+        ${
+          showFilters
+            ? `<div class="showcase-filter-grid mt-2 pt-2 border-top border-secondary-subtle">
+                <div>
+                  <label class="form-label mb-0 text-secondary fw-semibold" style="font-size:9.5px;" for="scWeekSelect">Week</label>
+                  <select id="scWeekSelect" class="form-select form-select-sm glass-input">
+                    <option value="all" ${f.weekNumber === "all" ? "selected" : ""}>All Weeks</option>
+                    <option value="1" ${String(f.weekNumber) === "1" ? "selected" : ""}>Week 1 (1–7)</option>
+                    <option value="2" ${String(f.weekNumber) === "2" ? "selected" : ""}>Week 2 (8–14)</option>
+                    <option value="3" ${String(f.weekNumber) === "3" ? "selected" : ""}>Week 3 (15–21)</option>
+                    <option value="4" ${String(f.weekNumber) === "4" ? "selected" : ""}>Week 4 (22–31)</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label class="form-label mb-0 text-secondary fw-semibold" style="font-size:9.5px;" for="scDateFilter">Date</label>
+                  <input type="date" id="scDateFilter" class="form-control form-control-sm glass-input" value="${window.AppUtils.escapeHtml(f.entryDate || "")}" />
+                </div>
+
+                <div>
+                  <label class="form-label mb-0 text-secondary fw-semibold" style="font-size:9.5px;" for="scMediaFilter">Media</label>
+                  <select id="scMediaFilter" class="form-select form-select-sm glass-input">
+                    <option value="all" ${f.mediaType === "all" ? "selected" : ""}>All</option>
+                    <option value="image" ${f.mediaType === "image" ? "selected" : ""}>Photos</option>
+                    <option value="pdf" ${f.mediaType === "pdf" ? "selected" : ""}>PDFs</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label class="form-label mb-0 text-secondary fw-semibold" style="font-size:9.5px;" for="scCategorySelect">Category</label>
+                  <select id="scCategorySelect" class="form-select form-select-sm glass-input">
+                    <option value="all" ${f.category === "all" ? "selected" : ""}>All</option>
+                    ${this.CATEGORIES.map(
+                      (cat) => `<option value="${window.AppUtils.escapeHtml(cat)}" ${f.category === cat ? "selected" : ""}>${window.AppUtils.escapeHtml(cat)}</option>`
+                    ).join("")}
+                  </select>
+                </div>
+              </div>`
+            : ""
+        }
       </div>
 
       <!-- Showcase Grid -->
@@ -390,6 +380,11 @@ window.AppShowcase = {
     document.getElementById("scIncludePortalSwitch")?.addEventListener("change", (e) => {
       f.includePortal = Boolean(e.target.checked);
       this.loadItems(true);
+    });
+
+    document.getElementById("scToggleFiltersBtn")?.addEventListener("click", () => {
+      window.AppState.showShowcaseFilters = !window.AppState.showShowcaseFilters;
+      this.renderDomOnly();
     });
 
     document.getElementById("scWeekSelect")?.addEventListener("change", (e) => {

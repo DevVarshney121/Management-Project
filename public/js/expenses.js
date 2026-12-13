@@ -264,126 +264,82 @@ window.AppExpenses = {
     const savedCount = allMonthExpenses.filter((e) => Boolean(e.is_favorite)).length;
     const catEntries = Object.entries(filteredSummary.categoryTotals).sort((a, b) => b[1] - a[1]);
     const subEntries = Object.entries(filteredSummary.submitterTotals).sort((a, b) => b[1] - a[1]);
+    const shortMonth = (window.AppConfig?.MONTH_OPTIONS?.find((m) => m.value === window.AppState.month)?.short) || monthLabel;
+    const showFilters = Boolean(window.AppState.showExpenseFilters || f.period === "custom");
+    const showExports = Boolean(window.AppState.showExpenseExports);
+    const showInsights = Boolean(window.AppState.showExpenseInsights);
+    const hasExtraFilter = f.frequency !== "all" || f.submittedBy !== "all" || f.sortBy !== "date_asc";
 
     container.innerHTML = `
-      <!-- Top Action & View Switch Strip -->
-      <div class="glass-card p-3 mb-3">
-        <div class="d-flex align-items-center justify-content-between gap-2 flex-wrap">
-          <div class="d-flex align-items-center gap-2 flex-wrap">
-            <h2 class="h6 fw-bold mb-0">Expense Reports</h2>
-            <span class="pill-badge pill-emerald">${window.AppUtils.escapeHtml(monthLabel)}</span>
+      <!-- Compact Header Strip (Consistent with Visitor Enquiries) -->
+      <div class="glass-card p-2 px-3 mb-2">
+        <div class="d-flex align-items-center justify-content-between gap-2">
+          <div class="d-flex align-items-center gap-2" style="min-width:0;">
+            <h2 class="h6 fw-bold mb-0 text-truncate"><i class="bi bi-receipt-cutoff text-accent me-1"></i>Expenses</h2>
+            <span class="pill-badge pill-emerald" style="font-size:10px;padding:2px 7px;">${window.AppUtils.escapeHtml(shortMonth)}</span>
           </div>
-
-          <div class="d-flex align-items-center gap-2 flex-wrap">
-            <div class="view-mode-switch">
-              <button type="button" class="view-mode-btn ${!isTableMode ? "active" : ""}" data-exp-view="cards">
-                <i class="bi bi-grid-1x2-fill me-1"></i>Analytics
-              </button>
-              <button type="button" class="view-mode-btn ${isTableMode ? "active" : ""}" data-exp-view="table">
-                <i class="bi bi-table me-1"></i>Quick View
-              </button>
-            </div>
-
-            <button type="button" id="toggleExpChartsBtn" class="btn btn-sm px-2 py-1 ${showCharts ? "btn-dark-pill" : "btn-glass-soft"}">
-              <i class="bi bi-bar-chart-line me-1"></i>${showCharts ? "Hide Charts" : "Charts"}
-            </button>
-
-            <button type="button" id="toggleExpSavedBtn" class="btn btn-glass-soft btn-sm fav-btn px-2 py-1 ${f.favoritesOnly ? "is-saved" : ""}">
-              <i class="bi ${f.favoritesOnly ? "bi-bookmark-fill" : "bi-bookmark"} me-1"></i>Saved (${savedCount})
-            </button>
-
-            ${
-              isAdmin
-                ? `
-                <button type="button" id="dlExpensePngBtn" class="btn btn-glass-dark btn-sm px-2 py-1" title="Admin Only: Download Owner Report Image">
-                  <i class="bi bi-image-fill me-1"></i>Report PNG
-                </button>
-                <button type="button" id="dlExpensePdfBtn" class="btn btn-glass-soft btn-sm px-2 py-1" title="Admin Only: Download Normal Report PDF">
-                  <i class="bi bi-file-earmark-pdf-fill text-danger me-1"></i>Report PDF
-                </button>
-                <button type="button" id="dlExpenseDetailedPdfBtn" class="btn btn-glass-soft btn-sm px-2 py-1" title="Admin Only: Complete All-Sections Detailed Report PDF">
-                  <i class="bi bi-journal-richtext text-primary me-1"></i>Detailed PDF
-                </button>
-                <button type="button" id="dlExpenseExcelPdfBtn" class="btn btn-glass-soft btn-sm px-2 py-1" title="Admin Only: Column-Wise Excel Sheet PDF Backup">
-                  <i class="bi bi-file-earmark-spreadsheet-fill text-success me-1"></i>Excel Sheet PDF
-                </button>
-                <button type="button" id="manageExpSchemaBtn" class="btn btn-glass-soft btn-sm px-2 py-1" title="Add/Remove Columns & Manage Owners">
-                  <i class="bi bi-sliders me-1"></i>Columns &amp; Owners
-                </button>
-                <button type="button" id="addExpenseBtn" class="btn btn-glass-emerald btn-sm px-3 py-1">
-                  <i class="bi bi-plus-lg me-1"></i>Add Expense
-                </button>
-              `
-                : ""
-            }
-          </div>
+          ${
+            isAdmin
+              ? `<button type="button" id="addExpenseBtn" class="btn btn-glass-emerald btn-sm px-2 py-1 flex-shrink-0" style="font-size:11px;">
+                  <i class="bi bi-plus-lg me-1"></i>Add
+                </button>`
+              : ""
+          }
         </div>
 
-        <!-- Weekly (1-4) + Full Month + Custom Range Pill Bar -->
-        <div class="d-flex align-items-center gap-1 flex-wrap mt-3 pt-2 border-top border-secondary-subtle">
-          ${[
-            ["all", "Full Month"],
-            ["week1", "Week 1 (1–7)"],
-            ["week2", "Week 2 (8–14)"],
-            ["week3", "Week 3 (15–21)"],
-            ["week4", "Week 4 (22–End)"],
-            ["custom", "Custom Dates"],
-          ]
-            .map(
-              ([val, lbl]) => `
-            <button type="button" class="btn btn-sm ${f.period === val ? "btn-glass-emerald" : "btn-glass-soft"} py-1 px-2" data-exp-period="${val}" style="font-size:11px;">
-              ${lbl}
-            </button>
-          `
-            )
-            .join("")}
+        <div class="d-flex align-items-center gap-1 flex-wrap mt-2">
+          <div class="view-mode-switch">
+            <button type="button" class="view-mode-btn ${!isTableMode ? "active" : ""}" data-exp-view="cards" style="font-size:10.5px;padding:3px 8px;">Cards</button>
+            <button type="button" class="view-mode-btn ${isTableMode ? "active" : ""}" data-exp-view="table" style="font-size:10.5px;padding:3px 8px;">Table</button>
+          </div>
+          <button type="button" id="toggleExpChartsBtn" class="btn btn-sm px-2 py-1 ${showCharts ? "btn-dark-pill" : "btn-glass-soft"}" style="font-size:10.5px;">
+            <i class="bi bi-bar-chart-fill text-primary"></i> ${showCharts ? "Hide" : "Charts"}
+          </button>
+          <button type="button" id="toggleExpInsightsBtn" class="btn btn-sm px-2 py-1 ${showInsights ? "btn-dark-pill" : "btn-glass-soft"}" style="font-size:10.5px;">
+            <i class="bi bi-pie-chart-fill text-accent"></i> ${showInsights ? "Hide Info" : "Summary"}
+          </button>
+          <button type="button" id="toggleExpSavedBtn" class="btn btn-glass-soft btn-sm fav-btn px-2 py-1 ${f.favoritesOnly ? "is-saved" : ""}" style="font-size:10.5px;">
+            <i class="bi ${f.favoritesOnly ? "bi-bookmark-fill" : "bi-bookmark"}"></i> (${savedCount})
+          </button>
+          ${
+            isAdmin
+              ? `<button type="button" id="toggleExpExportsBtn" class="btn btn-sm px-2 py-1 ${showExports ? "btn-dark-pill" : "btn-glass-soft"}" style="font-size:10.5px;">
+                  <i class="bi bi-download"></i> Exports
+                </button>`
+              : ""
+          }
         </div>
 
         ${
-          f.period === "custom"
-            ? `<div class="row g-2 mt-2">
-                <div class="col-6 col-sm-4">
-                  <label class="form-label mb-1" style="font-size:10px;font-weight:700;">From Date</label>
-                  <input type="date" id="expDateFrom" class="form-control form-control-sm glass-input" value="${window.AppUtils.escapeHtml(f.dateFrom)}" />
-                </div>
-                <div class="col-6 col-sm-4">
-                  <label class="form-label mb-1" style="font-size:10px;font-weight:700;">To Date</label>
-                  <input type="date" id="expDateTo" class="form-control form-control-sm glass-input" value="${window.AppUtils.escapeHtml(f.dateTo)}" />
-                </div>
+          isAdmin && showExports
+            ? `<div class="d-flex align-items-center gap-1 flex-wrap mt-2 pt-2 border-top border-secondary-subtle">
+                <button type="button" id="dlExpensePngBtn" class="btn btn-glass-dark btn-sm px-2 py-1" style="font-size:10.5px;"><i class="bi bi-image-fill me-1"></i>PNG</button>
+                <button type="button" id="dlExpensePdfBtn" class="btn btn-glass-soft btn-sm px-2 py-1" style="font-size:10.5px;"><i class="bi bi-file-earmark-pdf-fill text-danger me-1"></i>PDF</button>
+                <button type="button" id="dlExpenseDetailedPdfBtn" class="btn btn-glass-soft btn-sm px-2 py-1" style="font-size:10.5px;"><i class="bi bi-journal-richtext text-primary me-1"></i>Detailed PDF</button>
+                <button type="button" id="dlExpenseExcelPdfBtn" class="btn btn-glass-soft btn-sm px-2 py-1" style="font-size:10.5px;"><i class="bi bi-file-earmark-spreadsheet-fill text-success me-1"></i>Excel PDF</button>
+                <button type="button" id="manageExpSchemaBtn" class="btn btn-glass-soft btn-sm px-2 py-1" style="font-size:10.5px;"><i class="bi bi-sliders me-1"></i>Columns</button>
               </div>`
             : ""
         }
       </div>
 
-      ${
-        !isTableMode
-          ? `
-          <!-- 4-Week & Monthly Summary KPIs -->
-          <div class="kpi-grid mb-3">
-            <div class="glass-card p-3">
-              <div class="text-muted fw-bold" style="font-size:11px;">SELECTED PERIOD EXPENSE</div>
-              <div class="fs-4 fw-bold mono-num text-accent mt-1">${window.AppUtils.formatCurrency(filteredSummary.totalAmount)}</div>
-              <div class="text-secondary" style="font-size:11px;">${filtered.length} entries • ${window.AppUtils.escapeHtml(periodMeta.label)}</div>
-            </div>
-            <div class="glass-card p-3">
-              <div class="text-muted fw-bold" style="font-size:11px;">FULL MONTH TOTAL</div>
-              <div class="fs-4 fw-bold mono-num text-primary mt-1">${window.AppUtils.formatCurrency(monthTotal)}</div>
-              <div class="text-secondary" style="font-size:11px;">${allMonthExpenses.length} entries in ${window.AppUtils.escapeHtml(monthLabel)}</div>
-            </div>
-            <div class="glass-card p-3" style="cursor:pointer;" data-exp-period="week1">
-              <div class="text-muted fw-bold" style="font-size:11px;">WEEK 1 + WEEK 2</div>
-              <div class="fs-6 fw-bold mono-num mt-1">W1: ${window.AppUtils.formatCurrency(weekSums[0])}</div>
-              <div class="text-secondary mono-num" style="font-size:12px;">W2: ${window.AppUtils.formatCurrency(weekSums[1])}</div>
-            </div>
-            <div class="glass-card p-3" style="cursor:pointer;" data-exp-period="week3">
-              <div class="text-muted fw-bold" style="font-size:11px;">WEEK 3 + WEEK 4</div>
-              <div class="fs-6 fw-bold mono-num mt-1">W3: ${window.AppUtils.formatCurrency(weekSums[2])}</div>
-              <div class="text-secondary mono-num" style="font-size:12px;">W4: ${window.AppUtils.formatCurrency(weekSums[3])}</div>
-            </div>
-          </div>
+      <!-- 1-Line Compact Stats Strip (Consistent with Visitor Enquiries) -->
+      <div class="glass-card p-2 px-3 mb-2 d-flex align-items-center justify-content-between gap-2 flex-wrap" style="font-size:11px;">
+        <div>
+          <span class="text-secondary">Period:</span> <strong class="text-accent mono-num">${window.AppUtils.formatCurrency(filteredSummary.totalAmount)}</strong> <span class="text-muted">(${filtered.length})</span>
+          <span class="text-muted mx-1">•</span>
+          <span class="text-secondary">Month:</span> <strong class="text-primary mono-num">${window.AppUtils.formatCurrency(monthTotal)}</strong>
+        </div>
+        <div class="text-secondary mono-num" style="font-size:10.5px;">
+          W1: <strong>${window.AppUtils.formatCurrency(weekSums[0])}</strong> • W2: <strong>${window.AppUtils.formatCurrency(weekSums[1])}</strong> • W3: <strong>${window.AppUtils.formatCurrency(weekSums[2])}</strong> • W4: <strong>${window.AppUtils.formatCurrency(weekSums[3])}</strong>
+        </div>
+      </div>
 
-          <!-- Category-wise & Dynamic Submitted By Summary Cards -->
-          <div class="row g-2 mb-3">
+      ${
+        !isTableMode && showInsights
+          ? `
+          <!-- Category-wise & Dynamic Submitted By Summary Cards (Inside Summary Tab) -->
+          <div class="row g-2 mb-2">
             <div class="col-12 col-lg-8">
               <div class="glass-card p-3 h-100">
                 <div class="fw-bold small mb-2"><i class="bi bi-tags-fill text-accent me-1"></i>Category-wise Total (${window.AppUtils.escapeHtml(periodMeta.label)})</div>
@@ -428,13 +384,15 @@ window.AppExpenses = {
                 }
               </div>
             </div>
-          </div>
+          </div>`
+          : ""
+      }
 
-          ${
-            showCharts
-              ? `
+      ${
+        !isTableMode && showCharts
+          ? `
           <!-- Expense Charts + Admin PDF Vault -->
-          <div class="charts-grid mb-3">
+          <div class="charts-grid mb-2">
             <div class="glass-card p-3">
               <div class="d-flex align-items-center justify-content-between mb-2">
                 <span class="fw-bold small"><i class="bi bi-bar-chart-fill text-accent me-1"></i>Week 1 to Week 4 Comparison</span>
@@ -511,51 +469,86 @@ window.AppExpenses = {
           `
               : ""
           }
-        `
-          : ""
-      }
 
-      <!-- Search & Filters -->
-      <div class="glass-card p-3 mb-3">
-        <div class="row g-2">
-          <div class="col-12 col-lg-4">
-            <div class="input-group input-group-sm">
-              <span class="input-group-text glass-input border-end-0"><i class="bi bi-search"></i></span>
-              <input type="text" id="expSearch" class="form-control glass-input border-start-0" value="${window.AppUtils.escapeHtml(f.search)}" placeholder="Search name, email, category, notes..." />
-            </div>
+      <!-- Compact Search & Collapsible Filters (Visitor Enquiries Pattern) -->
+      <div class="glass-card p-2 px-3 mb-2">
+        <div class="d-flex align-items-center justify-content-between gap-1 flex-wrap">
+          <div class="view-mode-switch flex-wrap">
+            ${[
+              ["all", "All"],
+              ["week1", "W1"],
+              ["week2", "W2"],
+              ["week3", "W3"],
+              ["week4", "W4"],
+              ["custom", "Dates"],
+            ]
+              .map(
+                ([val, lbl]) => `
+                  <button type="button" class="view-mode-btn ${f.period === val ? "active" : ""}" data-exp-period="${val}" style="font-size:10.5px;padding:3px 8px;">${lbl}</button>
+                `
+              )
+              .join("")}
           </div>
-          <div class="col-6 col-sm-4 col-lg-3">
-            <select id="expFreqFilter" class="form-select form-select-sm glass-input w-100">
-              <option value="all" ${f.frequency === "all" ? "selected" : ""}>All Types</option>
-              <option value="Daily Expense" ${f.frequency === "Daily Expense" ? "selected" : ""}>Daily Expense</option>
-              <option value="Monthly Expense" ${f.frequency === "Monthly Expense" ? "selected" : ""}>Monthly Expense</option>
-              <option value="All Bills & Receipts" ${f.frequency === "All Bills & Receipts" ? "selected" : ""}>All Bills &amp; Receipts</option>
-            </select>
-          </div>
-          <div class="col-6 col-sm-4 col-lg-3">
-            <select id="expSubmitterFilter" class="form-select form-select-sm glass-input w-100">
-              <option value="all" ${f.submittedBy === "all" ? "selected" : ""}>All Owners / Staff</option>
-              ${Array.from(submittersSet)
-                .map(
-                  (name) => `<option value="${window.AppUtils.escapeHtml(name)}" ${f.submittedBy === name ? "selected" : ""}>${window.AppUtils.escapeHtml(name)}</option>`
-                )
-                .join("")}
-            </select>
-          </div>
-          <div class="col-6 col-sm-4 col-lg-2">
-            <select id="expSortBy" class="form-select form-select-sm glass-input w-100">
-              <option value="date_asc" ${f.sortBy === "date_asc" ? "selected" : ""}>Date (Old–New)</option>
-              <option value="date_desc" ${f.sortBy === "date_desc" ? "selected" : ""}>Date (New–Old)</option>
-              <option value="amount_desc" ${f.sortBy === "amount_desc" ? "selected" : ""}>Amount High–Low</option>
-            </select>
+
+          <div class="d-flex align-items-center gap-1">
+            <button type="button" id="toggleExpFiltersBtn" class="btn ${showFilters || hasExtraFilter ? "btn-glass-dark" : "btn-glass-soft"} btn-sm px-2 py-0" style="font-size:10.5px;min-height:26px;">
+              <i class="bi bi-funnel-fill me-1"></i>Filters${hasExtraFilter ? " •" : ""}
+            </button>
+            <button type="button" id="expResetFiltersBtn" class="btn btn-glass-soft btn-sm px-2 py-0" style="font-size:10.5px;min-height:26px;" title="Reset">
+              <i class="bi bi-arrow-counterclockwise"></i>
+            </button>
           </div>
         </div>
-        <div class="d-flex align-items-center justify-content-between mt-2">
-          <button type="button" id="expResetFiltersBtn" class="btn btn-glass-soft btn-sm py-1 px-2" style="font-size:11px;">Reset Filters</button>
-          <span class="small fw-bold text-secondary">
-            Showing ${filtered.length} entries • Total <strong class="text-accent mono-num">${window.AppUtils.formatCurrency(filteredSummary.totalAmount)}</strong>
-          </span>
+
+        <div class="input-group input-group-sm mt-2">
+          <span class="input-group-text glass-input border-end-0"><i class="bi bi-search"></i></span>
+          <input type="text" id="expSearch" class="form-control glass-input border-start-0" style="min-height:30px;font-size:0.78rem;" value="${window.AppUtils.escapeHtml(f.search)}" placeholder="Search name, category, notes..." />
         </div>
+
+        ${
+          showFilters
+            ? `<div class="showcase-filter-grid mt-2 pt-2 border-top border-secondary-subtle">
+                ${
+                  f.period === "custom"
+                    ? `<div>
+                        <label class="form-label mb-0 text-secondary fw-semibold" style="font-size:9.5px;" for="expDateFrom">From</label>
+                        <input type="date" id="expDateFrom" class="form-control form-control-sm glass-input" value="${window.AppUtils.escapeHtml(f.dateFrom)}" />
+                      </div>
+                      <div>
+                        <label class="form-label mb-0 text-secondary fw-semibold" style="font-size:9.5px;" for="expDateTo">To</label>
+                        <input type="date" id="expDateTo" class="form-control form-control-sm glass-input" value="${window.AppUtils.escapeHtml(f.dateTo)}" />
+                      </div>`
+                    : ""
+                }
+                <div>
+                  <label class="form-label mb-0 text-secondary fw-semibold" style="font-size:9.5px;" for="expFreqFilter">Type</label>
+                  <select id="expFreqFilter" class="form-select form-select-sm glass-input">
+                    <option value="all" ${f.frequency === "all" ? "selected" : ""}>All Types</option>
+                    <option value="Daily Expense" ${f.frequency === "Daily Expense" ? "selected" : ""}>Daily</option>
+                    <option value="Monthly Expense" ${f.frequency === "Monthly Expense" ? "selected" : ""}>Monthly</option>
+                    <option value="All Bills & Receipts" ${f.frequency === "All Bills & Receipts" ? "selected" : ""}>Bills</option>
+                  </select>
+                </div>
+                <div>
+                  <label class="form-label mb-0 text-secondary fw-semibold" style="font-size:9.5px;" for="expSubmitterFilter">Owner / Staff</label>
+                  <select id="expSubmitterFilter" class="form-select form-select-sm glass-input">
+                    <option value="all" ${f.submittedBy === "all" ? "selected" : ""}>All Staff</option>
+                    ${Array.from(submittersSet)
+                      .map((name) => `<option value="${window.AppUtils.escapeHtml(name)}" ${f.submittedBy === name ? "selected" : ""}>${window.AppUtils.escapeHtml(name)}</option>`)
+                      .join("")}
+                  </select>
+                </div>
+                <div>
+                  <label class="form-label mb-0 text-secondary fw-semibold" style="font-size:9.5px;" for="expSortBy">Sort</label>
+                  <select id="expSortBy" class="form-select form-select-sm glass-input">
+                    <option value="date_asc" ${f.sortBy === "date_asc" ? "selected" : ""}>Old–New</option>
+                    <option value="date_desc" ${f.sortBy === "date_desc" ? "selected" : ""}>New–Old</option>
+                    <option value="amount_desc" ${f.sortBy === "amount_desc" ? "selected" : ""}>Amount</option>
+                  </select>
+                </div>
+              </div>`
+            : ""
+        }
       </div>
 
       <!-- Expense Entries List / Quick Table -->
@@ -598,15 +591,13 @@ window.AppExpenses = {
             })()
       }
 
-      <!-- NEW BOTTOM SECTION: CLIENT & OWNER EXPENSE DATA UNDERSTANDING & MONTHLY BILLS GALLERY -->
-      ${this.renderBottomClientInsights(allMonthExpenses, filtered, weekSums, monthLabel, periodMeta, isAdmin)}
-
-      <!-- NEW BOTTOM SECTION 2: DETAILED TWO-MONTH COMPARISON (CLIENT + ADMIN) -->
-      ${this.renderTwoMonthComparisonWrapper()}
+      <!-- Detailed Insights & Two-Month Comparison (Shown Inside Summary Tab) -->
+      ${showInsights ? this.renderBottomClientInsights(allMonthExpenses, filtered, weekSums, monthLabel, periodMeta, isAdmin) : ""}
+      ${showInsights ? this.renderTwoMonthComparisonWrapper() : ""}
     `;
 
     this.bindEvents();
-    this.ensureCompareMonthsLoaded();
+    if (showInsights) this.ensureCompareMonthsLoaded();
     if (!isTableMode && showCharts) {
       window.AppCharts.renderExpenseCharts(allMonthExpenses, window.AppState.expenseTrends);
     } else {
@@ -1541,6 +1532,19 @@ window.AppExpenses = {
       } else {
         window.AppState.showExpenseCharts = !window.AppState.showExpenseCharts;
       }
+      rerender();
+    });
+
+    document.getElementById("toggleExpFiltersBtn")?.addEventListener("click", () => {
+      window.AppState.showExpenseFilters = !window.AppState.showExpenseFilters;
+      rerender();
+    });
+    document.getElementById("toggleExpExportsBtn")?.addEventListener("click", () => {
+      window.AppState.showExpenseExports = !window.AppState.showExpenseExports;
+      rerender();
+    });
+    document.getElementById("toggleExpInsightsBtn")?.addEventListener("click", () => {
+      window.AppState.showExpenseInsights = !window.AppState.showExpenseInsights;
       rerender();
     });
 

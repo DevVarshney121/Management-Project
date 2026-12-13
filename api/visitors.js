@@ -761,46 +761,69 @@ module.exports = async function handler(req, res) {
     if (req.method === "GET") {
       const requestedMonth = String(query.get("month") || "all").trim();
       const monthFilter = requestedMonth === "all" ? "all" : clampBillingMonth(requestedMonth, "2026-12");
+      const wantSync = query.get("sync") === "1" && query.get("nosync") !== "1";
+      const limit = Math.min(200, Math.max(10, Number(query.get("limit")) || 100));
+      const offset = Math.max(0, Number(query.get("offset")) || 0);
 
-      const { data: settingsRow } = await supabase
-        .from("mgmt_settings")
-        .select("visitor_webhook_secret, visitor_sheet_csv_url, visitor_form_url")
-        .eq("owner_id", userId)
-        .maybeSingle();
+      const VISITOR_COLS =
+        "id, billing_month, visit_timestamp, full_name, mobile_number, room_required, referral_source, visit_status, source, notes, converted_profile_id, is_favorite";
 
-      // Auto-sync live Google Sheet whenever a Sheet URL is configured (optional ?nosync=1 skips for tests)
-      let sheetSyncStatus = { configured: false, ok: false, needsSharePermission: false, imported: 0, message: "" };
-      const sheetUrlToSync = settingsRow?.visitor_sheet_csv_url || DEFAULT_SHEET_EXPORT_URL;
-      if (query.get("nosync") !== "1" && sheetUrlToSync) {
-        sheetSyncStatus = await syncVisitorSheetForOwner(supabase, userId, sheetUrlToSync);
-      }
+      const buildListQuery = () => {
+        let q = supabase
+          .from("mgmt_visitors")
+          .select(VISITOR_COLS)
+          .eq("owner_id", userId)
+          .eq("is_deleted", false)
+          .order("visit_timestamp", { ascending: false })
+          .order("id", { ascending: false })
+          .range(offset, offset + limit - 1);
+        if (monthFilter !== "all") q = q.eq("billing_month", monthFilter);
+        return q;
+      };
 
-      let listQuery = supabase
-        .from("mgmt_visitors")
-        .select("*")
-        .eq("owner_id", userId)
-        .eq("is_deleted", false)
-        .order("visit_timestamp", { ascending: false })
-        .order("id", { ascending: false });
-
-      if (monthFilter !== "all") {
-        listQuery = listQuery.eq("billing_month", monthFilter);
-      }
-
-      const [listRes, allCountsRes] = await Promise.all([
-        listQuery,
+      const buildCountsQuery = () =>
         supabase
           .from("mgmt_visitors")
-          .select("billing_month, room_required, referral_source, visit_status")
+          .select("billing_month")
           .eq("owner_id", userId)
-          .eq("is_deleted", false),
+          .eq("is_deleted", false);
+
+      const needSettings = session.role === "admin" || wantSync;
+      const [settingsRes, initListRes, initCountsRes] = await Promise.all([
+        needSettings
+          ? supabase
+              .from("mgmt_settings")
+              .select("visitor_webhook_secret, visitor_sheet_csv_url, visitor_form_url")
+              .eq("owner_id", userId)
+              .maybeSingle()
+          : Promise.resolve({ data: null, error: null }),
+        buildListQuery(),
+        buildCountsQuery(),
       ]);
+
+      const settingsRow = settingsRes.data;
+      let listRes = initListRes;
+      let allCountsRes = initCountsRes;
+
+      // Only hit external Google Sheets when ?sync=1 is explicitly requested (keeps tab open <200ms)
+      let sheetSyncStatus = { configured: Boolean(settingsRow?.visitor_sheet_csv_url), ok: true, needsSharePermission: false, imported: 0, message: "" };
+      const sheetUrlToSync = settingsRow?.visitor_sheet_csv_url || DEFAULT_SHEET_EXPORT_URL;
+      if (wantSync && sheetUrlToSync) {
+        sheetSyncStatus = await syncVisitorSheetForOwner(supabase, userId, sheetUrlToSync);
+        if (sheetSyncStatus.imported > 0) {
+          [listRes, allCountsRes] = await Promise.all([buildListQuery(), buildCountsQuery()]);
+        }
+      }
 
       const err = listRes.error || allCountsRes.error;
       if (err) return sendJson(res, 500, { error: err.message });
 
       const visitors = listRes.data || [];
       const allRows = allCountsRes.data || [];
+      const totalMonthCount =
+        monthFilter === "all"
+          ? allRows.length
+          : allRows.filter((r) => (r.billing_month || "2026-12") === monthFilter).length;
 
       const byRoom = Object.fromEntries(ROOM_OPTIONS.map((r) => [r, 0]));
       const byReferral = Object.fromEntries(REFERRAL_OPTIONS.map((r) => [r, 0]));
@@ -845,6 +868,7 @@ module.exports = async function handler(req, res) {
         formUrl: DEFAULT_FORM_URL,
         visitors,
         totalAllMonths: allRows.length,
+        hasMore: offset + visitors.length < totalMonthCount,
         monthCounts,
         summary: {
           total: visitors.length,

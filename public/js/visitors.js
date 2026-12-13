@@ -16,6 +16,9 @@ window.AppVisitors = {
   _pollTimer: null,
   _armedDeleteId: null,
   _armedDeleteTimer: null,
+  _cache: {},
+  _limit: 100,
+  hasMore: false,
 
   ROOM_OPTIONS: ["One sharing", "Two sharing", "Three sharing", "Four sharing"],
   REFERRAL_OPTIONS: ["Friend/Reference", "Google Map", "Instagram", "Google"],
@@ -25,31 +28,43 @@ window.AppVisitors = {
     if (this._pollTimer) return;
     this._pollTimer = setInterval(() => {
       if (window.AppState.authenticated && window.AppState.activeTab === "visitors" && !this.loading) {
-        this.load(true);
+        this.load(true, false);
       }
-    }, 18000);
+    }, 20000);
   },
 
-  async load(silent = false) {
+  async load(silent = false, forceSync = false) {
     this.loading = true;
     if (!silent) this.renderDomOnly();
     try {
       const f = window.AppState.visitorFilters;
       const monthParam = f.scope === "month" ? (window.AppState.month || "2026-12") : "all";
-      const res = await window.apiFetch(`/api/visitors?month=${encodeURIComponent(monthParam)}`);
+      const qs = `month=${encodeURIComponent(monthParam)}&limit=${this._limit}${forceSync ? "&sync=1" : ""}`;
+      const res = await window.apiFetch(`/api/visitors?${qs}`);
       this.visitors = res.visitors || [];
       this.summary = res.summary || { total: 0, byRoom: {}, byReferral: {}, byStatus: {} };
       this.totalAllMonths = Number(res.totalAllMonths || this.visitors.length || 0);
       this.monthCounts = res.monthCounts || {};
-      this.setupInfo = res.setupInfo || null;
+      this.hasMore = Boolean(res.hasMore);
+      this.setupInfo = res.setupInfo || this.setupInfo;
       this.sheetSyncStatus = res.sheetSyncStatus || null;
       this.formUrl = res.formUrl || this.formUrl;
+      this._cache[monthParam] = {
+        visitors: this.visitors,
+        summary: this.summary,
+        totalAllMonths: this.totalAllMonths,
+        monthCounts: this.monthCounts,
+        hasMore: this.hasMore,
+      };
       window.AppState.visitorSummary = {
         totalAll: this.totalAllMonths,
         monthCount: this.monthCounts?.[window.AppState.month || "2026-12"] ?? this.visitors.length,
         newCount: this.summary.byStatus?.New || 0,
         convertedCount: this.summary.byStatus?.Converted || 0,
       };
+      if (forceSync && this.sheetSyncStatus?.imported > 0) {
+        window.AppNotifications.showToast("Synced", `${this.sheetSyncStatus.imported} new visitor(s) imported.`, "success");
+      }
     } catch (err) {
       window.AppNotifications.showToast("Visitors", err.message, "danger");
     } finally {
@@ -60,8 +75,23 @@ window.AppVisitors = {
 
   render() {
     this.startAutoPoll();
-    this.renderDomOnly();
-    this.load(true);
+    const f = window.AppState.visitorFilters;
+    const monthParam = f.scope === "month" ? (window.AppState.month || "2026-12") : "all";
+    const cached = this._cache[monthParam];
+    if (cached) {
+      this.visitors = cached.visitors;
+      this.summary = cached.summary;
+      this.totalAllMonths = cached.totalAllMonths;
+      this.monthCounts = cached.monthCounts;
+      this.hasMore = cached.hasMore;
+      this.loading = false;
+      this.renderDomOnly();
+      this.load(true, false);
+    } else {
+      this.loading = true;
+      this.renderDomOnly();
+      this.load(true, false);
+    }
   },
 
   getFilteredVisitors() {
@@ -370,7 +400,16 @@ window.AppVisitors = {
                   `;
                 })
                 .join("")}
-            </div>`
+            </div>
+            ${
+              this.hasMore
+                ? `<div class="text-center mb-3">
+                    <button type="button" id="visLoadMoreBtn" class="btn btn-glass-soft btn-sm px-3 py-1" style="font-size:11px;">
+                      <i class="bi bi-chevron-down me-1"></i>Load More
+                    </button>
+                  </div>`
+                : ""
+            }`
       }
     `;
 
@@ -430,8 +469,12 @@ window.AppVisitors = {
 
   bindEvents() {
     document.getElementById("visBackToMoreBtn")?.addEventListener("click", () => window.AppMain.switchTab("more"));
-    document.getElementById("visRefreshBtn")?.addEventListener("click", () => this.load(false));
-    document.getElementById("visCheckSyncNowBtn")?.addEventListener("click", () => this.load(false));
+    document.getElementById("visRefreshBtn")?.addEventListener("click", () => this.load(false, true));
+    document.getElementById("visCheckSyncNowBtn")?.addEventListener("click", () => this.load(false, true));
+    document.getElementById("visLoadMoreBtn")?.addEventListener("click", () => {
+      this._limit += 100;
+      this.load(false, false);
+    });
     document.getElementById("visToggleChartsBtn")?.addEventListener("click", () => {
       window.AppState.showVisitorCharts = !window.AppState.showVisitorCharts;
       this.renderDomOnly();
