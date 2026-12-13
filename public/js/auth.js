@@ -147,6 +147,7 @@ window.AppAuth = {
   },
 
   showLoginScreen(noticeMsg = "") {
+    document.getElementById("bootSplash")?.classList.add("d-none");
     document.getElementById("mainAppScreen").classList.add("d-none");
     document.getElementById("loginScreen").classList.remove("d-none");
     const errBox = document.getElementById("loginError");
@@ -160,6 +161,7 @@ window.AppAuth = {
   },
 
   showAppScreen() {
+    document.getElementById("bootSplash")?.classList.add("d-none");
     document.getElementById("loginScreen").classList.add("d-none");
     document.getElementById("mainAppScreen").classList.remove("d-none");
   },

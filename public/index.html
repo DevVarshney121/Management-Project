@@ -36,6 +36,14 @@
         <div class="ambient-orb orb-3"></div>
       </div>
 
+      <!-- Initial Boot Loader (Prevents blank flash while checking session) -->
+      <div id="bootSplash" class="position-relative z-1 flex-grow-1 d-flex flex-column align-items-center justify-content-center p-4">
+        <div class="glass-card d-flex align-items-center justify-content-center p-3 mb-2" style="width:64px;height:64px;border-radius:20px;">
+          <img src="/assets/logo.svg" alt="The Elite Stay PG" width="40" height="40" />
+        </div>
+        <div class="small fw-semibold text-secondary">Loading Portal...</div>
+      </div>
+
       <!-- ================================================================
            SCREEN 1: COMMON GLASS LOGIN PAGE (Admin & Client share 1 prompt)
            ================================================================ -->
