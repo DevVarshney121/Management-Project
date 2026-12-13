@@ -52,10 +52,14 @@ window.AppMain = {
   },
 
   bindShellEvents() {
-    document.querySelectorAll(".dock-btn").forEach((btn) => {
+    document.querySelectorAll(".dock-btn, .sidebar-nav-btn").forEach((btn) => {
       btn.addEventListener("click", () => {
         this.switchTab(btn.dataset.tab);
       });
+    });
+
+    document.getElementById("headerAiBtn")?.addEventListener("click", () => {
+      this.switchTab("ai");
     });
 
     document.getElementById("bellBtn")?.addEventListener("click", () => {
@@ -81,7 +85,8 @@ window.AppMain = {
       setTimeout(() => {
         if (
           window.AppState.activeTab === "profiles" &&
-          window.AppState.profileViewMode === "cards"
+          window.AppState.profileViewMode === "cards" &&
+          window.AppState.showProfileCharts
         ) {
           window.AppCharts.renderProfileCharts(
             window.AppState.profiles,
@@ -113,10 +118,11 @@ window.AppMain = {
   switchTab(tabName) {
     window.AppState.activeTab = tabName;
 
-    document.querySelectorAll(".dock-btn").forEach((b) => {
-      const dockKey = ["showcase", "visitors", "staff"].includes(tabName) ? "more" : tabName;
-      b.classList.toggle("active", b.dataset.tab === dockKey);
+    const navKey = ["profiles", "payments", "beds"].includes(tabName) ? "more" : tabName;
+    document.querySelectorAll(".dock-btn, .sidebar-nav-btn").forEach((b) => {
+      b.classList.toggle("active", b.dataset.tab === navKey);
     });
+    document.getElementById("headerAiBtn")?.classList.toggle("btn-glass-dark", tabName === "ai");
 
     document.querySelectorAll(".tab-view").forEach((pane) => {
       pane.classList.toggle("d-none", pane.id !== `tab-${tabName}`);
@@ -160,17 +166,7 @@ window.AppMain = {
     } else if (tab === "expenses") {
       window.AppExpenses.render();
     } else if (tab === "beds") {
-      this.renderComingSoon(
-        "tab-beds",
-        "Floor, Room & Bed Allocation",
-        "Phase 4 (Coming Soon)",
-        "bi-door-open-fill",
-        [
-          "Visual map of every floor, room, occupied bed, and empty bed",
-          "Track student bed/room transfers with history logs",
-          "Real-time occupancy percentage charts",
-        ]
-      );
+      this.renderBedsTab();
     } else if (tab === "ai") {
       if (window.AppAiChat?.render) {
         window.AppAiChat.render();
@@ -532,124 +528,321 @@ window.AppMain = {
     this.bindSettingsEvents(document.getElementById("settingsModalBody"), true);
   },
 
+  getRoomBedSummary() {
+    const profiles = window.AppState.profiles || [];
+    const capForType = (rt) => {
+      const s = String(rt || "").toLowerCase();
+      if (s.includes("single") || s.includes("one")) return 1;
+      if (s.includes("two") || s.includes("double")) return 2;
+      if (s.includes("four")) return 4;
+      return 3;
+    };
+
+    const roomMap = new Map();
+    for (const p of profiles) {
+      const rNo = String(p.room_number || "").trim() || "Unassigned";
+      const rt = String(p.room_type || "Three sharing").trim() || "Three sharing";
+      if (!roomMap.has(rNo)) {
+        roomMap.set(rNo, { roomNumber: rNo, roomType: rt, capacity: capForType(rt), occupants: [] });
+      }
+      const entry = roomMap.get(rNo);
+      entry.occupants.push(p);
+      entry.capacity = Math.max(entry.capacity, entry.occupants.length);
+    }
+
+    const rooms = Array.from(roomMap.values()).sort((a, b) =>
+      String(a.roomNumber).localeCompare(String(b.roomNumber), undefined, { numeric: true, sensitivity: "base" })
+    );
+    const totalBeds = rooms.reduce((s, r) => s + r.capacity, 0);
+    const occupiedBeds = rooms.reduce((s, r) => s + r.occupants.length, 0);
+    const emptyBeds = Math.max(0, totalBeds - occupiedBeds);
+    const occupancyPct = totalBeds > 0 ? Math.round((occupiedBeds / totalBeds) * 100) : 0;
+
+    return { rooms, totalRooms: rooms.length, totalBeds, occupiedBeds, emptyBeds, occupancyPct };
+  },
+
+  renderBedsTab() {
+    const el = document.getElementById("tab-beds");
+    if (!el) return;
+
+    const month = window.AppState.month || "2026-12";
+    const monthLabel = window.AppUtils.getMonthLabel(month);
+    const shortMonth = window.AppConfig?.MONTH_OPTIONS?.find((m) => m.value === month)?.short || monthLabel;
+    const bf = window.AppState.bedFilters || { search: "", status: "all", roomType: "all" };
+    const summary = this.getRoomBedSummary();
+    const q = String(bf.search || "").trim().toLowerCase();
+
+    const filteredRooms = summary.rooms.filter((r) => {
+      const isFull = r.occupants.length >= r.capacity;
+      if (bf.status === "available" && isFull) return false;
+      if (bf.status === "full" && !isFull) return false;
+      if (bf.roomType !== "all" && r.roomType !== bf.roomType) return false;
+      if (q) {
+        const occNames = r.occupants.map((o) => `${o.full_name} ${o.mobile_number}`).join(" ");
+        const hay = `${r.roomNumber} ${r.roomType} ${occNames}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+
+    const showFilters = Boolean(window.AppState.showBedFilters);
+    const hasExtraFilter = bf.roomType !== "all";
+
+    el.innerHTML = `
+      <div class="glass-card p-2 px-3 mb-2">
+        <div class="d-flex align-items-center justify-content-between gap-2">
+          <div class="d-flex align-items-center gap-2" style="min-width:0;">
+            <button type="button" id="bedsBackToMoreBtn" class="btn btn-glass-soft btn-sm px-2 py-1" style="font-size:11px;">
+              <i class="bi bi-arrow-left"></i>
+            </button>
+            <h2 class="h6 fw-bold mb-0 text-truncate"><i class="bi bi-door-open-fill text-accent me-1"></i>Beds &amp; Rooms</h2>
+            <span class="pill-badge pill-emerald" style="font-size:10px;padding:2px 7px;">${window.AppUtils.escapeHtml(shortMonth)}</span>
+          </div>
+          <button type="button" id="bedsOpenProfilesBtn" class="btn btn-glass-soft btn-sm px-2 py-1 flex-shrink-0" style="font-size:11px;">
+            <i class="bi bi-people-fill text-accent me-1"></i>Profiles
+          </button>
+        </div>
+      </div>
+
+      <div class="glass-card p-2 px-3 mb-2 d-flex align-items-center justify-content-between gap-2 flex-wrap" style="font-size:11px;">
+        <div>
+          <span class="text-secondary">Rooms:</span> <strong>${summary.totalRooms}</strong>
+          <span class="text-muted mx-1">•</span>
+          <span class="text-secondary">Beds:</span> <strong>${summary.totalBeds}</strong>
+          <span class="text-muted mx-1">•</span>
+          <span class="text-secondary">Occupied:</span> <strong class="text-accent">${summary.occupiedBeds}</strong>
+          <span class="text-muted mx-1">•</span>
+          <span class="text-secondary">Empty:</span> <strong class="text-primary">${summary.emptyBeds}</strong>
+        </div>
+        <span class="text-secondary fw-bold" style="font-size:10.5px;">${summary.occupancyPct}% Occupied</span>
+      </div>
+
+      <div class="glass-card p-2 px-3 mb-2">
+        <div class="d-flex align-items-center justify-content-between gap-1 flex-wrap">
+          <div class="view-mode-switch flex-wrap">
+            ${[
+              ["all", `All (${summary.totalRooms})`],
+              ["available", "Empty Slots"],
+              ["full", "Full"],
+            ]
+              .map(
+                ([val, lbl]) => `
+              <button type="button" class="view-mode-btn bed-status-pill ${bf.status === val ? "active" : ""}" data-status="${val}" style="font-size:10.5px;padding:3px 8px;">${lbl}</button>
+            `
+              )
+              .join("")}
+          </div>
+          <div class="d-flex align-items-center gap-1">
+            <button type="button" id="bedsToggleFiltersBtn" class="btn ${showFilters || hasExtraFilter ? "btn-glass-dark" : "btn-glass-soft"} btn-sm px-2 py-0" style="font-size:10.5px;min-height:26px;">
+              <i class="bi bi-funnel-fill me-1"></i>Filters${hasExtraFilter ? " •" : ""}
+            </button>
+            <button type="button" id="bedsResetFiltersBtn" class="btn btn-glass-soft btn-sm px-2 py-0" style="font-size:10.5px;min-height:26px;" title="Reset">
+              <i class="bi bi-arrow-counterclockwise"></i>
+            </button>
+          </div>
+        </div>
+
+        <div class="input-group input-group-sm mt-2">
+          <span class="input-group-text glass-input border-end-0"><i class="bi bi-search"></i></span>
+          <input type="text" id="bedSearchInput" class="form-control glass-input border-start-0" style="min-height:30px;font-size:0.78rem;" value="${window.AppUtils.escapeHtml(bf.search || "")}" placeholder="Search room number, resident name..." />
+        </div>
+
+        ${
+          showFilters
+            ? `<div class="showcase-filter-grid mt-2 pt-2 border-top border-secondary-subtle">
+                <div>
+                  <label class="form-label mb-0 text-secondary fw-semibold" style="font-size:9.5px;" for="bedRoomTypeSelect">Sharing</label>
+                  <select id="bedRoomTypeSelect" class="form-select form-select-sm glass-input">
+                    <option value="all" ${bf.roomType === "all" ? "selected" : ""}>All Types</option>
+                    <option value="Single" ${bf.roomType === "Single" ? "selected" : ""}>Single</option>
+                    <option value="Two sharing" ${bf.roomType === "Two sharing" ? "selected" : ""}>Two sharing</option>
+                    <option value="Three sharing" ${bf.roomType === "Three sharing" ? "selected" : ""}>Three sharing</option>
+                    <option value="Four sharing" ${bf.roomType === "Four sharing" ? "selected" : ""}>Four sharing</option>
+                  </select>
+                </div>
+              </div>`
+            : ""
+        }
+      </div>
+
+      ${
+        filteredRooms.length === 0
+          ? `<div class="glass-card p-4 text-center">
+              <i class="bi bi-door-open fs-1 text-secondary opacity-50"></i>
+              <h6 class="fw-bold mt-2 mb-1">No Rooms Found for ${window.AppUtils.escapeHtml(monthLabel)}</h6>
+              <p class="small text-secondary mb-0">Try resetting filters or add resident room assignments in Profiles.</p>
+            </div>`
+          : `<div class="profiles-grid">
+              ${filteredRooms
+                .map((r) => {
+                  const empty = Math.max(0, r.capacity - r.occupants.length);
+                  const bedIcons =
+                    Array.from({ length: r.occupants.length }, () => `<i class="bi bi-person-fill-check text-accent"></i>`).join("") +
+                    Array.from({ length: empty }, () => `<i class="bi bi-door-open text-muted opacity-50"></i>`).join("");
+                  return `
+                    <div class="glass-card p-3">
+                      <div class="d-flex align-items-center justify-content-between gap-2 mb-2">
+                        <div>
+                          <div class="fw-bold">Room ${window.AppUtils.escapeHtml(r.roomNumber)}</div>
+                          <div class="text-muted" style="font-size:11px;">${window.AppUtils.escapeHtml(r.roomType)}</div>
+                        </div>
+                        <span class="pill-badge ${empty > 0 ? "pill-amber" : "pill-emerald"}" style="font-size:10px;">
+                          ${r.occupants.length}/${r.capacity} Beds${empty > 0 ? ` • ${empty} Empty` : " • Full"}
+                        </span>
+                      </div>
+                      <div class="d-flex align-items-center gap-2 mb-2 fs-6">${bedIcons}</div>
+                      <div class="d-flex flex-wrap gap-1">
+                        ${r.occupants
+                          .map(
+                            (o) => `<button type="button" class="btn btn-glass-soft btn-sm py-0 px-2 bed-occ-btn" data-prof-id="${o.id}" style="font-size:11px;">${window.AppUtils.escapeHtml(o.full_name)}</button>`
+                          )
+                          .join("")}
+                      </div>
+                    </div>
+                  `;
+                })
+                .join("")}
+            </div>`
+      }
+    `;
+
+    document.getElementById("bedsBackToMoreBtn")?.addEventListener("click", () => this.switchTab("more"));
+    document.getElementById("bedsOpenProfilesBtn")?.addEventListener("click", () => this.switchTab("profiles"));
+    document.querySelectorAll(".bed-status-pill").forEach((b) => {
+      b.addEventListener("click", () => {
+        window.AppState.bedFilters.status = b.dataset.status || "all";
+        this.renderBedsTab();
+      });
+    });
+    document.getElementById("bedsToggleFiltersBtn")?.addEventListener("click", () => {
+      window.AppState.showBedFilters = !window.AppState.showBedFilters;
+      this.renderBedsTab();
+    });
+    document.getElementById("bedsResetFiltersBtn")?.addEventListener("click", () => {
+      window.AppState.bedFilters = { search: "", status: "all", roomType: "all" };
+      this.renderBedsTab();
+    });
+    document.getElementById("bedSearchInput")?.addEventListener("input", (e) => {
+      window.AppState.bedFilters.search = e.target.value;
+      const pos = e.target.selectionStart || 0;
+      this.renderBedsTab();
+      const next = document.getElementById("bedSearchInput");
+      if (next) {
+        next.focus();
+        next.setSelectionRange(pos, pos);
+      }
+    });
+    document.getElementById("bedRoomTypeSelect")?.addEventListener("change", (e) => {
+      window.AppState.bedFilters.roomType = e.target.value || "all";
+      this.renderBedsTab();
+    });
+    document.querySelectorAll(".bed-occ-btn").forEach((b) => {
+      b.addEventListener("click", () => {
+        const p = (window.AppState.profiles || []).find((x) => x.id === Number(b.dataset.profId));
+        if (p && window.AppProfiles?.openDetailModal) window.AppProfiles.openDetailModal(p);
+      });
+    });
+  },
+
   renderMoreTab() {
     const el = document.getElementById("tab-more");
     if (!el) return;
     const monthLabel = window.AppUtils.getMonthLabel(window.AppState.month);
+    const profiles = window.AppState.profiles || [];
+    const payments = window.AppState.payments || [];
+    const paySum = window.AppExport?.summarizePayments ? window.AppExport.summarizePayments(payments) : { totalCollected: 0, totalBalance: 0, paidCount: 0, partialCount: 0, unpaidCount: 0 };
+    const totalProfileRent = profiles.reduce((s, p) => s + Number(p.monthly_rent || 0), 0);
+    const bedSum = this.getRoomBedSummary();
 
     el.innerHTML = `
-      <div class="glass-card p-3 mb-3">
+      <div class="glass-card p-2 px-3 mb-3">
         <div class="d-flex align-items-center justify-content-between gap-2 flex-wrap">
-          <div>
-            <h5 class="fw-bold mb-1"><i class="bi bi-grid-1x2-fill text-accent me-2"></i>More Modules</h5>
-            <p class="small text-secondary mb-0">
-              PG Photos &amp; Reports, Live Visitor Enquiries (Google Form), &amp; Staff Salary Sheet for ${window.AppUtils.escapeHtml(monthLabel)}.
-            </p>
+          <div class="d-flex align-items-center gap-2">
+            <h5 class="h6 fw-bold mb-0"><i class="bi bi-grid-1x2-fill text-accent me-1"></i>More</h5>
+            <span class="pill-badge pill-emerald" style="font-size:10px;padding:2px 8px;">${window.AppUtils.escapeHtml(monthLabel)}</span>
           </div>
-          <span class="pill-badge pill-emerald">3 Modules Live</span>
+          <span class="text-secondary small fw-semibold" style="font-size:11px;">Profile • Payment • Bed</span>
         </div>
       </div>
 
       <div class="more-cards-grid">
-        <!-- ACTIVE MODULE: PG Photos & Reports Showcase -->
-        <div class="glass-card glass-card-hover p-3 h-100 d-flex flex-column justify-content-between" style="cursor:pointer;" data-more-tab="showcase">
+        <!-- 1. Resident Profiles -->
+        <div class="glass-card glass-card-hover p-3 h-100 d-flex flex-column justify-content-between" style="cursor:pointer;" data-more-tab="profiles">
           <div>
-            <div class="d-flex align-items-start justify-content-between mb-3">
-              <div class="glass-inset d-flex align-items-center justify-content-center" style="width:46px;height:46px;border-radius:14px;">
-                <i class="bi bi-images fs-5 text-accent"></i>
-              </div>
-              <span class="pill-badge pill-emerald">Live Now</span>
-            </div>
-            <h5 class="fw-bold mb-1">PG Photos &amp; Reports</h5>
-            <p class="small text-secondary mb-3">
-              View &amp; present daily, weekly &amp; monthly Elite Stay PG photos and PDF reports for ${window.AppUtils.escapeHtml(monthLabel)}.
-            </p>
-          </div>
-          <div class="d-flex align-items-center gap-3 small fw-bold text-accent pt-2 border-top border-secondary-subtle">
-            <span>Daily</span>
-            <span>Weekly</span>
-            <span>Monthly • Open</span>
-          </div>
-        </div>
-
-        <!-- Visitor Enquiries Card (Live Google Form Auto-Sync Module) -->
-        <div class="glass-card glass-card-hover p-3 h-100 d-flex flex-column justify-content-between" style="cursor:pointer;" data-more-tab="visitors">
-          <div>
-            <div class="d-flex align-items-start justify-content-between mb-3">
-              <div class="glass-inset d-flex align-items-center justify-content-center" style="width:46px;height:46px;border-radius:14px;">
+            <div class="d-flex align-items-start justify-content-between mb-2">
+              <div class="glass-inset d-flex align-items-center justify-content-center" style="width:44px;height:44px;border-radius:14px;">
                 <i class="bi bi-people-fill fs-5 text-accent"></i>
               </div>
-              <span class="pill-badge pill-emerald">${window.AppState.visitorSummary?.totalAll || 0} Visitors • Live</span>
+              <span class="pill-badge pill-emerald">${profiles.length} Active</span>
             </div>
-            <h5 class="fw-bold mb-1">Visitor Enquiries</h5>
-            <p class="small text-secondary mb-3">
-              Dynamic Google Form leads, room requirements, referral analytics &amp; 1-click resident conversion.
+            <h5 class="fw-bold mb-1">Profile</h5>
+            <p class="small text-secondary mb-2">
+              Resident profiles, ID/Aadhaar docs &amp; monthly rent details for ${window.AppUtils.escapeHtml(monthLabel)}.
             </p>
           </div>
           <div class="d-flex align-items-center gap-3 small fw-bold text-accent pt-2 border-top border-secondary-subtle">
-            <span>New: ${window.AppState.visitorSummary?.newCount || 0}</span>
-            <span>Converted: ${window.AppState.visitorSummary?.convertedCount || 0}</span>
+            <span>Residents: ${profiles.length}</span>
+            <span class="mono-num">Rent: ${window.AppUtils.formatRs(totalProfileRent)}</span>
           </div>
         </div>
 
-        <!-- Salary & Staff Sheet Card (Live Excel Payroll Module) -->
-        <div class="glass-card glass-card-hover p-3 h-100 d-flex flex-column justify-content-between" style="cursor:pointer;" data-more-tab="staff">
+        <!-- 2. Payments & Rent -->
+        <div class="glass-card glass-card-hover p-3 h-100 d-flex flex-column justify-content-between" style="cursor:pointer;" data-more-tab="payments">
           <div>
-            <div class="d-flex align-items-start justify-content-between mb-3">
-              <div class="glass-inset d-flex align-items-center justify-content-center" style="width:46px;height:46px;border-radius:14px;">
-                <i class="bi bi-person-workspace fs-5 text-dark"></i>
+            <div class="d-flex align-items-start justify-content-between mb-2">
+              <div class="glass-inset d-flex align-items-center justify-content-center" style="width:44px;height:44px;border-radius:14px;">
+                <i class="bi bi-wallet2 fs-5 text-accent"></i>
               </div>
-              <span class="pill-badge pill-emerald">Live Now</span>
+              <span class="pill-badge ${(paySum.partialCount + paySum.unpaidCount) > 0 ? "pill-amber" : "pill-emerald"}">${paySum.paidCount} Paid • ${paySum.partialCount + paySum.unpaidCount} Due</span>
             </div>
-            <h5 class="fw-bold mb-1">Staff Salary Sheet</h5>
-            <p class="small text-secondary mb-3">
-              Month-wise staff payroll, increments/decrements, active/left staff tracking &amp; PDF exports.
+            <h5 class="fw-bold mb-1">Payment</h5>
+            <p class="small text-secondary mb-2">
+              Rent records, 1-click Email &amp; WhatsApp reminders, bills &amp; receipts for ${window.AppUtils.escapeHtml(monthLabel)}.
             </p>
           </div>
           <div class="d-flex align-items-center gap-3 small fw-bold text-accent pt-2 border-top border-secondary-subtle">
-            <span>Staff: ${window.AppState.staffSummary?.activeEmployees ?? 0} Active</span>
-            <span>${window.AppState.staffSummary?.hasPayrollEntries ? `Monthly: ${window.AppUtils.formatRs(window.AppState.staffSummary?.payrollTotal || 0)}` : `Base: ${window.AppUtils.formatRs(window.AppState.staffSummary?.rosterSalaryTotal || 0)}`}</span>
+            <span class="mono-num">Collected: ${window.AppUtils.formatRs(paySum.totalCollected)}</span>
+            <span class="mono-num ${(paySum.totalBalance > 0 ? "text-danger" : "")}">Due: ${window.AppUtils.formatRs(paySum.totalBalance)}</span>
           </div>
         </div>
 
-        <!-- Beds Details Card -->
+        <!-- 3. Beds & Rooms Occupancy -->
         <div class="glass-card glass-card-hover p-3 h-100 d-flex flex-column justify-content-between" style="cursor:pointer;" data-more-tab="beds">
           <div>
-            <div class="d-flex align-items-start justify-content-between mb-3">
-              <div class="glass-inset d-flex align-items-center justify-content-center" style="width:46px;height:46px;border-radius:14px;">
-                <i class="bi bi-building-fill fs-5 text-primary"></i>
+            <div class="d-flex align-items-start justify-content-between mb-2">
+              <div class="glass-inset d-flex align-items-center justify-content-center" style="width:44px;height:44px;border-radius:14px;">
+                <i class="bi bi-door-open-fill fs-5 text-primary"></i>
               </div>
-              <span class="pill-badge pill-indigo">0% Occupied • Soon</span>
+              <span class="pill-badge pill-indigo">${bedSum.occupancyPct}% Occupied</span>
             </div>
-            <h5 class="fw-bold mb-1">Beds Details</h5>
-            <p class="small text-secondary mb-3">
-              View total beds, occupied/empty beds, floor-wise, room-wise &amp; seater-wise occupancy.
+            <h5 class="fw-bold mb-1">Bed</h5>
+            <p class="small text-secondary mb-2">
+              Room-wise &amp; sharing-wise occupied and empty beds for ${window.AppUtils.escapeHtml(monthLabel)}.
             </p>
           </div>
           <div class="d-flex align-items-center gap-3 small fw-bold text-primary pt-2 border-top border-secondary-subtle">
-            <span>Total: 0</span>
-            <span>Occupied: 0</span>
-            <span>Empty: 0</span>
+            <span>Rooms: ${bedSum.totalRooms}</span>
+            <span>Occupied: ${bedSum.occupiedBeds}/${bedSum.totalBeds}</span>
+            <span>Empty: ${bedSum.emptyBeds}</span>
           </div>
         </div>
 
-        <!-- Feedback Form Reports Card -->
-        <div class="glass-card glass-card-hover p-3 h-100 d-flex flex-column justify-content-between" style="cursor:pointer;" data-more-coming="Feedback Reports">
+        <!-- 4. EliteMind AI Assistant -->
+        <div class="glass-card glass-card-hover p-3 h-100 d-flex flex-column justify-content-between" style="cursor:pointer;" data-more-tab="ai">
           <div>
-            <div class="d-flex align-items-start justify-content-between mb-3">
-              <div class="glass-inset d-flex align-items-center justify-content-center" style="width:46px;height:46px;border-radius:14px;">
-                <i class="bi bi-chat-heart-fill fs-5" style="color:#b45309;"></i>
+            <div class="d-flex align-items-start justify-content-between mb-2">
+              <div class="glass-inset d-flex align-items-center justify-content-center" style="width:44px;height:44px;border-radius:14px;">
+                <i class="bi bi-stars fs-5 text-accent"></i>
               </div>
-              <span class="pill-badge pill-amber">Coming Soon</span>
+              <span class="pill-badge pill-emerald">AI Live</span>
             </div>
-            <h5 class="fw-bold mb-1">Feedback Reports</h5>
-            <p class="small text-secondary mb-3">
-              Collect resident reviews, food &amp; cleanliness ratings, and monthly satisfaction analytics.
+            <h5 class="fw-bold mb-1">EliteMind AI</h5>
+            <p class="small text-secondary mb-2">
+              Ask PG data questions, forecasts &amp; generate PDF or chart reports.
             </p>
           </div>
-          <div class="d-flex align-items-center gap-3 small fw-bold pt-2 border-top border-secondary-subtle" style="color:#b45309;">
-            <span>Responses: 0</span>
-            <span>Avg Rating: -</span>
+          <div class="d-flex align-items-center gap-3 small fw-bold text-accent pt-2 border-top border-secondary-subtle">
+            <span>Open AI Chat</span>
           </div>
         </div>
       </div>
@@ -657,15 +850,6 @@ window.AppMain = {
 
     el.querySelectorAll("[data-more-tab]").forEach((card) => {
       card.addEventListener("click", () => this.switchTab(card.dataset.moreTab));
-    });
-    el.querySelectorAll("[data-more-coming]").forEach((card) => {
-      card.addEventListener("click", () => {
-        window.AppNotifications.showToast(
-          card.dataset.moreComing,
-          "This upcoming module will be added next after Profiles!",
-          "dark"
-        );
-      });
     });
   },
 };

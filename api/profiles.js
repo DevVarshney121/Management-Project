@@ -123,7 +123,8 @@ module.exports = async function handler(req, res) {
         .eq("owner_id", userId)
         .eq("billing_month", month)
         .eq("is_active", true)
-        .order("form_timestamp", { ascending: false });
+        .order("form_timestamp", { ascending: false })
+        .order("id", { ascending: false });
 
       if (error) return sendJson(res, 500, { error: error.message });
       return sendJson(res, 200, { ok: true, profiles: data || [] });

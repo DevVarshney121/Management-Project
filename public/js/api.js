@@ -8,8 +8,11 @@ window.AppState = {
   expiresAt: 0,
   remainingSeconds: 0,
   month: "2026-12",
-  activeTab: "profiles",
-  profileViewMode: "cards", // "cards" (Analytics + Cards) | "table" (Quick No-Scroll Table)
+  activeTab: "expenses",
+  profileViewMode: "cards", // "cards" | "table"
+  showProfileCharts: false,
+  showProfileFilters: false,
+  showProfileExports: false,
   expenseViewMode: "cards", // "cards" | "table"
   showExpenseCharts: false, // Hidden by default; toggled by clicking Charts button in Expenses
   showExpenseFilters: false,
@@ -17,11 +20,20 @@ window.AppState = {
   showExpenseInsights: false,
   paymentViewMode: "cards", // "cards" | "table"
   showPaymentCharts: false, // Hidden by default; toggled by clicking the Charts button
+  showPaymentFilters: false,
+  showPaymentExports: false,
+  showPaymentInsights: false,
   showVisitorCharts: false,
   showVisitorFilters: false,
   showShowcaseFilters: false,
   showStaffCharts: false,
   showStaffFilters: false,
+  showBedFilters: false,
+  bedFilters: {
+    search: "",
+    status: "all", // "all" | "available" | "full"
+    roomType: "all",
+  },
   vaultShowLimit: 5, // Show 5 PDF backups at a time with "Show More"
   expenseVaultLimit: 5,
   paymentVaultLimit: 5,

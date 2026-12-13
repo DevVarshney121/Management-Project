@@ -5,15 +5,54 @@
    ========================================================================== */
 
 window.AppProfiles = {
+  loading: false,
+  _cache: {},
+
+  normalizeRoomType(val) {
+    const s = String(val || "").trim().toLowerCase();
+    if (!s) return "";
+    if (s.includes("one") || s === "single" || s.startsWith("1")) return "Single";
+    if (s.includes("two") || s.includes("double") || s.startsWith("2")) return "Two sharing";
+    if (s.includes("three") || s.includes("triple") || s.startsWith("3")) return "Three sharing";
+    if (s.includes("four") || s.startsWith("4")) return "Four sharing";
+    return String(val || "").trim();
+  },
+
+  async refreshProfiles(silent = false) {
+    if (this.loading) return;
+    const month = window.AppState.month || "2026-12";
+    this.loading = true;
+    this.render();
+    try {
+      const res = await window.apiFetch(`/api/profiles?month=${encodeURIComponent(month)}`);
+      const rows = res?.profiles || [];
+      this._cache[month] = rows;
+      window.AppState.profiles = rows;
+      if (!silent) {
+        window.AppNotifications.showToast("Synced", `${rows.length} resident profiles loaded.`, "success");
+      }
+    } catch (err) {
+      window.AppNotifications.showToast("Profiles", err.message, "danger");
+    } finally {
+      this.loading = false;
+      this.render();
+    }
+  },
+
   render() {
     const container = document.getElementById("tab-profiles");
     if (!container) return;
 
     const isAdmin = window.AppState.role === "admin";
     const isTableMode = window.AppState.profileViewMode === "table";
+    const showCharts = Boolean(window.AppState.showProfileCharts);
+    const showFilters = Boolean(window.AppState.showProfileFilters);
+    const showExports = Boolean(window.AppState.showProfileExports);
     const month = window.AppState.month;
     const monthLabel = window.AppUtils.getMonthLabel(month);
+    const shortMonth = (window.AppConfig?.MONTH_OPTIONS?.find((m) => m.value === month)?.short) || monthLabel;
     const allProfiles = window.AppState.profiles || [];
+    this._cache[month] = allProfiles;
     const filtered = this.getFilteredProfiles(allProfiles);
     const monthBackups = (window.AppState.backups || []).filter(
       (b) => b.billing_month === month && b.module !== "expenses" && b.module !== "payments"
@@ -27,7 +66,6 @@ window.AppProfiles = {
     const studentCount = allProfiles.filter((p) => p.resident_type !== "Employee").length;
     const employeeCount = allProfiles.filter((p) => p.resident_type === "Employee").length;
     const totalRent = allProfiles.reduce((sum, p) => sum + Number(p.monthly_rent || 0), 0);
-    const avgRent = totalCount > 0 ? Math.round(totalRent / totalCount) : 0;
     const totalSecurity = allProfiles.reduce((sum, p) => sum + Number(p.security_deposit || 0), 0);
     const totalUpfront = allProfiles.reduce(
       (sum, p) => sum + Number(p.booking_amount || 0) + Number(p.registration_fee || 0),
@@ -35,82 +73,91 @@ window.AppProfiles = {
     );
 
     const f = window.AppState.filters;
+    const hasExtraFilter = f.roomType !== "all" || f.paymentMode !== "all" || f.docStatus !== "all" || f.sortBy !== "newest";
 
     container.innerHTML = `
-      <!-- Top Action & View Mode Switch Strip -->
-      <div class="glass-card p-3 mb-3">
-        <div class="d-flex align-items-center justify-content-between gap-2 flex-wrap">
-          <div>
-            <div class="d-flex align-items-center gap-2 flex-wrap">
-              <h2 class="h6 fw-bold mb-0">Resident Profiles</h2>
-              <span class="pill-badge pill-emerald">${window.AppUtils.escapeHtml(monthLabel)}</span>
-            </div>
-          </div>
-
-          <div class="d-flex align-items-center gap-2 flex-wrap">
-            <!-- Quick No-Scroll Table vs Cards & Analytics Switch -->
-            <div class="view-mode-switch">
-              <button type="button" class="view-mode-btn ${!isTableMode ? "active" : ""}" data-view-mode="cards">
-                <i class="bi bi-grid-1x2-fill me-1"></i>Analytics
-              </button>
-              <button type="button" class="view-mode-btn ${isTableMode ? "active" : ""}" data-view-mode="table">
-                <i class="bi bi-table me-1"></i>Quick View
-              </button>
-            </div>
-
-            <!-- Amazon-style Saved / Bookmark Filter Button -->
-            <button type="button" id="toggleSavedFilterBtn" class="btn btn-glass-soft btn-sm fav-btn px-2 py-1 ${f.favoritesOnly ? "is-saved" : ""}" title="Show Saved / Favorite Profiles">
-              <i class="bi ${f.favoritesOnly ? "bi-bookmark-fill" : "bi-bookmark"} me-1"></i>Saved (${savedCount})
+      <!-- Compact Header Strip (Consistent with Visitor Enquiries) -->
+      <div class="glass-card p-2 px-3 mb-2">
+        <div class="d-flex align-items-center justify-content-between gap-2">
+          <div class="d-flex align-items-center gap-2" style="min-width:0;">
+            <button type="button" id="profBackToMoreBtn" class="btn btn-glass-soft btn-sm px-2 py-1" style="font-size:11px;">
+              <i class="bi bi-arrow-left"></i>
             </button>
+            <h2 class="h6 fw-bold mb-0 text-truncate"><i class="bi bi-people-fill text-accent me-1"></i>Profiles</h2>
+            <span class="pill-badge pill-emerald" style="font-size:10px;padding:2px 7px;">${window.AppUtils.escapeHtml(shortMonth)}</span>
+          </div>
+          ${
+            isAdmin
+              ? `<button type="button" id="addProfileBtn" class="btn btn-glass-emerald btn-sm px-2 py-1 flex-shrink-0" style="font-size:11px;">
+                  <i class="bi bi-plus-lg me-1"></i>Add
+                </button>`
+              : ""
+          }
+        </div>
 
-            ${
-              isAdmin
-                ? `
-                <button type="button" id="downloadMasterPdfBtn" class="btn btn-glass-soft btn-sm px-2 py-1">
+        <div class="d-flex align-items-center gap-1 flex-wrap mt-2">
+          <div class="view-mode-switch">
+            <button type="button" class="view-mode-btn ${!isTableMode ? "active" : ""}" data-view-mode="cards" style="font-size:10.5px;padding:3px 8px;">Cards</button>
+            <button type="button" class="view-mode-btn ${isTableMode ? "active" : ""}" data-view-mode="table" style="font-size:10.5px;padding:3px 8px;">Table</button>
+          </div>
+          <button type="button" id="profRefreshBtn" class="btn btn-glass-soft btn-sm px-2 py-1" style="font-size:10.5px;" ${this.loading ? "disabled" : ""}>
+            <i class="bi bi-arrow-clockwise"></i> ${this.loading ? "..." : "Sync"}
+          </button>
+          <button type="button" id="toggleProfChartsBtn" class="btn ${showCharts && !isTableMode ? "btn-glass-dark" : "btn-glass-soft"} btn-sm px-2 py-1" style="font-size:10.5px;">
+            <i class="bi bi-bar-chart-fill text-primary"></i> ${showCharts && !isTableMode ? "Hide" : "Charts"}
+          </button>
+          <button type="button" id="toggleSavedFilterBtn" class="btn btn-glass-soft btn-sm fav-btn px-2 py-1 ${f.favoritesOnly ? "is-saved" : ""}" style="font-size:10.5px;" title="Show Saved Profiles">
+            <i class="bi ${f.favoritesOnly ? "bi-bookmark-fill" : "bi-bookmark"}"></i> (${savedCount})
+          </button>
+          ${
+            isAdmin
+              ? `<button type="button" id="toggleProfExportsBtn" class="btn ${showExports ? "btn-glass-dark" : "btn-glass-soft"} btn-sm px-2 py-1" style="font-size:10.5px;">
+                  <i class="bi bi-download"></i> Exports
+                </button>`
+              : ""
+          }
+        </div>
+
+        ${
+          isAdmin && showExports
+            ? `<div class="d-flex align-items-center gap-1 flex-wrap mt-2 pt-2 border-top border-secondary-subtle">
+                <button type="button" id="downloadMasterPdfBtn" class="btn btn-glass-soft btn-sm px-2 py-1" style="font-size:10.5px;">
                   <i class="bi bi-file-earmark-pdf-fill text-danger me-1"></i>Month PDF
                 </button>
-                <button type="button" id="bulkPasteBtn" class="btn btn-glass-soft btn-sm px-2 py-1">
-                  <i class="bi bi-table me-1"></i>Paste Excel
+                <button type="button" id="bulkPasteBtn" class="btn btn-glass-soft btn-sm px-2 py-1" style="font-size:10.5px;">
+                  <i class="bi bi-table text-primary me-1"></i>Paste Excel
                 </button>
-                <button type="button" id="addProfileBtn" class="btn btn-glass-emerald btn-sm px-3 py-1">
-                  <i class="bi bi-plus-lg me-1"></i>Add Resident
+                <button type="button" id="openBackupCenterHeaderBtn" class="btn btn-glass-soft btn-sm px-2 py-1" style="font-size:10.5px;">
+                  <i class="bi bi-file-earmark-zip-fill text-accent me-1"></i>Backup ZIP
                 </button>
-              `
-                : ""
-            }
-          </div>
+              </div>`
+            : ""
+        }
+      </div>
+
+      <!-- 1-Line Compact Stats Strip (Consistent with Visitor Enquiries) -->
+      <div class="glass-card p-2 px-3 mb-2 d-flex align-items-center justify-content-between gap-2 flex-wrap" style="font-size:11px;">
+        <div>
+          <span class="text-secondary">Residents:</span> <strong class="text-accent">${totalCount}</strong>
+          <span class="text-muted mx-1">•</span>
+          <span class="text-secondary">Stu:</span> <strong>${studentCount}</strong>
+          <span class="text-muted mx-1">•</span>
+          <span class="text-secondary">Emp:</span> <strong>${employeeCount}</strong>
+        </div>
+        <div class="mono-num" style="font-size:10.5px;">
+          <span class="text-secondary">Rent:</span> <strong class="text-accent">${window.AppUtils.formatCurrency(totalRent)}</strong>
+          <span class="text-muted mx-1">•</span>
+          <span class="text-secondary">Dep:</span> <strong class="text-primary">${window.AppUtils.formatCurrency(totalSecurity)}</strong>
+          <span class="text-muted mx-1">•</span>
+          <span class="text-secondary">Reg:</span> <strong style="color:#b45309;">${window.AppUtils.formatCurrency(totalUpfront)}</strong>
         </div>
       </div>
 
       ${
-        !isTableMode
+        !isTableMode && showCharts
           ? `
-          <!-- Mathematical KPI Summary Cards (Hidden in Quick Table View) -->
-          <div class="kpi-grid mb-3">
-            <div class="glass-card p-3">
-              <div class="text-muted fw-bold" style="font-size:11px;">TOTAL RESIDENTS</div>
-              <div class="fs-4 fw-bold mono-num mt-1">${totalCount}</div>
-              <div class="text-secondary" style="font-size:11px;">${studentCount} Students • ${employeeCount} Employees</div>
-            </div>
-            <div class="glass-card p-3">
-              <div class="text-muted fw-bold" style="font-size:11px;">MONTHLY RENT</div>
-              <div class="fs-4 fw-bold mono-num text-accent mt-1">${window.AppUtils.formatCurrency(totalRent)}</div>
-              <div class="text-secondary" style="font-size:11px;">Avg ${window.AppUtils.formatCurrency(avgRent)} / resident</div>
-            </div>
-            <div class="glass-card p-3">
-              <div class="text-muted fw-bold" style="font-size:11px;">SECURITY DEPOSIT</div>
-              <div class="fs-5 fw-bold mono-num text-primary mt-1">${window.AppUtils.formatCurrency(totalSecurity)}</div>
-              <div class="text-secondary" style="font-size:11px;">Refundable deposit held</div>
-            </div>
-            <div class="glass-card p-3">
-              <div class="text-muted fw-bold" style="font-size:11px;">BOOKING + REG FEE</div>
-              <div class="fs-5 fw-bold mono-num mt-1" style="color:#b45309;">${window.AppUtils.formatCurrency(totalUpfront)}</div>
-              <div class="text-secondary" style="font-size:11px;">Collected upfront</div>
-            </div>
-          </div>
-
-          <!-- Charts & Graphs Section (Hidden in Quick Table View) -->
-          <div class="charts-grid mb-3">
+          <!-- Collapsible Charts & Admin PDF Safety Vault (Hidden by default) -->
+          <div class="charts-grid mb-2">
             <div class="glass-card p-3">
               <div class="d-flex align-items-center justify-content-between mb-2">
                 <span class="fw-bold small"><i class="bi bi-bar-chart-line-fill text-accent me-1"></i>Dec 2026 – Dec 2027 Trend</span>
@@ -144,7 +191,7 @@ window.AppProfiles = {
             ${
               isAdmin
                 ? `
-                <!-- Monthly PDF Safety Vault Card (STRICTLY ADMIN-ONLY, 5 Limit + Show More) -->
+                <!-- Monthly PDF Safety Vault Card -->
                 <div class="glass-card p-3 d-flex flex-column justify-content-between">
                   <div>
                     <div class="d-flex align-items-center justify-content-between mb-2">
@@ -152,9 +199,9 @@ window.AppProfiles = {
                       <span class="pill-badge pill-emerald" style="font-size:10px;">${monthBackups.length} Saved</span>
                     </div>
                     <p class="text-secondary mb-2" style="font-size:11px;">
-                      Every add, edit, or delete auto-saves a monthly PDF snapshot (showing latest ${Math.min(visibleLimit, monthBackups.length || 5)}).
+                      Auto-saves PDF snapshots (latest ${Math.min(visibleLimit, monthBackups.length || 5)}).
                     </p>
-                    <div style="max-height:145px;overflow-y:auto;">
+                    <div style="max-height:130px;overflow-y:auto;">
                       ${
                         visibleBackups.length === 0
                           ? `<div class="glass-inset p-2 text-center text-muted" style="font-size:11px;">No backup snapshot yet for ${window.AppUtils.escapeHtml(monthLabel)}.</div>`
@@ -210,59 +257,89 @@ window.AppProfiles = {
           : ""
       }
 
-      <!-- Search & All Filters (Generous responsive spacing so labels never clip on mobile!) -->
-      <div class="glass-card p-3 mb-3">
-        <div class="row g-2">
-          <div class="col-12 col-lg-4">
-            <div class="input-group input-group-sm">
-              <span class="input-group-text glass-input border-end-0"><i class="bi bi-search"></i></span>
-              <input type="text" id="filterSearch" class="form-control glass-input border-start-0" value="${window.AppUtils.escapeHtml(f.search)}" placeholder="Search name, room, mobile, college..." />
-            </div>
+      <!-- Compact Search & Collapsible Filters (Visitor Enquiries Pattern) -->
+      <div class="glass-card p-2 px-3 mb-2">
+        <div class="d-flex align-items-center justify-content-between gap-1 flex-wrap">
+          <div class="view-mode-switch flex-wrap">
+            ${[
+              ["all", `All (${totalCount})`],
+              ["Student", `Students (${studentCount})`],
+              ["Employee", `Emp (${employeeCount})`],
+            ]
+              .map(
+                ([val, lbl]) => `
+                  <button type="button" class="view-mode-btn prof-type-pill ${f.residentType === val ? "active" : ""}" data-res-type="${val}" style="font-size:10.5px;padding:3px 8px;">${lbl}</button>
+                `
+              )
+              .join("")}
           </div>
-          <div class="col-6 col-sm-4 col-lg-2">
-            <select id="filterResidentType" class="form-select form-select-sm glass-input w-100">
-              <option value="all" ${f.residentType === "all" ? "selected" : ""}>All Types</option>
-              <option value="Student" ${f.residentType === "Student" ? "selected" : ""}>Students</option>
-              <option value="Employee" ${f.residentType === "Employee" ? "selected" : ""}>Employees</option>
-            </select>
-          </div>
-          <div class="col-6 col-sm-4 col-lg-2">
-            <select id="filterRoomType" class="form-select form-select-sm glass-input w-100">
-              <option value="all" ${f.roomType === "all" ? "selected" : ""}>All Rooms</option>
-              <option value="Single" ${f.roomType === "Single" ? "selected" : ""}>Single</option>
-              <option value="Two sharing" ${f.roomType === "Two sharing" ? "selected" : ""}>Two sharing</option>
-              <option value="Three sharing" ${f.roomType === "Three sharing" ? "selected" : ""}>Three sharing</option>
-              <option value="Four sharing" ${f.roomType === "Four sharing" ? "selected" : ""}>Four sharing</option>
-            </select>
-          </div>
-          <div class="col-6 col-sm-4 col-lg-2">
-            <select id="filterPaymentMode" class="form-select form-select-sm glass-input w-100">
-              <option value="all" ${f.paymentMode === "all" ? "selected" : ""}>All Modes</option>
-              <option value="Online" ${f.paymentMode === "Online" ? "selected" : ""}>Online</option>
-              <option value="Cash" ${f.paymentMode === "Cash" ? "selected" : ""}>Cash</option>
-              <option value="Online & Cash" ${f.paymentMode === "Online & Cash" ? "selected" : ""}>Online &amp; Cash</option>
-            </select>
-          </div>
-          <div class="col-6 col-sm-4 col-lg-2">
-            <select id="filterSortBy" class="form-select form-select-sm glass-input w-100">
-              <option value="newest" ${f.sortBy === "newest" ? "selected" : ""}>Newest First</option>
-              <option value="name" ${f.sortBy === "name" ? "selected" : ""}>Name (A–Z)</option>
-              <option value="room" ${f.sortBy === "room" ? "selected" : ""}>Room Number</option>
-              <option value="rent_desc" ${f.sortBy === "rent_desc" ? "selected" : ""}>Rent High–Low</option>
-            </select>
+
+          <div class="d-flex align-items-center gap-1">
+            <span class="text-secondary fw-semibold me-1" style="font-size:10.5px;">${filtered.length}/${totalCount}</span>
+            <button type="button" id="toggleProfFiltersBtn" class="btn ${showFilters || hasExtraFilter ? "btn-glass-dark" : "btn-glass-soft"} btn-sm px-2 py-0" style="font-size:10.5px;min-height:26px;">
+              <i class="bi bi-funnel-fill me-1"></i>Filters${hasExtraFilter ? " •" : ""}
+            </button>
+            <button type="button" id="resetFiltersBtn" class="btn btn-glass-soft btn-sm px-2 py-0" style="font-size:10.5px;min-height:26px;" title="Reset">
+              <i class="bi bi-arrow-counterclockwise"></i>
+            </button>
           </div>
         </div>
-        <div class="d-flex align-items-center justify-content-between flex-wrap gap-2 mt-2">
-          <div class="d-flex align-items-center gap-2">
-            <select id="filterDocStatus" class="form-select form-select-sm glass-input py-1" style="width:auto;font-size:11px;">
-              <option value="all" ${f.docStatus === "all" ? "selected" : ""}>Docs: All</option>
-              <option value="complete" ${f.docStatus === "complete" ? "selected" : ""}>Docs: All 4 Attached</option>
-              <option value="missing" ${f.docStatus === "missing" ? "selected" : ""}>Docs: Missing Any</option>
-            </select>
-            <button type="button" id="resetFiltersBtn" class="btn btn-glass-soft btn-sm py-1 px-2" style="font-size:11px;">Reset</button>
-          </div>
-          <span class="small fw-bold text-secondary">Showing ${filtered.length} of ${totalCount}</span>
+
+        <div class="input-group input-group-sm mt-2">
+          <span class="input-group-text glass-input border-end-0"><i class="bi bi-search"></i></span>
+          <input type="text" id="filterSearch" class="form-control glass-input border-start-0" style="min-height:30px;font-size:0.78rem;" value="${window.AppUtils.escapeHtml(f.search)}" placeholder="Search name, room, mobile, college..." />
         </div>
+
+        ${
+          showFilters
+            ? `<div class="showcase-filter-grid mt-2 pt-2 border-top border-secondary-subtle">
+                <div>
+                  <label class="form-label mb-0 text-secondary fw-semibold" style="font-size:9.5px;" for="filterResidentType">Type</label>
+                  <select id="filterResidentType" class="form-select form-select-sm glass-input">
+                    <option value="all" ${f.residentType === "all" ? "selected" : ""}>All Types</option>
+                    <option value="Student" ${f.residentType === "Student" ? "selected" : ""}>Students</option>
+                    <option value="Employee" ${f.residentType === "Employee" ? "selected" : ""}>Employees</option>
+                  </select>
+                </div>
+                <div>
+                  <label class="form-label mb-0 text-secondary fw-semibold" style="font-size:9.5px;" for="filterRoomType">Room Sharing</label>
+                  <select id="filterRoomType" class="form-select form-select-sm glass-input">
+                    <option value="all" ${f.roomType === "all" ? "selected" : ""}>All Rooms</option>
+                    <option value="Single" ${f.roomType === "Single" ? "selected" : ""}>Single</option>
+                    <option value="Two sharing" ${f.roomType === "Two sharing" ? "selected" : ""}>Two sharing</option>
+                    <option value="Three sharing" ${f.roomType === "Three sharing" ? "selected" : ""}>Three sharing</option>
+                    <option value="Four sharing" ${f.roomType === "Four sharing" ? "selected" : ""}>Four sharing</option>
+                  </select>
+                </div>
+                <div>
+                  <label class="form-label mb-0 text-secondary fw-semibold" style="font-size:9.5px;" for="filterPaymentMode">Payment Mode</label>
+                  <select id="filterPaymentMode" class="form-select form-select-sm glass-input">
+                    <option value="all" ${f.paymentMode === "all" ? "selected" : ""}>All Modes</option>
+                    <option value="Online" ${f.paymentMode === "Online" ? "selected" : ""}>Online</option>
+                    <option value="Cash" ${f.paymentMode === "Cash" ? "selected" : ""}>Cash</option>
+                    <option value="Online & Cash" ${f.paymentMode === "Online & Cash" ? "selected" : ""}>Online &amp; Cash</option>
+                  </select>
+                </div>
+                <div>
+                  <label class="form-label mb-0 text-secondary fw-semibold" style="font-size:9.5px;" for="filterDocStatus">Docs Status</label>
+                  <select id="filterDocStatus" class="form-select form-select-sm glass-input">
+                    <option value="all" ${f.docStatus === "all" ? "selected" : ""}>Docs: All</option>
+                    <option value="complete" ${f.docStatus === "complete" ? "selected" : ""}>All 4 Attached</option>
+                    <option value="missing" ${f.docStatus === "missing" ? "selected" : ""}>Missing Any</option>
+                  </select>
+                </div>
+                <div>
+                  <label class="form-label mb-0 text-secondary fw-semibold" style="font-size:9.5px;" for="filterSortBy">Sort</label>
+                  <select id="filterSortBy" class="form-select form-select-sm glass-input">
+                    <option value="newest" ${f.sortBy === "newest" ? "selected" : ""}>Newest First</option>
+                    <option value="name" ${f.sortBy === "name" ? "selected" : ""}>Name (A–Z)</option>
+                    <option value="room" ${f.sortBy === "room" ? "selected" : ""}>Room Number</option>
+                    <option value="rent_desc" ${f.sortBy === "rent_desc" ? "selected" : ""}>Rent High–Low</option>
+                  </select>
+                </div>
+              </div>`
+            : ""
+        }
       </div>
 
       <!-- Resident List: Either Quick Table View OR Full Cards Grid -->
@@ -293,9 +370,9 @@ window.AppProfiles = {
     `;
 
     this.bindEvents();
-    if (!isTableMode) {
+    if (!isTableMode && showCharts) {
       window.AppCharts.renderProfileCharts(allProfiles, window.AppState.monthlyTrends);
-    } else {
+    } else if (window.AppCharts?.destroyAll) {
       window.AppCharts.destroyAll();
     }
   },
@@ -443,7 +520,7 @@ window.AppProfiles = {
     const filtered = list.filter((p) => {
       if (f.favoritesOnly && !p.is_favorite) return false;
       if (f.residentType !== "all" && p.resident_type !== f.residentType) return false;
-      if (f.roomType !== "all" && p.room_type !== f.roomType) return false;
+      if (f.roomType !== "all" && this.normalizeRoomType(p.room_type) !== f.roomType) return false;
       if (f.paymentMode !== "all" && p.payment_mode !== f.paymentMode) return false;
 
       const docCount = [
@@ -461,6 +538,7 @@ window.AppProfiles = {
           p.mobile_number,
           p.email,
           p.room_number,
+          p.room_type,
           p.college_name,
           p.course_program,
           p.company_name,
@@ -476,7 +554,12 @@ window.AppProfiles = {
 
     filtered.sort((a, b) => {
       if (f.sortBy === "name") return String(a.full_name).localeCompare(String(b.full_name));
-      if (f.sortBy === "room") return String(a.room_number).localeCompare(String(b.room_number));
+      if (f.sortBy === "room") {
+        return String(a.room_number || "").localeCompare(String(b.room_number || ""), undefined, {
+          numeric: true,
+          sensitivity: "base",
+        });
+      }
       if (f.sortBy === "rent_desc") return Number(b.monthly_rent || 0) - Number(a.monthly_rent || 0);
       return Number(b.id || 0) - Number(a.id || 0);
     });
@@ -487,6 +570,45 @@ window.AppProfiles = {
   bindEvents() {
     const f = window.AppState.filters;
     const rerenderListOnly = () => this.render();
+
+    document.getElementById("profBackToMoreBtn")?.addEventListener("click", () => {
+      window.AppMain.switchTab("more");
+    });
+
+    document.getElementById("profRefreshBtn")?.addEventListener("click", () => {
+      this.refreshProfiles(false);
+    });
+
+    document.getElementById("toggleProfChartsBtn")?.addEventListener("click", () => {
+      if (window.AppState.profileViewMode === "table") {
+        window.AppState.profileViewMode = "cards";
+        window.AppState.showProfileCharts = true;
+      } else {
+        window.AppState.showProfileCharts = !Boolean(window.AppState.showProfileCharts);
+      }
+      this.render();
+    });
+
+    document.getElementById("toggleProfExportsBtn")?.addEventListener("click", () => {
+      window.AppState.showProfileExports = !Boolean(window.AppState.showProfileExports);
+      this.render();
+    });
+
+    document.getElementById("toggleProfFiltersBtn")?.addEventListener("click", () => {
+      window.AppState.showProfileFilters = !Boolean(window.AppState.showProfileFilters);
+      this.render();
+    });
+
+    document.querySelectorAll(".prof-type-pill").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        f.residentType = btn.dataset.resType || "all";
+        rerenderListOnly();
+      });
+    });
+
+    document.getElementById("openBackupCenterHeaderBtn")?.addEventListener("click", () => {
+      window.AppBackupCenter?.openModal?.();
+    });
 
     document.querySelectorAll("[data-view-mode]").forEach((btn) => {
       btn.addEventListener("click", () => {
@@ -1139,6 +1261,12 @@ window.AppProfiles = {
       const lines = raw.split(/\r?\n/).filter((l) => l.trim());
       const profiles = [];
 
+    const parseNum = (v) => {
+      const cleaned = String(v ?? "").replace(/[₹,\s]/g, "");
+      const n = Number(cleaned);
+      return Number.isFinite(n) && n >= 0 ? n : 0;
+    };
+
       for (const line of lines) {
         if (line.includes("\t")) {
           const cols = line.split("\t");
@@ -1159,10 +1287,10 @@ window.AppProfiles = {
             shifting_date: cols[12] || null,
             room_number: cols[13] || "",
             room_type: cols[14] || "Three sharing",
-            booking_amount: Number(cols[15] || 0),
-            registration_fee: Number(cols[16] || 0),
-            monthly_rent: Number(cols[17] || 0),
-            security_deposit: Number(cols[18] || 0),
+            booking_amount: parseNum(cols[15]),
+            registration_fee: parseNum(cols[16]),
+            monthly_rent: parseNum(cols[17]),
+            security_deposit: parseNum(cols[18]),
             payment_mode: cols[19] || "Online",
             payment_receipt_url: cols[20] || "",
             aadhaar_front_url: cols[21] || "",
@@ -1181,7 +1309,7 @@ window.AppProfiles = {
               full_name: parts[0],
               mobile_number: parts[1],
               room_number: parts[2] || "",
-              monthly_rent: Number(parts[3] || 0),
+              monthly_rent: parseNum(parts[3]),
             });
           }
         }

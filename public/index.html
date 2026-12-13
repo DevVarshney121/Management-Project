@@ -123,6 +123,11 @@
               <i class="bi bi-arrow-clockwise"></i>
             </button>
 
+            <!-- EliteMind AI Chat Shortcut -->
+            <button type="button" id="headerAiBtn" class="btn btn-glass-soft btn-sm px-2 py-1 text-accent" title="EliteMind AI Assistant">
+              <i class="bi bi-stars"></i>
+            </button>
+
             <!-- Settings (Theme, Click Sound & Important Settings) -->
             <button type="button" id="headerSettingsBtn" class="btn btn-glass-soft btn-sm px-2 py-1" title="Settings & Themes">
               <i class="bi bi-gear-fill"></i>
@@ -135,58 +140,77 @@
           </div>
         </header>
 
-        <!-- Scrollable Content Body -->
-        <div id="appBody" class="app-scroll-body">
-          <!-- TAB 1: PROFILES (PHASE 1 ACTIVE MODULE) -->
-          <div id="tab-profiles" class="tab-view animate-enter"></div>
+        <!-- Workspace Body (Desktop Left Sidebar + Scrollable Content Pane) -->
+        <div class="app-workspace">
+          <!-- Desktop Sidebar (Visible in Laptop/Desktop Expanded View — exact same sequence as Mobile Dock) -->
+          <aside id="desktopSidebar" class="desktop-sidebar" aria-label="Desktop Sidebar Navigation">
+            <div class="sidebar-nav-list">
+              <button type="button" class="sidebar-nav-btn active" data-tab="expenses">
+                <i class="bi bi-receipt-cutoff"></i>
+                <span>Expense</span>
+              </button>
+              <button type="button" class="sidebar-nav-btn" data-tab="showcase">
+                <i class="bi bi-images"></i>
+                <span>PG Gallery</span>
+              </button>
+              <button type="button" class="sidebar-nav-btn" data-tab="staff">
+                <i class="bi bi-person-workspace"></i>
+                <span>Staff Salary</span>
+              </button>
+              <button type="button" class="sidebar-nav-btn" data-tab="visitors">
+                <i class="bi bi-person-plus-fill"></i>
+                <span>Visitor Enquiry</span>
+              </button>
+              <button type="button" class="sidebar-nav-btn" data-tab="more">
+                <i class="bi bi-grid-fill"></i>
+                <span>More</span>
+              </button>
+            </div>
+          </aside>
 
-          <!-- TAB 2: PAYMENTS (COMING SOON) -->
-          <div id="tab-payments" class="tab-view d-none animate-enter"></div>
+          <!-- Scrollable Content Body -->
+          <div id="appBody" class="app-scroll-body">
+            <!-- TAB 1: EXPENSES (MAIN NAV #1) -->
+            <div id="tab-expenses" class="tab-view animate-enter"></div>
 
-          <!-- TAB 3: EXPENSES (COMING SOON) -->
-          <div id="tab-expenses" class="tab-view d-none animate-enter"></div>
+            <!-- TAB 2: PG GALLERY SHOWCASE (MAIN NAV #2) -->
+            <div id="tab-showcase" class="tab-view d-none animate-enter"></div>
 
-          <!-- TAB 4: BEDS & ROOMS (COMING SOON) -->
-          <div id="tab-beds" class="tab-view d-none animate-enter"></div>
+            <!-- TAB 3: STAFF SALARY SHEET & PAYROLL (MAIN NAV #3) -->
+            <div id="tab-staff" class="tab-view d-none animate-enter"></div>
 
-          <!-- TAB 5: ELITEMIND AI CHAT & STORAGE REPORTS -->
-          <div id="tab-ai" class="tab-view d-none animate-enter"></div>
+            <!-- TAB 4: VISITOR ENQUIRIES (MAIN NAV #4) -->
+            <div id="tab-visitors" class="tab-view d-none animate-enter"></div>
 
-          <!-- TAB 6: MORE / UPCOMING / SETTINGS -->
-          <div id="tab-more" class="tab-view d-none animate-enter"></div>
+            <!-- TAB 5: MORE (CONTAINS PROFILE, PAYMENT, BED, AI) -->
+            <div id="tab-more" class="tab-view d-none animate-enter"></div>
 
-          <!-- TAB 7: PG DAILY/WEEKLY/MONTHLY PHOTOS & PDF SHOWCASE (LAUNCHED FROM MORE) -->
-          <div id="tab-showcase" class="tab-view d-none animate-enter"></div>
-
-          <!-- TAB 8: VISITOR ENQUIRIES & LIVE GOOGLE FORM (LAUNCHED FROM MORE) -->
-          <div id="tab-visitors" class="tab-view d-none animate-enter"></div>
-
-          <!-- TAB 9: STAFF SALARY SHEET & PAYROLL (LAUNCHED FROM MORE) -->
-          <div id="tab-staff" class="tab-view d-none animate-enter"></div>
+            <!-- SUB-MODULES LAUNCHED FROM MORE -->
+            <div id="tab-profiles" class="tab-view d-none animate-enter"></div>
+            <div id="tab-payments" class="tab-view d-none animate-enter"></div>
+            <div id="tab-beds" class="tab-view d-none animate-enter"></div>
+            <div id="tab-ai" class="tab-view d-none animate-enter"></div>
+          </div>
         </div>
 
-        <!-- Floating Dark Charcoal Glass Bottom Dock -->
+        <!-- Floating Dark Charcoal Glass Bottom Dock (Mobile Navigation — exact same sequence as Desktop Sidebar) -->
         <nav class="bottom-dock-wrap" aria-label="Primary Navigation">
           <div class="glass-dock">
-            <button type="button" class="dock-btn active" data-tab="profiles">
-              <i class="bi bi-people-fill fs-6"></i>
-              <span>Profiles</span>
-            </button>
-            <button type="button" class="dock-btn" data-tab="payments">
-              <i class="bi bi-wallet2 fs-6"></i>
-              <span>Payments</span>
-            </button>
-            <button type="button" class="dock-btn" data-tab="expenses">
+            <button type="button" class="dock-btn active" data-tab="expenses">
               <i class="bi bi-receipt-cutoff fs-6"></i>
-              <span>Expenses</span>
+              <span>Expense</span>
             </button>
-            <button type="button" class="dock-btn" data-tab="beds">
-              <i class="bi bi-door-open-fill fs-6"></i>
-              <span>Beds</span>
+            <button type="button" class="dock-btn" data-tab="showcase">
+              <i class="bi bi-images fs-6"></i>
+              <span>PG Gallery</span>
             </button>
-            <button type="button" class="dock-btn dock-ai-btn" data-tab="ai" title="EliteMind AI Assistant">
-              <i class="bi bi-stars fs-6"></i>
-              <span>AI Chat</span>
+            <button type="button" class="dock-btn" data-tab="staff">
+              <i class="bi bi-person-workspace fs-6"></i>
+              <span>Staff Salary</span>
+            </button>
+            <button type="button" class="dock-btn" data-tab="visitors">
+              <i class="bi bi-person-plus-fill fs-6"></i>
+              <span>Visitors</span>
             </button>
             <button type="button" class="dock-btn" data-tab="more">
               <i class="bi bi-grid-fill fs-6"></i>

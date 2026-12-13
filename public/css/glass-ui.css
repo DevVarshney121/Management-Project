@@ -476,12 +476,25 @@ body {
   box-shadow: 0 6px 24px -8px rgba(0, 0, 0, 0.6);
 }
 
+/* Workspace split for Desktop Sidebar + Middle Scroll Body */
+.app-workspace {
+  flex: 1 1 0;
+  min-height: 0;
+  display: flex;
+  position: relative;
+}
+
+.desktop-sidebar {
+  display: none;
+}
+
 /* ONLY this middle pane scrolls — Header & Bottom Dock stay 100% locked! */
 .app-scroll-body {
   position: relative;
   z-index: 10;
   flex: 1 1 0;
   min-height: 0;
+  min-width: 0;
   overflow-y: auto;
   overflow-x: hidden;
   -webkit-overflow-scrolling: touch;
@@ -492,6 +505,84 @@ body {
   .app-scroll-body {
     padding: 16px 18px 94px 18px;
   }
+}
+
+@media (min-width: 768px) {
+  .laptop-expanded .desktop-sidebar {
+    display: flex;
+    flex-direction: column;
+    width: 196px;
+    flex-shrink: 0;
+    z-index: 20;
+    padding: 14px 10px;
+    background: rgba(255, 255, 255, 0.54);
+    backdrop-filter: blur(22px) saturate(165%);
+    -webkit-backdrop-filter: blur(22px) saturate(165%);
+    border-right: 1px solid rgba(15, 23, 42, 0.08);
+    overflow-y: auto;
+  }
+
+  [data-theme="bw"] .laptop-expanded .desktop-sidebar {
+    background: rgba(7, 11, 24, 0.9);
+    border-right: 1px solid rgba(59, 130, 246, 0.22);
+  }
+
+  .laptop-expanded .bottom-dock-wrap {
+    display: none;
+  }
+
+  .laptop-expanded .app-scroll-body {
+    padding: 16px 20px 22px 20px;
+  }
+}
+
+.sidebar-nav-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.sidebar-nav-btn {
+  width: 100%;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--ink-secondary);
+  border-radius: 14px;
+  padding: 10px 12px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+  font-weight: 700;
+  text-align: left;
+  cursor: pointer;
+  transition: background 180ms ease, color 180ms ease, transform 150ms ease, box-shadow 180ms ease;
+}
+
+.sidebar-nav-btn i {
+  font-size: 15px;
+  flex-shrink: 0;
+}
+
+.sidebar-nav-btn:hover {
+  background: rgba(255, 255, 255, 0.65);
+  color: var(--ink-primary);
+}
+
+[data-theme="bw"] .sidebar-nav-btn:hover {
+  background: rgba(59, 130, 246, 0.14);
+  color: #f8fafc;
+}
+
+.sidebar-nav-btn.active {
+  background: var(--accent);
+  color: #ffffff;
+  box-shadow: 0 8px 18px -6px var(--accent-shadow);
+}
+
+[data-theme="bw"] .sidebar-nav-btn.active {
+  background: linear-gradient(135deg, #3b82f6 0%, #1d4ed8 100%);
+  color: #ffffff;
 }
 
 .bottom-dock-wrap {
@@ -523,7 +614,7 @@ body {
   border-radius: 999px;
   padding: 5px;
   display: grid;
-  grid-template-columns: repeat(6, 1fr);
+  grid-template-columns: repeat(5, 1fr);
   gap: 3px;
   box-shadow: 0 18px 36px -8px rgba(15, 17, 21, 0.45),
     inset 0 1px 0 rgba(255, 255, 255, 0.2);

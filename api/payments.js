@@ -180,14 +180,16 @@ module.exports = async function handler(req, res) {
             .eq("billing_month", fallbackMonth),
         ]);
 
+        const normPhone = (v) => String(v || "").replace(/\D/g, "").slice(-10);
+        const makeKey = (name, mob) => `${String(name || "").trim().toLowerCase()}|${normPhone(mob)}`;
         const seen = new Set(
-          (existing || []).map((x) => `${String(x.full_name).trim().toLowerCase()}|${String(x.mobile_number).trim()}`)
+          (existing || []).map((x) => makeKey(x.full_name, x.mobile_number))
         );
         const dueStr = `${fallbackMonth}-${String(dueDay).padStart(2, "0")}`;
         const toInsert = [];
 
         for (const p of profs || []) {
-          const key = `${String(p.full_name).trim().toLowerCase()}|${String(p.mobile_number).trim()}`;
+          const key = makeKey(p.full_name, p.mobile_number);
           if (seen.has(key)) continue;
           seen.add(key);
 

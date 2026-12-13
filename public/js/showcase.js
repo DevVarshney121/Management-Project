@@ -133,9 +133,6 @@ window.AppShowcase = {
       <div class="glass-card p-2 px-3 mb-2">
         <div class="d-flex align-items-center justify-content-between gap-2">
           <div class="d-flex align-items-center gap-2" style="min-width:0;">
-            <button type="button" id="scBackToMoreBtn" class="btn btn-glass-soft btn-sm px-2 py-1" style="font-size:11px;">
-              <i class="bi bi-arrow-left"></i>
-            </button>
             <h2 class="h6 fw-bold mb-0 text-truncate"><i class="bi bi-images text-accent me-1"></i>PG Gallery</h2>
             <span class="pill-badge pill-emerald" style="font-size:10px;padding:2px 7px;">${window.AppUtils.escapeHtml(shortMonth)}</span>
           </div>

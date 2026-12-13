@@ -1536,17 +1536,28 @@ window.AppExport = {
     const roomStats = {};
     const modeTotals = {};
 
+    const normalizeRoom = (val) => {
+      const s = String(val || "").trim().toLowerCase();
+      if (!s) return "Other";
+      if (s.includes("one") || s === "single" || s.startsWith("1")) return "Single";
+      if (s.includes("two") || s.includes("double") || s.startsWith("2")) return "Two sharing";
+      if (s.includes("three") || s.includes("triple") || s.startsWith("3")) return "Three sharing";
+      if (s.includes("four") || s.startsWith("4")) return "Four sharing";
+      return String(val || "Other").trim();
+    };
+
     for (const p of entries || []) {
       const rent = Number(p.monthly_rent || 0);
       const paid = Number(p.amount_paid || 0);
-      const bal = Math.max(0, rent - paid);
+      const normStatus = p.payment_status === "Overdue" ? "Unpaid" : (p.payment_status || "Paid");
+      const bal = normStatus === "Paid" ? 0 : Math.max(0, rent - paid);
 
       expectedRent += rent;
       totalCollected += paid;
       totalBalance += bal;
 
-      if (p.payment_status === "Paid") paidCount += 1;
-      else if (p.payment_status === "Partial") partialCount += 1;
+      if (normStatus === "Paid") paidCount += 1;
+      else if (normStatus === "Partial") partialCount += 1;
       else unpaidCount += 1;
 
       const rt = Number(p.rating || 0);
@@ -1555,7 +1566,7 @@ window.AppExport = {
         ratingCount += 1;
       }
 
-      const rType = p.room_type || "Other";
+      const rType = normalizeRoom(p.room_type);
       roomTotals[rType] = (roomTotals[rType] || 0) + paid;
       if (!roomStats[rType]) roomStats[rType] = { count: 0, expected: 0, collected: 0, pending: 0 };
       roomStats[rType].count += 1;
@@ -1567,7 +1578,7 @@ window.AppExport = {
       modeTotals[pMode] = (modeTotals[pMode] || 0) + paid;
     }
 
-    const avgRating = ratingCount > 0 ? (ratingSum / ratingCount).toFixed(1) : "0.0";
+    const avgRating = ratingCount > 0 ? (ratingSum / ratingCount).toFixed(1) : "-";
     return {
       expectedRent,
       totalCollected,
