@@ -16,6 +16,13 @@ function clampBillingMonth(rawMonth, fallback = "2026-12") {
   return fallback;
 }
 
+function nextMonotonicTimestamp(prevIso) {
+  const prevMs = prevIso ? new Date(prevIso).getTime() : 0;
+  const nowMs = Date.now();
+  const safeMs = Number.isNaN(prevMs) ? nowMs : Math.max(nowMs, prevMs + 5);
+  return new Date(safeMs).toISOString();
+}
+
 function monthFromTimestamp(tsRaw) {
   const d = tsRaw ? new Date(tsRaw) : new Date();
   if (Number.isNaN(d.getTime())) return "2026-12";
@@ -29,10 +36,15 @@ function monthFromTimestamp(tsRaw) {
 function parseSheetTimestampToIso(tsRaw) {
   const raw = String(tsRaw || "").trim();
   if (!raw) return new Date().toISOString();
-  // Match Google Forms US format: M/D/YYYY H:MM:SS (e.g. "12/9/2026 17:35:45" or "11/28/2026 18:12:48")
+  // Match Google Forms M/D/YYYY H:MM:SS or D/M/YYYY H:MM:SS
   const mdy = raw.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})(?:\s+(\d{1,2}):(\d{2})(?::(\d{2}))?)?$/);
   if (mdy) {
-    const [, mm, dd, yyyy, hh = "0", mi = "0", ss = "0"] = mdy;
+    let [, mm, dd, yyyy, hh = "0", mi = "0", ss = "0"] = mdy;
+    if (Number(mm) > 12 && Number(dd) <= 12) {
+      const tmp = mm;
+      mm = dd;
+      dd = tmp;
+    }
     const isoLocal = `${yyyy}-${mm.padStart(2, "0")}-${dd.padStart(2, "0")}T${hh.padStart(2, "0")}:${mi.padStart(2, "0")}:${ss.padStart(2, "0")}+05:30`;
     const parsed = new Date(isoLocal);
     if (!Number.isNaN(parsed.getTime())) return parsed.toISOString();
@@ -100,6 +112,34 @@ function formatVisitorNotes(discussion, response, fallbackNotes = "") {
   if (response && String(response).trim()) parts.push(`Response: ${String(response).trim()}`);
   if (!parts.length && fallbackNotes) parts.push(String(fallbackNotes).trim());
   return parts.join(" • ").slice(0, 500);
+}
+
+function extractDiscussionAndResponse(row) {
+  const raw = row?.raw_payload && typeof row.raw_payload === "object" ? row.raw_payload : {};
+  let discussion = String(raw.discussionNotes ?? raw["Discussion Notes"] ?? "").trim();
+  let response = String(raw.visitorResponse ?? raw["Visitor Response"] ?? "").trim();
+  const noteStr = String(row?.notes || "").trim();
+  if (!discussion && !response && noteStr) {
+    if (/Discussion:|Response:/i.test(noteStr)) {
+      const dm = noteStr.match(/Discussion:\s*(.*?)(?:\s*•\s*Response:|$)/i);
+      const rm = noteStr.match(/Response:\s*(.*)$/i);
+      discussion = dm ? String(dm[1] || "").trim() : "";
+      response = rm ? String(rm[1] || "").trim() : "";
+    } else {
+      discussion = noteStr;
+    }
+  }
+  return { discussion_notes: discussion, visitor_response: response };
+}
+
+function withVisitorFields(row) {
+  if (!row || typeof row !== "object") return row;
+  const { discussion_notes, visitor_response } = extractDiscussionAndResponse(row);
+  return {
+    ...row,
+    discussion_notes,
+    visitor_response,
+  };
 }
 
 function dedupeSignature(fullName, mobile) {
@@ -654,7 +694,7 @@ module.exports = async function handler(req, res) {
           is_read: false,
         });
 
-        return sendJson(res, 201, { ok: true, visitor: inserted });
+        return sendJson(res, 201, { ok: true, visitor: withVisitorFields(inserted) });
       }
 
       const session = requireAuth(req, res, { adminOnly: true });
@@ -717,21 +757,32 @@ module.exports = async function handler(req, res) {
       const roomRequired = normalizeRoomChoice(body.room_required || "Two sharing");
       const referralSource = normalizeReferralSource(body.referral_source || "Google");
       const visitStatus = ALLOWED_STATUS.has(body.visit_status) ? body.visit_status : "New";
-      const billingMonth = clampBillingMonth(body.billing_month, "2026-12");
+      const visitTs = body.visit_timestamp ? parseSheetTimestampToIso(body.visit_timestamp) : new Date().toISOString();
+      const billingMonth = clampBillingMonth(body.billing_month, monthFromTimestamp(visitTs));
+      const disc = body.discussion_notes !== undefined ? String(body.discussion_notes || "").trim() : "";
+      const resp = body.visitor_response !== undefined ? String(body.visitor_response || "").trim() : "";
+      const combinedNotes =
+        body.discussion_notes !== undefined || body.visitor_response !== undefined
+          ? formatVisitorNotes(disc, resp)
+          : String(body.notes || "").trim().slice(0, 500);
 
       const { data: created, error: createErr } = await supabase
         .from("mgmt_visitors")
         .insert({
           owner_id: userId,
           billing_month: billingMonth,
-          visit_timestamp: body.visit_timestamp || new Date().toISOString(),
+          visit_timestamp: visitTs,
           full_name: fullName,
           mobile_number: mobile,
           room_required: roomRequired,
           referral_source: referralSource,
           visit_status: visitStatus,
           source: "manual",
-          notes: String(body.notes || "").trim().slice(0, 500),
+          notes: combinedNotes,
+          raw_payload: {
+            discussionNotes: disc,
+            visitorResponse: resp,
+          },
           is_favorite: Boolean(body.is_favorite),
         })
         .select("*")
@@ -748,7 +799,7 @@ module.exports = async function handler(req, res) {
         is_read: false,
       });
 
-      return sendJson(res, 201, { ok: true, visitor: created });
+      return sendJson(res, 201, { ok: true, visitor: withVisitorFields(created) });
     }
 
     const session = requireAuth(req, res);
@@ -762,11 +813,86 @@ module.exports = async function handler(req, res) {
       const requestedMonth = String(query.get("month") || "all").trim();
       const monthFilter = requestedMonth === "all" ? "all" : clampBillingMonth(requestedMonth, "2026-12");
       const wantSync = query.get("sync") === "1" && query.get("nosync") !== "1";
+      const skipSetup = query.get("skipSetup") === "1";
+      const sinceRaw = String(query.get("since") || "").trim();
       const limit = Math.min(200, Math.max(10, Number(query.get("limit")) || 100));
       const offset = Math.max(0, Number(query.get("offset")) || 0);
 
       const VISITOR_COLS =
-        "id, billing_month, visit_timestamp, full_name, mobile_number, room_required, referral_source, visit_status, source, notes, converted_profile_id, is_favorite";
+        "id, billing_month, visit_timestamp, full_name, mobile_number, room_required, referral_source, visit_status, source, notes, raw_payload, converted_profile_id, is_favorite, updated_at, is_deleted";
+
+      // Fast incremental sync path: fetch ONLY rows created/updated/deleted after `since`
+      if (sinceRaw && !wantSync && offset === 0) {
+        const sinceDate = new Date(sinceRaw);
+        if (!Number.isNaN(sinceDate.getTime())) {
+          const sinceIso = /^\d{4}-\d{2}-\d{2}T/.test(sinceRaw)
+            ? sinceRaw.replace(/\+00:00$/, "Z")
+            : sinceDate.toISOString();
+          const { data: deltaRows, error: deltaErr } = await supabase
+            .from("mgmt_visitors")
+            .select(VISITOR_COLS)
+            .eq("owner_id", userId)
+            .gt("updated_at", sinceIso)
+            .order("updated_at", { ascending: true })
+            .limit(200);
+
+          if (deltaErr) return sendJson(res, 500, { error: deltaErr.message });
+
+          if (!deltaRows || deltaRows.length === 0) {
+            return sendJson(res, 200, {
+              ok: true,
+              incremental: true,
+              noChanges: true,
+              month: monthFilter,
+              serverTime: sinceIso,
+              upserted: [],
+              deletedIds: [],
+            });
+          }
+
+          const { data: allCountRows, error: cntErr } = await supabase
+            .from("mgmt_visitors")
+            .select("billing_month")
+            .eq("owner_id", userId)
+            .eq("is_deleted", false);
+
+          if (cntErr) return sendJson(res, 500, { error: cntErr.message });
+
+          const upserted = [];
+          const deletedIds = [];
+          let maxUpdated = sinceIso;
+          for (const row of deltaRows) {
+            const normUpd = row.updated_at ? String(row.updated_at).replace(/\+00:00$/, "Z") : "";
+            if (normUpd && normUpd > maxUpdated) {
+              maxUpdated = normUpd;
+            }
+            const bm = row.billing_month || "2026-12";
+            if (row.is_deleted || (monthFilter !== "all" && bm !== monthFilter)) {
+              deletedIds.push(row.id);
+            } else {
+              upserted.push(withVisitorFields(row));
+            }
+          }
+
+          const monthCounts = {};
+          for (const r of allCountRows || []) {
+            const bm = r.billing_month || "2026-12";
+            monthCounts[bm] = (monthCounts[bm] || 0) + 1;
+          }
+
+          return sendJson(res, 200, {
+            ok: true,
+            incremental: true,
+            noChanges: false,
+            month: monthFilter,
+            serverTime: maxUpdated,
+            upserted,
+            deletedIds,
+            totalAllMonths: (allCountRows || []).length,
+            monthCounts,
+          });
+        }
+      }
 
       const buildListQuery = () => {
         let q = supabase
@@ -788,7 +914,7 @@ module.exports = async function handler(req, res) {
           .eq("owner_id", userId)
           .eq("is_deleted", false);
 
-      const needSettings = session.role === "admin" || wantSync;
+      const needSettings = (session.role === "admin" && !skipSetup) || wantSync;
       const [settingsRes, initListRes, initCountsRes] = await Promise.all([
         needSettings
           ? supabase
@@ -818,8 +944,14 @@ module.exports = async function handler(req, res) {
       const err = listRes.error || allCountsRes.error;
       if (err) return sendJson(res, 500, { error: err.message });
 
-      const visitors = listRes.data || [];
+      const visitors = (listRes.data || []).map(withVisitorFields);
       const allRows = allCountsRes.data || [];
+      let serverTime = "";
+      for (const v of visitors) {
+        const normUpd = v.updated_at ? String(v.updated_at).replace(/\+00:00$/, "Z") : "";
+        if (normUpd && normUpd > serverTime) serverTime = normUpd;
+      }
+      if (!serverTime) serverTime = new Date().toISOString();
       const totalMonthCount =
         monthFilter === "all"
           ? allRows.length
@@ -838,7 +970,7 @@ module.exports = async function handler(req, res) {
       }
 
       let setupInfo = null;
-      if (session.role === "admin") {
+      if (session.role === "admin" && !skipSetup) {
         let secret = String(settingsRow?.visitor_webhook_secret || "");
         if (!secret) {
           secret = crypto.randomBytes(24).toString("hex");
@@ -865,6 +997,7 @@ module.exports = async function handler(req, res) {
       return sendJson(res, 200, {
         ok: true,
         month: monthFilter,
+        serverTime,
         formUrl: DEFAULT_FORM_URL,
         visitors,
         totalAllMonths: allRows.length,
@@ -908,7 +1041,7 @@ module.exports = async function handler(req, res) {
           return sendJson(res, 200, {
             ok: true,
             alreadyConverted: true,
-            visitor,
+            visitor: withVisitorFields(visitor),
             profileId: visitor.converted_profile_id,
           });
         }
@@ -934,12 +1067,16 @@ module.exports = async function handler(req, res) {
 
         if (profErr) return sendJson(res, 500, { error: profErr.message });
 
+        const prevRaw = visitor.raw_payload && typeof visitor.raw_payload === "object" ? visitor.raw_payload : {};
+        const prevStatus = visitor.visit_status && visitor.visit_status !== "Converted" ? visitor.visit_status : "New";
+
         const { data: updatedVisitor, error: updErr } = await supabase
           .from("mgmt_visitors")
           .update({
             visit_status: "Converted",
             converted_profile_id: profile.id,
-            updated_at: new Date().toISOString(),
+            raw_payload: { ...prevRaw, prevStatus },
+            updated_at: nextMonotonicTimestamp(visitor.updated_at),
           })
           .eq("owner_id", userId)
           .eq("id", id)
@@ -957,10 +1094,49 @@ module.exports = async function handler(req, res) {
           is_read: false,
         });
 
-        return sendJson(res, 200, { ok: true, visitor: updatedVisitor, profile });
+        return sendJson(res, 200, { ok: true, visitor: withVisitorFields(updatedVisitor), profile });
       }
 
-      const updates = { updated_at: new Date().toISOString() };
+      if (body.action === "unconvert_from_profile") {
+        const linkedProfileId = visitor.converted_profile_id || null;
+        if (linkedProfileId) {
+          const { error: delProfErr } = await supabase
+            .from("mgmt_profiles")
+            .delete()
+            .eq("owner_id", userId)
+            .eq("id", linkedProfileId);
+          if (delProfErr) {
+            await supabase
+              .from("mgmt_profiles")
+              .update({ is_active: false, updated_at: new Date().toISOString() })
+              .eq("owner_id", userId)
+              .eq("id", linkedProfileId);
+          }
+        }
+
+        const prevRaw = visitor.raw_payload && typeof visitor.raw_payload === "object" ? visitor.raw_payload : {};
+        const restoredStatus =
+          prevRaw.prevStatus && ALLOWED_STATUS.has(prevRaw.prevStatus) && prevRaw.prevStatus !== "Converted"
+            ? prevRaw.prevStatus
+            : "New";
+
+        const { data: updatedVisitor, error: updErr } = await supabase
+          .from("mgmt_visitors")
+          .update({
+            visit_status: restoredStatus,
+            converted_profile_id: null,
+            updated_at: nextMonotonicTimestamp(visitor.updated_at),
+          })
+          .eq("owner_id", userId)
+          .eq("id", id)
+          .select("*")
+          .single();
+
+        if (updErr) return sendJson(res, 500, { error: updErr.message });
+        return sendJson(res, 200, { ok: true, visitor: withVisitorFields(updatedVisitor), unconvertedProfileId: linkedProfileId });
+      }
+
+      const updates = { updated_at: nextMonotonicTimestamp(visitor.updated_at) };
       if (body.full_name !== undefined && String(body.full_name).trim()) {
         updates.full_name = String(body.full_name).trim();
       }
@@ -986,7 +1162,20 @@ module.exports = async function handler(req, res) {
           updates.billing_month = monthFromTimestamp(iso);
         }
       }
-      if (body.notes !== undefined) {
+      if (body.discussion_notes !== undefined || body.visitor_response !== undefined) {
+        const prev = extractDiscussionAndResponse(visitor);
+        const nextDisc =
+          body.discussion_notes !== undefined ? String(body.discussion_notes || "").trim() : prev.discussion_notes;
+        const nextResp =
+          body.visitor_response !== undefined ? String(body.visitor_response || "").trim() : prev.visitor_response;
+        const prevRaw = visitor.raw_payload && typeof visitor.raw_payload === "object" ? visitor.raw_payload : {};
+        updates.raw_payload = {
+          ...prevRaw,
+          discussionNotes: nextDisc,
+          visitorResponse: nextResp,
+        };
+        updates.notes = formatVisitorNotes(nextDisc, nextResp);
+      } else if (body.notes !== undefined) {
         updates.notes = String(body.notes || "").trim().slice(0, 500);
       }
       if (typeof body.is_favorite === "boolean") {
@@ -1002,7 +1191,7 @@ module.exports = async function handler(req, res) {
         .single();
 
       if (updErr) return sendJson(res, 500, { error: updErr.message });
-      return sendJson(res, 200, { ok: true, visitor: updated });
+      return sendJson(res, 200, { ok: true, visitor: withVisitorFields(updated) });
     }
 
     // -------------------------------------------------------------------------
@@ -1018,7 +1207,7 @@ module.exports = async function handler(req, res) {
 
       const { data: existingRow } = await supabase
         .from("mgmt_visitors")
-        .select("id, source, external_key")
+        .select("id, source, external_key, updated_at")
         .eq("owner_id", userId)
         .eq("id", id)
         .maybeSingle();
@@ -1030,12 +1219,13 @@ module.exports = async function handler(req, res) {
       // If imported from Google Form/Sheet (and not explicit hard=1 test cleanup), mark soft-deleted
       // tombstone so Google Sheet auto-sync NEVER re-imports deleted records & Google Sheet stays untouched.
       if (!hardDelete && (existingRow.external_key || existingRow.source !== "manual")) {
+        const tsNow = nextMonotonicTimestamp(existingRow.updated_at);
         const { error: softErr } = await supabase
           .from("mgmt_visitors")
           .update({
             is_deleted: true,
-            deleted_at: new Date().toISOString(),
-            updated_at: new Date().toISOString(),
+            deleted_at: tsNow,
+            updated_at: tsNow,
           })
           .eq("owner_id", userId)
           .eq("id", id);

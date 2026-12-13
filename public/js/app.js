@@ -189,7 +189,9 @@ window.AppMain = {
       const role = window.AppState.role || "client";
       const raw = sessionStorage.getItem(`elite_dash_v1_${month}_${role}`);
       if (!raw) {
-        if (window.AppState.activeTab === "showcase") this.renderActiveTab();
+        if (window.AppState.activeTab === "showcase" || window.AppState.activeTab === "visitors") {
+          this.renderActiveTab();
+        }
         return false;
       }
       const parsed = JSON.parse(raw);
@@ -217,6 +219,9 @@ window.AppMain = {
     }
     if (window.AppShowcase?.prefetch) {
       window.AppShowcase.prefetch(month);
+    }
+    if (window.AppVisitors?.prefetch) {
+      window.AppVisitors.prefetch(month);
     }
   },
 

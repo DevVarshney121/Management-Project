@@ -17,6 +17,7 @@ window.AppVisitors = {
   _armedDeleteId: null,
   _armedDeleteTimer: null,
   _cache: {},
+  _inFlight: {},
   _limit: 100,
   hasMore: false,
 
@@ -24,38 +25,291 @@ window.AppVisitors = {
   REFERRAL_OPTIONS: ["Friend/Reference", "Google Map", "Instagram", "Google"],
   STATUS_OPTIONS: ["New", "Contacted", "Visited", "Converted", "Closed"],
 
+  getDiscussionText(v) {
+    const raw = v?.raw_payload && typeof v.raw_payload === "object" ? v.raw_payload : {};
+    const val = v?.discussion_notes ?? raw.discussionNotes ?? raw["Discussion Notes"] ?? "";
+    const str = Array.isArray(val) ? String(val[0] || "") : String(val || "");
+    if (str.trim()) return str.trim();
+    const notes = String(v?.notes || "").trim();
+    if (/Discussion:/i.test(notes)) {
+      const m = notes.match(/Discussion:\s*(.*?)(?:\s*•\s*Response:|$)/i);
+      return m ? String(m[1] || "").trim() : "";
+    }
+    return /Response:/i.test(notes) ? "" : notes;
+  },
+
+  getResponseText(v) {
+    const raw = v?.raw_payload && typeof v.raw_payload === "object" ? v.raw_payload : {};
+    const val = v?.visitor_response ?? raw.visitorResponse ?? raw["Visitor Response"] ?? "";
+    const str = Array.isArray(val) ? String(val[0] || "") : String(val || "");
+    if (str.trim()) return str.trim();
+    const notes = String(v?.notes || "").trim();
+    if (/Response:/i.test(notes)) {
+      const m = notes.match(/Response:\s*(.*)$/i);
+      return m ? String(m[1] || "").trim() : "";
+    }
+    return "";
+  },
+
+  formatDiscussionResponsePreview(v) {
+    const disc = this.getDiscussionText(v);
+    const resp = this.getResponseText(v);
+    const parts = [];
+    if (disc) parts.push(`Discussion: ${disc}`);
+    if (resp) parts.push(`Response: ${resp}`);
+    if (!parts.length && v?.notes) parts.push(String(v.notes).trim());
+    return parts.join(" • ");
+  },
+
+  getCacheKey(monthParam) {
+    const role = window.AppState.role || "client";
+    return `elite_vis_v2_${role}_${monthParam}`;
+  },
+
+  readCachedScope(monthParam) {
+    const mem = this._cache[monthParam];
+    if (mem && Array.isArray(mem.visitors)) return mem;
+    try {
+      const raw = localStorage.getItem(this.getCacheKey(monthParam));
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && Array.isArray(parsed.visitors) && Date.now() - Number(parsed.ts || 0) < 24 * 60 * 60 * 1000) {
+          this._cache[monthParam] = parsed;
+          return parsed;
+        }
+      }
+    } catch {
+      // ignore storage errors
+    }
+    return null;
+  },
+
+  writeCachedScope(monthParam, payload) {
+    const entry = { ...payload, ts: Date.now() };
+    this._cache[monthParam] = entry;
+    try {
+      localStorage.setItem(this.getCacheKey(monthParam), JSON.stringify(entry));
+    } catch {
+      // ignore quota errors
+    }
+  },
+
+  recomputeSummary(list) {
+    const byRoom = Object.fromEntries(this.ROOM_OPTIONS.map((r) => [r, 0]));
+    const byReferral = Object.fromEntries(this.REFERRAL_OPTIONS.map((r) => [r, 0]));
+    const byStatus = { New: 0, Contacted: 0, Visited: 0, Converted: 0, Closed: 0 };
+    for (const v of list || []) {
+      const rm = v.room_required || "Two sharing";
+      byRoom[rm] = (byRoom[rm] || 0) + 1;
+      const rf = v.referral_source || "Google";
+      byReferral[rf] = (byReferral[rf] || 0) + 1;
+      const st = v.visit_status || "New";
+      byStatus[st] = (byStatus[st] || 0) + 1;
+    }
+    return { total: (list || []).length, byRoom, byReferral, byStatus };
+  },
+
+  updateLocalVisitor(updatedVisitor) {
+    if (!updatedVisitor || !updatedVisitor.id) return;
+    const f = window.AppState.visitorFilters;
+    const monthParam = f.scope === "month" ? (window.AppState.month || "2026-12") : "all";
+    const matchScope = (sc, v) => sc === "all" || (v.billing_month || "2026-12") === sc;
+
+    const applyToArr = (arr, shouldKeep) => {
+      const next = (arr || []).filter((x) => Number(x.id) !== Number(updatedVisitor.id));
+      if (shouldKeep) next.unshift(updatedVisitor);
+      next.sort((a, b) => new Date(b.visit_timestamp) - new Date(a.visit_timestamp));
+      return next;
+    };
+
+    this.visitors = applyToArr(this.visitors, matchScope(monthParam, updatedVisitor));
+    this.summary = this.recomputeSummary(this.visitors);
+
+    const existingCache = this.readCachedScope(monthParam) || {};
+    this.writeCachedScope(monthParam, {
+      visitors: this.visitors,
+      summary: this.summary,
+      totalAllMonths: this.totalAllMonths,
+      monthCounts: this.monthCounts,
+      hasMore: this.hasMore,
+      lastSyncAt: updatedVisitor.updated_at || existingCache.lastSyncAt || new Date().toISOString(),
+      formUrl: this.formUrl,
+    });
+    // Also update "all" cache if currently viewing single month
+    if (monthParam !== "all") {
+      const allCached = this.readCachedScope("all");
+      if (allCached) {
+        const allList = applyToArr(allCached.visitors, true);
+        this.writeCachedScope("all", {
+          ...allCached,
+          visitors: allList,
+          summary: this.recomputeSummary(allList),
+        });
+      }
+    }
+  },
+
+  removeLocalVisitor(deletedId) {
+    const f = window.AppState.visitorFilters;
+    const monthParam = f.scope === "month" ? (window.AppState.month || "2026-12") : "all";
+    const victim = this.visitors.find((x) => Number(x.id) === Number(deletedId));
+    this.visitors = this.visitors.filter((x) => Number(x.id) !== Number(deletedId));
+    this.summary = this.recomputeSummary(this.visitors);
+    this.totalAllMonths = Math.max(0, Number(this.totalAllMonths || 0) - 1);
+    if (victim?.billing_month && this.monthCounts?.[victim.billing_month]) {
+      this.monthCounts[victim.billing_month] = Math.max(0, Number(this.monthCounts[victim.billing_month]) - 1);
+    }
+    const existingCache = this.readCachedScope(monthParam) || {};
+    this.writeCachedScope(monthParam, {
+      visitors: this.visitors,
+      summary: this.summary,
+      totalAllMonths: this.totalAllMonths,
+      monthCounts: this.monthCounts,
+      hasMore: this.hasMore,
+      lastSyncAt: existingCache.lastSyncAt || new Date().toISOString(),
+      formUrl: this.formUrl,
+    });
+    if (monthParam !== "all") {
+      const allCached = this.readCachedScope("all");
+      if (allCached) {
+        const allList = (allCached.visitors || []).filter((x) => Number(x.id) !== Number(deletedId));
+        this.writeCachedScope("all", {
+          ...allCached,
+          visitors: allList,
+          summary: this.recomputeSummary(allList),
+          totalAllMonths: this.totalAllMonths,
+          monthCounts: this.monthCounts,
+        });
+      }
+    }
+  },
+
+  async prefetch(month) {
+    const f = window.AppState.visitorFilters || { scope: "month" };
+    const monthParam = f.scope === "month" ? (month || window.AppState.month || "2026-12") : "all";
+    const cached = this.readCachedScope(monthParam);
+    // If cached recently (< 15s), skip prefetch
+    if (cached && Date.now() - Number(cached.ts || 0) < 15000) return;
+    if (this._inFlight[monthParam]) return;
+    this._inFlight[monthParam] = true;
+    try {
+      const since = cached?.lastSyncAt ? `&since=${encodeURIComponent(cached.lastSyncAt)}` : "";
+      const skipSetup = this.setupInfo ? "&skipSetup=1" : "";
+      const res = await window.apiFetch(`/api/visitors?month=${encodeURIComponent(monthParam)}&limit=${this._limit}${since}${skipSetup}`);
+      if (res?.incremental) {
+        if (!res.noChanges && cached) {
+          this.applyIncrementalResponse(monthParam, cached, res, false);
+        }
+      } else if (res?.visitors) {
+        const nextPayload = {
+          visitors: res.visitors || [],
+          summary: res.summary || this.recomputeSummary(res.visitors || []),
+          totalAllMonths: Number(res.totalAllMonths || (res.visitors || []).length || 0),
+          monthCounts: res.monthCounts || {},
+          hasMore: Boolean(res.hasMore),
+          lastSyncAt: res.serverTime || new Date().toISOString(),
+          formUrl: res.formUrl || this.formUrl,
+        };
+        if (res.setupInfo) this.setupInfo = res.setupInfo;
+        this.writeCachedScope(monthParam, nextPayload);
+        if (window.AppState.activeTab === "visitors") {
+          this.applyCachedToView(nextPayload);
+          this.renderDomOnly();
+        }
+      }
+    } catch {
+      // silent prefetch failure
+    } finally {
+      this._inFlight[monthParam] = false;
+    }
+  },
+
+  applyCachedToView(cached) {
+    this.visitors = cached.visitors || [];
+    this.summary = cached.summary || this.recomputeSummary(this.visitors);
+    this.totalAllMonths = Number(cached.totalAllMonths ?? this.visitors.length);
+    this.monthCounts = cached.monthCounts || {};
+    this.hasMore = Boolean(cached.hasMore);
+    this.formUrl = cached.formUrl || this.formUrl;
+  },
+
+  applyIncrementalResponse(monthParam, baseCache, res, shouldRender = true) {
+    const deletedSet = new Set((res.deletedIds || []).map((id) => Number(id)));
+    const upsertedMap = new Map((res.upserted || []).map((v) => [Number(v.id), v]));
+    const merged = (baseCache.visitors || []).filter((v) => !deletedSet.has(Number(v.id)) && !upsertedMap.has(Number(v.id)));
+    for (const v of upsertedMap.values()) merged.unshift(v);
+    merged.sort((a, b) => new Date(b.visit_timestamp) - new Date(a.visit_timestamp));
+
+    const payload = {
+      visitors: merged,
+      summary: this.recomputeSummary(merged),
+      totalAllMonths: Number(res.totalAllMonths ?? baseCache.totalAllMonths ?? merged.length),
+      monthCounts: res.monthCounts || baseCache.monthCounts || {},
+      hasMore: Boolean(baseCache.hasMore),
+      lastSyncAt: res.serverTime || baseCache.lastSyncAt || new Date().toISOString(),
+      formUrl: baseCache.formUrl || this.formUrl,
+    };
+    this.writeCachedScope(monthParam, payload);
+
+    const activeParam = (window.AppState.visitorFilters?.scope || "month") === "month" ? (window.AppState.month || "2026-12") : "all";
+    if (activeParam === monthParam) {
+      this.applyCachedToView(payload);
+      window.AppState.visitorSummary = {
+        totalAll: this.totalAllMonths,
+        monthCount: this.monthCounts?.[window.AppState.month || "2026-12"] ?? this.visitors.length,
+        newCount: this.summary.byStatus?.New || 0,
+        convertedCount: this.summary.byStatus?.Converted || 0,
+      };
+      if (shouldRender && window.AppState.activeTab === "visitors") {
+        this.renderDomOnly();
+      }
+    }
+  },
+
   startAutoPoll() {
     if (this._pollTimer) return;
     this._pollTimer = setInterval(() => {
       if (window.AppState.authenticated && window.AppState.activeTab === "visitors" && !this.loading) {
         this.load(true, false);
       }
-    }, 20000);
+    }, 25000);
   },
 
   async load(silent = false, forceSync = false) {
-    this.loading = true;
+    const f = window.AppState.visitorFilters;
+    const monthParam = f.scope === "month" ? (window.AppState.month || "2026-12") : "all";
+    const existingCache = this.readCachedScope(monthParam);
+    const useIncremental = !forceSync && Boolean(existingCache?.lastSyncAt) && this._limit <= 100;
+
+    this.loading = !silent;
     if (!silent) this.renderDomOnly();
     try {
-      const f = window.AppState.visitorFilters;
-      const monthParam = f.scope === "month" ? (window.AppState.month || "2026-12") : "all";
-      const qs = `month=${encodeURIComponent(monthParam)}&limit=${this._limit}${forceSync ? "&sync=1" : ""}`;
+      const sinceParam = useIncremental ? `&since=${encodeURIComponent(existingCache.lastSyncAt)}` : "";
+      const skipSetupParam = this.setupInfo && !forceSync ? "&skipSetup=1" : "";
+      const qs = `month=${encodeURIComponent(monthParam)}&limit=${this._limit}${forceSync ? "&sync=1" : ""}${sinceParam}${skipSetupParam}`;
       const res = await window.apiFetch(`/api/visitors?${qs}`);
-      this.visitors = res.visitors || [];
-      this.summary = res.summary || { total: 0, byRoom: {}, byReferral: {}, byStatus: {} };
-      this.totalAllMonths = Number(res.totalAllMonths || this.visitors.length || 0);
-      this.monthCounts = res.monthCounts || {};
-      this.hasMore = Boolean(res.hasMore);
+
+      if (res.incremental) {
+        if (!res.noChanges && existingCache) {
+          this.applyIncrementalResponse(monthParam, existingCache, res, true);
+        }
+        return;
+      }
+
+      const payload = {
+        visitors: res.visitors || [],
+        summary: res.summary || { total: 0, byRoom: {}, byReferral: {}, byStatus: {} },
+        totalAllMonths: Number(res.totalAllMonths || (res.visitors || []).length || 0),
+        monthCounts: res.monthCounts || {},
+        hasMore: Boolean(res.hasMore),
+        lastSyncAt: res.serverTime || new Date().toISOString(),
+        formUrl: res.formUrl || this.formUrl,
+      };
       this.setupInfo = res.setupInfo || this.setupInfo;
       this.sheetSyncStatus = res.sheetSyncStatus || null;
-      this.formUrl = res.formUrl || this.formUrl;
-      this._cache[monthParam] = {
-        visitors: this.visitors,
-        summary: this.summary,
-        totalAllMonths: this.totalAllMonths,
-        monthCounts: this.monthCounts,
-        hasMore: this.hasMore,
-      };
+      this.applyCachedToView(payload);
+      this.writeCachedScope(monthParam, payload);
+
       window.AppState.visitorSummary = {
         totalAll: this.totalAllMonths,
         monthCount: this.monthCounts?.[window.AppState.month || "2026-12"] ?? this.visitors.length,
@@ -64,12 +318,17 @@ window.AppVisitors = {
       };
       if (forceSync && this.sheetSyncStatus?.imported > 0) {
         window.AppNotifications.showToast("Synced", `${this.sheetSyncStatus.imported} new visitor(s) imported.`, "success");
+      } else if (forceSync && !this.sheetSyncStatus?.needsSharePermission) {
+        window.AppNotifications.showToast("Up to date", "Checked for new entries.", "info");
       }
-    } catch (err) {
-      window.AppNotifications.showToast("Visitors", err.message, "danger");
-    } finally {
-      this.loading = false;
       this.renderDomOnly();
+    } catch (err) {
+      if (!silent) window.AppNotifications.showToast("Visitors", err.message, "danger");
+    } finally {
+      if (this.loading) {
+        this.loading = false;
+        this.renderDomOnly();
+      }
     }
   },
 
@@ -77,20 +336,19 @@ window.AppVisitors = {
     this.startAutoPoll();
     const f = window.AppState.visitorFilters;
     const monthParam = f.scope === "month" ? (window.AppState.month || "2026-12") : "all";
-    const cached = this._cache[monthParam];
+    const cached = this.readCachedScope(monthParam);
     if (cached) {
-      this.visitors = cached.visitors;
-      this.summary = cached.summary;
-      this.totalAllMonths = cached.totalAllMonths;
-      this.monthCounts = cached.monthCounts;
-      this.hasMore = cached.hasMore;
+      this.applyCachedToView(cached);
       this.loading = false;
       this.renderDomOnly();
-      this.load(true, false);
+      // Only fetch incremental updates if cache is > 4 seconds old
+      if (Date.now() - Number(cached.ts || 0) > 4000) {
+        this.load(true, false);
+      }
     } else {
       this.loading = true;
       this.renderDomOnly();
-      this.load(true, false);
+      this.load(false, false);
     }
   },
 
@@ -104,7 +362,17 @@ window.AppVisitors = {
       if (f.referralSource !== "all" && v.referral_source !== f.referralSource) return false;
       if (f.favoritesOnly && !v.is_favorite) return false;
       if (q) {
-        const hay = [v.full_name, v.mobile_number, v.room_required, v.referral_source, v.visit_status, v.notes, v.billing_month]
+        const hay = [
+          v.full_name,
+          v.mobile_number,
+          v.room_required,
+          v.referral_source,
+          v.visit_status,
+          this.getDiscussionText(v),
+          this.getResponseText(v),
+          v.notes,
+          v.billing_month,
+        ]
           .join(" ")
           .toLowerCase();
         if (!hay.includes(q)) return false;
@@ -330,8 +598,11 @@ window.AppVisitors = {
                   const shortDate = window.AppUtils.formatDate(v.visit_timestamp);
                   const isDelArmed = Number(this._armedDeleteId) === Number(v.id);
 
+                  const previewNotes = this.formatDiscussionResponsePreview(v);
+                  const isJoined = Boolean(v.converted_profile_id) || v.visit_status === "Converted";
+
                   return `
-                    <div class="glass-card glass-card-hover vis-compact-card">
+                    <div class="glass-card glass-card-hover vis-compact-card" data-vis-card="${v.id}" style="cursor:pointer;">
                       <div class="d-flex align-items-center justify-content-between gap-2">
                         <!-- Left Details (Minimal text, fast scan) -->
                         <div style="min-width:0;flex:1;">
@@ -362,8 +633,8 @@ window.AppVisitors = {
                             }
                           </div>
                           ${
-                            v.notes
-                              ? `<div class="text-muted text-truncate" style="font-size:10px;" title="${window.AppUtils.escapeHtml(v.notes)}">${window.AppUtils.escapeHtml(v.notes)}</div>`
+                            previewNotes
+                              ? `<div class="text-muted text-truncate" style="font-size:10px;" title="${window.AppUtils.escapeHtml(previewNotes)}">${window.AppUtils.escapeHtml(previewNotes)}</div>`
                               : ""
                           }
                         </div>
@@ -385,9 +656,9 @@ window.AppVisitors = {
                             }
                             ${
                               isAdmin
-                                ? !v.converted_profile_id
+                                ? !isJoined
                                   ? `<button type="button" class="btn btn-glass-soft btn-sm px-2 py-0 vis-convert-btn" data-id="${v.id}" style="font-size:10px;border-radius:8px;min-height:24px;">Convert</button>`
-                                  : `<span class="pill-badge pill-emerald" style="font-size:9.5px;padding:2px 6px;">Joined</span>`
+                                  : `<button type="button" class="btn btn-sm px-2 py-0 pill-badge pill-emerald border-0 vis-unconvert-btn" data-id="${v.id}" style="font-size:9.5px;padding:2px 6px;min-height:24px;cursor:pointer;" title="Click to Unconvert">Joined</button>`
                                 : ""
                             }
                           </div>
@@ -492,7 +763,7 @@ window.AppVisitors = {
     document.querySelectorAll(".vis-scope-btn").forEach((btn) => {
       btn.addEventListener("click", () => {
         window.AppState.visitorFilters.scope = btn.dataset.scope || "month";
-        this.load(false);
+        this.render();
       });
     });
 
@@ -539,12 +810,18 @@ window.AppVisitors = {
     });
 
     document.querySelectorAll(".vis-fav-btn").forEach((btn) => {
-      btn.addEventListener("click", async () => {
+      btn.addEventListener("click", async (e) => {
+        e.stopPropagation();
         const v = this.visitors.find((x) => Number(x.id) === Number(btn.dataset.id));
         if (!v) return;
         try {
-          await window.apiFetch("/api/visitors", { method: "PATCH", body: { id: v.id, is_favorite: !v.is_favorite } });
-          this.load(true);
+          const res = await window.apiFetch("/api/visitors", { method: "PATCH", body: { id: v.id, is_favorite: !v.is_favorite } });
+          if (res?.visitor) {
+            this.updateLocalVisitor(res.visitor);
+            this.renderDomOnly();
+          } else {
+            this.load(true);
+          }
         } catch (err) {
           window.AppNotifications.showToast("Error", err.message, "danger");
         }
@@ -552,22 +829,34 @@ window.AppVisitors = {
     });
 
     document.querySelectorAll(".vis-convert-btn").forEach((btn) => {
-      btn.addEventListener("click", async () => {
+      btn.addEventListener("click", async (e) => {
+        e.stopPropagation();
         const v = this.visitors.find((x) => Number(x.id) === Number(btn.dataset.id));
         if (!v) return;
-        try {
-          await window.apiFetch("/api/visitors", { method: "PATCH", body: { id: v.id, action: "convert_to_profile" } });
-          window.AppNotifications.showToast("Converted!", `${v.full_name} added to PG Profiles`, "success");
-          this.load(true);
-          window.AppMain.loadDashboard();
-        } catch (err) {
-          window.AppNotifications.showToast("Convert Failed", err.message, "danger");
-        }
+        await this.toggleConvertVisitor(v, false);
+      });
+    });
+
+    document.querySelectorAll(".vis-unconvert-btn").forEach((btn) => {
+      btn.addEventListener("click", async (e) => {
+        e.stopPropagation();
+        const v = this.visitors.find((x) => Number(x.id) === Number(btn.dataset.id));
+        if (!v) return;
+        await this.toggleConvertVisitor(v, true);
+      });
+    });
+
+    document.querySelectorAll("[data-vis-card]").forEach((card) => {
+      card.addEventListener("click", (e) => {
+        if (e.target.closest("a, button")) return;
+        const v = this.visitors.find((x) => Number(x.id) === Number(card.dataset.visCard));
+        if (v) this.openDetailModal(v);
       });
     });
 
     document.querySelectorAll(".vis-edit-btn").forEach((btn) => {
-      btn.addEventListener("click", () => {
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
         const v = this.visitors.find((x) => Number(x.id) === Number(btn.dataset.id));
         if (v) this.openVisitorModal(v);
       });
@@ -575,7 +864,8 @@ window.AppVisitors = {
 
     // Zero native browser confirm() popups: inline 2-tap delete ("Delete" -> "Confirm?")
     document.querySelectorAll(".vis-del-btn").forEach((btn) => {
-      btn.addEventListener("click", async () => {
+      btn.addEventListener("click", async (e) => {
+        e.stopPropagation();
         const id = Number(btn.dataset.id);
         if (Number(this._armedDeleteId) !== id) {
           this._armedDeleteId = id;
@@ -591,12 +881,115 @@ window.AppVisitors = {
         if (this._armedDeleteTimer) clearTimeout(this._armedDeleteTimer);
         try {
           await window.apiFetch(`/api/visitors?id=${id}`, { method: "DELETE" });
+          this.removeLocalVisitor(id);
           window.AppNotifications.showToast("Deleted", "Visitor removed from portal (Google Form untouched).", "dark");
-          this.load(false);
+          this.renderDomOnly();
         } catch (err) {
           window.AppNotifications.showToast("Delete Failed", err.message, "danger");
         }
       });
+    });
+  },
+
+  async toggleConvertVisitor(v, unconvert = false) {
+    try {
+      const res = await window.apiFetch("/api/visitors", {
+        method: "PATCH",
+        body: { id: v.id, action: unconvert ? "unconvert_from_profile" : "convert_to_profile" },
+      });
+      if (res?.visitor) {
+        this.updateLocalVisitor(res.visitor);
+        this.renderDomOnly();
+      } else {
+        await this.load(true);
+      }
+      window.AppNotifications.showToast(
+        unconvert ? "Unconverted" : "Converted!",
+        unconvert ? `${v.full_name} reverted back to enquiry` : `${v.full_name} added to PG Profiles`,
+        unconvert ? "info" : "success"
+      );
+      window.AppMain.loadDashboard();
+      return res?.visitor || v;
+    } catch (err) {
+      window.AppNotifications.showToast(unconvert ? "Unconvert Failed" : "Convert Failed", err.message, "danger");
+      return null;
+    }
+  },
+
+  openDetailModal(v) {
+    const isAdmin = window.AppState.role === "admin";
+    const disc = this.getDiscussionText(v) || "Pending";
+    const resp = this.getResponseText(v);
+    const cleanDigits = String(v.mobile_number || "").replace(/\D+/g, "");
+    const waNum = cleanDigits.length === 10 ? `91${cleanDigits}` : cleanDigits;
+    const waText = encodeURIComponent(`Namaste ${v.full_name}! Thanks for enquiring at The Elite Stay PG (${v.room_required}).`);
+    const isJoined = Boolean(v.converted_profile_id) || v.visit_status === "Converted";
+
+    window.AppModal.open(`
+      <div class="p-3 p-sm-4">
+        <div class="d-flex justify-content-between align-items-start gap-2 mb-3">
+          <div>
+            <div class="d-flex align-items-center gap-2 flex-wrap">
+              <h5 class="fw-bold mb-0">${window.AppUtils.escapeHtml(v.full_name)}</h5>
+              <span class="pill-badge ${this.statusBadgeClass(v.visit_status)}" style="font-size:10px;">${window.AppUtils.escapeHtml(v.visit_status || "New")}</span>
+            </div>
+            <div class="small text-secondary mt-1">
+              ${window.AppUtils.escapeHtml(v.room_required || "")} • ${window.AppUtils.escapeHtml(v.referral_source || "")} • ${window.AppUtils.formatDate(v.visit_timestamp)}
+            </div>
+          </div>
+          <button type="button" class="btn btn-glass-soft btn-sm px-2 py-1" data-close-modal><i class="bi bi-x-lg"></i></button>
+        </div>
+
+        <div class="glass-card p-3 mb-3 small">
+          <div class="d-flex justify-content-between py-1 border-bottom border-secondary-subtle">
+            <span class="text-secondary">Mobile</span>
+            <strong class="mono-num">${cleanDigits ? `+${window.AppUtils.escapeHtml(waNum)}` : "No Phone"}</strong>
+          </div>
+          <div class="d-flex justify-content-between py-1 border-bottom border-secondary-subtle">
+            <span class="text-secondary">Enquiry Month</span>
+            <span class="fw-semibold">${window.AppUtils.escapeHtml(window.AppUtils.getMonthLabel(v.billing_month || "2026-12"))}</span>
+          </div>
+          <div class="pt-2">
+            <div class="text-secondary fw-semibold mb-1">Discussion Notes</div>
+            <div class="glass-inset p-2" style="white-space:pre-wrap;word-break:break-word;">${window.AppUtils.escapeHtml(disc)}</div>
+          </div>
+          <div class="pt-2">
+            <div class="text-secondary fw-semibold mb-1">Visitor Response</div>
+            <div class="glass-inset p-2" style="white-space:pre-wrap;word-break:break-word;">${resp ? window.AppUtils.escapeHtml(resp) : '<span class="text-muted">No response added yet</span>'}</div>
+          </div>
+        </div>
+
+        <div class="d-flex flex-wrap gap-2">
+          ${
+            cleanDigits
+              ? `<a href="https://wa.me/${encodeURIComponent(waNum)}?text=${waText}" target="_blank" rel="noopener" class="btn btn-glass-emerald btn-sm flex-grow-1">
+                   <i class="bi bi-whatsapp me-1"></i>WhatsApp
+                 </a>
+                 <a href="tel:${window.AppUtils.escapeHtml(v.mobile_number)}" class="btn btn-glass-soft btn-sm px-3">
+                   <i class="bi bi-telephone-fill text-primary me-1"></i>Call
+                 </a>`
+              : ""
+          }
+          ${
+            isAdmin
+              ? `<button type="button" id="visDetailToggleConvertBtn" class="btn ${isJoined ? "btn-glass-dark" : "btn-glass-soft"} btn-sm px-3">
+                   ${isJoined ? '<i class="bi bi-arrow-counterclockwise me-1"></i>Unconvert (Joined)' : '<i class="bi bi-person-check-fill me-1"></i>Convert'}
+                 </button>
+                 <button type="button" id="visDetailEditBtn" class="btn btn-glass-soft btn-sm px-3">
+                   <i class="bi bi-pencil-square me-1"></i>Edit
+                 </button>`
+              : ""
+          }
+        </div>
+      </div>
+    `);
+
+    document.getElementById("visDetailEditBtn")?.addEventListener("click", () => {
+      this.openVisitorModal(v);
+    });
+    document.getElementById("visDetailToggleConvertBtn")?.addEventListener("click", async () => {
+      const updated = await this.toggleConvertVisitor(v, isJoined);
+      if (updated) this.openDetailModal(updated);
     });
   },
 
@@ -608,6 +1001,8 @@ window.AppVisitors = {
     if (activeMonth && !extraMonths.some((m) => m.value === activeMonth)) {
       extraMonths.push({ value: activeMonth, label: window.AppUtils.getMonthLabel(activeMonth) });
     }
+    const existingDisc = existing ? (this.getDiscussionText(existing) || "Pending") : "Pending";
+    const existingResp = existing ? this.getResponseText(existing) : "";
     const body = `
       <form id="visForm">
         <div class="row g-2">
@@ -648,8 +1043,15 @@ window.AppVisitors = {
             </select>
           </div>
           <div class="col-12">
-            <label class="form-label mb-1 small fw-bold">Notes</label>
-            <textarea id="visNotesInput" class="form-control form-control-sm glass-input" rows="2" placeholder="Remarks...">${window.AppUtils.escapeHtml(existing?.notes || "")}</textarea>
+            <div class="d-flex justify-content-between align-items-center mb-1">
+              <label class="form-label mb-0 small fw-bold" for="visDiscussionInput">Discussion Notes</label>
+              <button type="button" id="visDiscPendingBtn" class="btn btn-glass-soft btn-sm py-0 px-2" style="font-size:10px;">Pending</button>
+            </div>
+            <textarea id="visDiscussionInput" class="form-control form-control-sm glass-input" rows="2" placeholder="Pending">${window.AppUtils.escapeHtml(existingDisc)}</textarea>
+          </div>
+          <div class="col-12">
+            <label class="form-label mb-1 small fw-bold" for="visResponseInput">Visitor Response</label>
+            <textarea id="visResponseInput" class="form-control form-control-sm glass-input" rows="2" placeholder="Visitor response / follow-up note...">${window.AppUtils.escapeHtml(existingResp)}</textarea>
           </div>
         </div>
         <div class="d-flex justify-content-end gap-2 mt-3 pt-2 border-top border-secondary-subtle">
@@ -670,6 +1072,11 @@ window.AppVisitors = {
       </div>
     `);
 
+    document.getElementById("visDiscPendingBtn")?.addEventListener("click", () => {
+      const inp = document.getElementById("visDiscussionInput");
+      if (inp) inp.value = "Pending";
+    });
+
     document.getElementById("visDateInput")?.addEventListener("change", (e) => {
       const val = e.target.value;
       if (/^\d{4}-\d{2}-\d{2}$/.test(val)) {
@@ -687,6 +1094,8 @@ window.AppVisitors = {
     document.getElementById("visForm")?.addEventListener("submit", async (e) => {
       e.preventDefault();
       const dateStr = document.getElementById("visDateInput")?.value || "";
+      const discVal = (document.getElementById("visDiscussionInput")?.value || "").trim() || "Pending";
+      const respVal = (document.getElementById("visResponseInput")?.value || "").trim();
       const payload = {
         full_name: document.getElementById("visNameInput").value.trim(),
         mobile_number: document.getElementById("visMobileInput").value.trim(),
@@ -695,19 +1104,26 @@ window.AppVisitors = {
         room_required: document.getElementById("visRoomInput").value,
         referral_source: document.getElementById("visRefInput").value,
         visit_status: document.getElementById("visStatusInput").value,
-        notes: document.getElementById("visNotesInput").value.trim(),
+        discussion_notes: discVal,
+        visitor_response: respVal,
       };
       try {
+        let res;
         if (isEdit) {
           payload.id = existing.id;
-          await window.apiFetch("/api/visitors", { method: "PATCH", body: payload });
+          res = await window.apiFetch("/api/visitors", { method: "PATCH", body: payload });
           window.AppNotifications.showToast("Updated", "Visitor enquiry updated.", "success");
         } else {
-          await window.apiFetch("/api/visitors", { method: "POST", body: payload });
+          res = await window.apiFetch("/api/visitors", { method: "POST", body: payload });
           window.AppNotifications.showToast("Saved", "Visitor added.", "success");
         }
         window.AppModal.close();
-        this.load(false);
+        if (res?.visitor) {
+          this.updateLocalVisitor(res.visitor);
+          this.renderDomOnly();
+        } else {
+          this.load(false);
+        }
       } catch (err) {
         window.AppNotifications.showToast("Error", err.message, "danger");
       }
