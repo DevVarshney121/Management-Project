@@ -142,6 +142,14 @@ window.AppAuth = {
     window.AppState.authenticated = false;
     window.AppState.role = null;
     window.AppState.profiles = [];
+    try {
+      for (let i = sessionStorage.length - 1; i >= 0; i -= 1) {
+        const k = sessionStorage.key(i);
+        if (k && k.startsWith("elite_")) sessionStorage.removeItem(k);
+      }
+    } catch {
+      // ignore
+    }
     window.AppModal.close();
     this.showLoginScreen(message);
   },

@@ -113,4 +113,55 @@ window.AppUtils = {
     if (parts.length >= 2) return (parts[0][0] + parts[1][0]).toUpperCase();
     return parts[0].slice(0, 2).toUpperCase();
   },
+
+  MAX_UPLOAD_BYTES: 200 * 1024, // 204,800 bytes (Exact 200 KB limit)
+
+  IMAGE_LIMIT_ERROR:
+    "Image size 200 KB se zyada nahi honi chahiye. Please 200 KB ya usse chhoti image upload karein.",
+
+  PDF_LIMIT_ERROR:
+    "PDF size 200 KB se zyada nahi honi chahiye. Please 200 KB ya usse chhoti PDF upload karein.",
+
+  /**
+   * Common frontend upload validator for all Image & PDF file inputs across the website.
+   * Allows <= 204,800 bytes (200 KB); clears input & shows error immediately if larger.
+   */
+  validateUploadFile(file, inputEl = null, showNotice = true) {
+    if (!file) return { ok: true };
+    const name = String(file.name || "").toLowerCase();
+    const mime = String(file.type || "").toLowerCase();
+    const isPdf = mime === "application/pdf" || name.endsWith(".pdf");
+
+    if (Number(file.size || 0) > window.AppUtils.MAX_UPLOAD_BYTES) {
+      const error = isPdf ? window.AppUtils.PDF_LIMIT_ERROR : window.AppUtils.IMAGE_LIMIT_ERROR;
+      if (inputEl && "value" in inputEl) {
+        try {
+          inputEl.value = "";
+        } catch {
+          // ignore
+        }
+      }
+      if (showNotice) {
+        if (window.AppNotifications?.showToast) {
+          window.AppNotifications.showToast("Size Limit Exceeded (Max 200 KB)", error, "danger");
+        } else {
+          window.alert(error);
+        }
+        const modalPanel = document.querySelector("#modalContainer .glass-modal-panel");
+        if (modalPanel) {
+          let errBox = modalPanel.querySelector(".upload-limit-error-box");
+          if (!errBox) {
+            errBox = document.createElement("div");
+            errBox.className = "upload-limit-error-box alert alert-danger py-2 px-3 small rounded-4 mx-3 mt-2 mb-0";
+            modalPanel.insertBefore(errBox, modalPanel.firstChild);
+          }
+          errBox.innerHTML = `<i class="bi bi-exclamation-triangle-fill me-1"></i>${window.AppUtils.escapeHtml(error)}`;
+        }
+      }
+      return { ok: false, error, isPdf };
+    }
+
+    document.querySelectorAll("#modalContainer .upload-limit-error-box").forEach((el) => el.remove());
+    return { ok: true, isPdf };
+  },
 };

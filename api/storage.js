@@ -2,8 +2,9 @@ const { getQuery, readJsonBody, sendJson } = require("../lib/http");
 const { requireAuth } = require("../lib/auth");
 const { signInStatelessAdmin } = require("../lib/supabase");
 const { fetchStorageStatsSafe } = require("../lib/elitemind");
+const { validateUploadSizeBytes } = require("../lib/uploadValidator");
 
-const MAX_FILE_BYTES = 4 * 1024 * 1024; // 4 MB
+const MAX_FILE_BYTES = 4 * 1024 * 1024; // 4 MB (AI/system reports)
 const ALLOWED_IMAGE_MIME = new Set(["image/jpeg", "image/jpg", "image/png", "image/webp", "image/gif"]);
 const ALLOWED_PERIOD_TYPES = new Set(["daily", "weekly", "monthly"]);
 
@@ -71,12 +72,27 @@ module.exports = async function handler(req, res) {
       const { data: rows, error } = await q;
       if (error) return sendJson(res, 500, { error: error.message });
 
-      const items = (rows || []).map((it) => ({
-        ...it,
-        source: "showcase",
-        view_url: `/api/file?path=${encodeURIComponent(it.storage_path)}`,
-        download_url: `/api/file?path=${encodeURIComponent(it.storage_path)}&download=1`,
-      }));
+      const storagePaths = Array.from(new Set((rows || []).map((r) => r.storage_path).filter(Boolean)));
+      const signedMap = {};
+      if (storagePaths.length > 0) {
+        const { data: signedList } = await supabase.storage
+          .from("mgmt-files")
+          .createSignedUrls(storagePaths, 3600);
+        for (const s of signedList || []) {
+          if (s?.path && s?.signedUrl) signedMap[s.path] = s.signedUrl;
+        }
+      }
+
+      const items = (rows || []).map((it) => {
+        const proxyView = `/api/file?path=${encodeURIComponent(it.storage_path)}`;
+        return {
+          ...it,
+          source: "showcase",
+          view_url: signedMap[it.storage_path] || proxyView,
+          fallback_url: proxyView,
+          download_url: `${proxyView}&download=1`,
+        };
+      });
 
       let portalItems = [];
       if (includePortal) {
@@ -177,6 +193,7 @@ module.exports = async function handler(req, res) {
         }
       }
 
+      res.setHeader("Cache-Control", "private, max-age=15, stale-while-revalidate=60");
       return sendJson(res, 200, {
         ok: true,
         role: session.role,
@@ -315,8 +332,9 @@ module.exports = async function handler(req, res) {
         const rawBase64 = String(body?.base64Data || "");
         const cleanBase64 = rawBase64.includes(",") ? rawBase64.split(",")[1] : rawBase64;
         const buffer = Buffer.from(cleanBase64, "base64");
-        if (!buffer.length || buffer.length > MAX_FILE_BYTES) {
-          return sendJson(res, 400, { error: "File is empty or exceeds 4 MB limit." });
+        const sizeCheck = validateUploadSizeBytes(buffer, { mimeType, fileName: body?.fileName || "" });
+        if (!sizeCheck.ok) {
+          return sendJson(res, 400, { error: sizeCheck.error });
         }
 
         const mediaType = isPdfMime ? "pdf" : "image";
@@ -362,13 +380,18 @@ module.exports = async function handler(req, res) {
           return sendJson(res, 500, { error: dbErr.message });
         }
 
+        const { data: signedSingle } = await supabase.storage
+          .from("mgmt-files")
+          .createSignedUrl(storagePath, 3600);
+        const proxyView = `/api/file?path=${encodeURIComponent(storagePath)}`;
         return sendJson(res, 201, {
           ok: true,
           item: {
             ...savedRow,
             source: "showcase",
-            view_url: `/api/file?path=${encodeURIComponent(storagePath)}`,
-            download_url: `/api/file?path=${encodeURIComponent(storagePath)}&download=1`,
+            view_url: signedSingle?.signedUrl || proxyView,
+            fallback_url: proxyView,
+            download_url: `${proxyView}&download=1`,
           },
         });
       }

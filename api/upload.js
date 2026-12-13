@@ -1,6 +1,7 @@
 const { readJsonBody, sendJson } = require("../lib/http");
 const { requireAuth } = require("../lib/auth");
 const { signInStatelessAdmin } = require("../lib/supabase");
+const { validateUploadSizeBytes } = require("../lib/uploadValidator");
 
 const ALLOWED_MIME = new Set([
   "image/jpeg",
@@ -39,9 +40,10 @@ module.exports = async function handler(req, res) {
     const cleanBase64 = rawBase64.includes(",") ? rawBase64.split(",")[1] : rawBase64;
     const buffer = Buffer.from(cleanBase64, "base64");
 
-    if (!buffer.length || buffer.length > 3.5 * 1024 * 1024) {
+    const sizeCheck = validateUploadSizeBytes(buffer, { mimeType, fileName: filename });
+    if (!sizeCheck.ok) {
       return sendJson(res, 400, {
-        error: "File is empty or larger than 3.5 MB limit.",
+        error: sizeCheck.error,
       });
     }
 

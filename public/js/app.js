@@ -33,6 +33,15 @@ window.AppMain = {
 
     const ok = await window.AppAuth.checkSession();
     if (ok) {
+      try {
+        const savedTab = sessionStorage.getItem("elite_active_tab");
+        if (savedTab && ["expenses", "showcase", "staff", "visitors", "ai", "more", "profiles", "payments", "beds"].includes(savedTab)) {
+          this.switchTab(savedTab);
+        }
+      } catch {
+        // ignore storage errors
+      }
+      this.hydrateCachedDashboard(window.AppState.month);
       await this.loadDashboard();
     }
   },
@@ -57,6 +66,26 @@ window.AppMain = {
         this.switchTab(btn.dataset.tab);
       });
     });
+
+    // Global 200 KB upload guard on all Image / PDF file inputs across every page & modal
+    document.addEventListener(
+      "change",
+      (e) => {
+        const input = e.target;
+        if (!input || input.tagName !== "INPUT" || input.type !== "file") return;
+        if (input.id === "restoreFileInput") return;
+        const files = Array.from(input.files || []);
+        for (const file of files) {
+          const check = window.AppUtils.validateUploadFile(file, input, true);
+          if (!check.ok) {
+            e.preventDefault();
+            e.stopImmediatePropagation();
+            return;
+          }
+        }
+      },
+      true
+    );
 
     document.getElementById("bellBtn")?.addEventListener("click", () => {
       window.AppNotifications.openCenter();
@@ -113,6 +142,11 @@ window.AppMain = {
 
   switchTab(tabName) {
     window.AppState.activeTab = tabName;
+    try {
+      sessionStorage.setItem("elite_active_tab", tabName);
+    } catch {
+      // ignore
+    }
 
     const navKey = ["profiles", "payments", "beds"].includes(tabName) ? "more" : tabName;
     document.querySelectorAll(".dock-btn, .sidebar-nav-btn").forEach((b) => {
@@ -126,10 +160,8 @@ window.AppMain = {
     this.renderActiveTab();
   },
 
-  async loadDashboard() {
-    const res = await window.apiFetch(
-      `/api/dashboard?month=${encodeURIComponent(window.AppState.month)}`
-    );
+  applyDashboardPayload(res) {
+    if (!res) return;
     window.AppState.settings = res.settings || window.AppState.settings;
     window.AppState.profiles = res.profiles || [];
     window.AppState.monthlyTrends = res.monthlyTrends || [];
@@ -150,6 +182,42 @@ window.AppMain = {
 
     window.AppNotifications.updateUnreadBadge();
     this.renderActiveTab();
+  },
+
+  hydrateCachedDashboard(month) {
+    try {
+      const role = window.AppState.role || "client";
+      const raw = sessionStorage.getItem(`elite_dash_v1_${month}_${role}`);
+      if (!raw) {
+        if (window.AppState.activeTab === "showcase") this.renderActiveTab();
+        return false;
+      }
+      const parsed = JSON.parse(raw);
+      if (parsed && Date.now() - Number(parsed.ts || 0) < 30 * 60 * 1000 && parsed.data) {
+        this.applyDashboardPayload(parsed.data);
+        return true;
+      }
+    } catch {
+      // ignore storage errors
+    }
+    return false;
+  },
+
+  async loadDashboard() {
+    const month = window.AppState.month;
+    const res = await window.apiFetch(
+      `/api/dashboard?month=${encodeURIComponent(month)}`
+    );
+    this.applyDashboardPayload(res);
+    try {
+      const role = window.AppState.role || "client";
+      sessionStorage.setItem(`elite_dash_v1_${month}_${role}`, JSON.stringify({ ts: Date.now(), data: res }));
+    } catch {
+      // ignore quota errors
+    }
+    if (window.AppShowcase?.prefetch) {
+      window.AppShowcase.prefetch(month);
+    }
   },
 
   renderActiveTab() {

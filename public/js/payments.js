@@ -2280,6 +2280,8 @@ window.AppPayments = {
     document.getElementById("pf_receipt_upload")?.addEventListener("change", async (e) => {
       const file = e.target.files?.[0];
       if (!file) return;
+      const check = window.AppUtils.validateUploadFile(file, e.target, true);
+      if (!check.ok) return;
       try {
         window.AppNotifications.showToast("Uploading...", `Uploading ${file.name}...`, "dark");
         const base64Data = await new Promise((resolve, reject) => {

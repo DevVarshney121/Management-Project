@@ -11,6 +11,8 @@ window.AppShowcase = {
   items: [],
   loading: false,
   loadedMonth: null,
+  _cache: {},
+  _inFlight: {},
 
   CATEGORIES: [
     "PG Campus & Rooms",
@@ -44,25 +46,92 @@ window.AppShowcase = {
     return `${(b / 1024).toFixed(1)} KB`;
   },
 
-  async loadItems(force = false) {
+  readCachedMonth(month) {
+    const mem = this._cache[month];
+    if (mem && Date.now() - mem.ts < 40 * 60 * 1000) return mem.items;
+    try {
+      const raw = sessionStorage.getItem(`elite_sc_v1_${month}`);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && Date.now() - Number(parsed.ts || 0) < 40 * 60 * 1000 && Array.isArray(parsed.items)) {
+          this._cache[month] = parsed;
+          return parsed.items;
+        }
+      }
+    } catch {
+      // ignore storage errors
+    }
+    return null;
+  },
+
+  writeCachedMonth(month, items) {
+    const payload = { ts: Date.now(), items: items || [] };
+    this._cache[month] = payload;
+    try {
+      sessionStorage.setItem(`elite_sc_v1_${month}`, JSON.stringify(payload));
+    } catch {
+      // ignore quota errors
+    }
+  },
+
+  async prefetch(month) {
+    const targetMonth = month || window.AppState.month || "2026-12";
+    if (this._inFlight[targetMonth]) return this._inFlight[targetMonth];
+    const run = (async () => {
+      try {
+        const res = await window.apiFetch(`/api/storage?scope=showcase&month=${encodeURIComponent(targetMonth)}`);
+        const rows = res?.items || [];
+        this.writeCachedMonth(targetMonth, rows);
+        if ((window.AppState.month || "2026-12") === targetMonth) {
+          this.items = rows;
+          this.loadedMonth = targetMonth;
+          if (window.AppState.activeTab === "showcase") {
+            this.loading = false;
+            this.renderDomOnly();
+          }
+        }
+      } catch {
+        // ignore prefetch failure
+      } finally {
+        delete this._inFlight[targetMonth];
+      }
+    })();
+    this._inFlight[targetMonth] = run;
+    return run;
+  },
+
+  async loadItems(force = false, background = false) {
     const f = window.AppState.showcaseFilters;
     const month = window.AppState.month || "2026-12";
     f.month = month;
 
-    if (!force && this.loadedMonth === month) {
+    if (!force && this.loadedMonth === month && this.items.length > 0) {
       return;
     }
 
-    this.loading = true;
-    this.renderDomOnly();
+    if (!background) {
+      this.loading = true;
+      this.renderDomOnly();
+    }
     try {
+      if (this._inFlight[month]) {
+        await this._inFlight[month];
+        return;
+      }
       const url = `/api/storage?scope=showcase&month=${encodeURIComponent(month)}`;
-      const res = await window.apiFetch(url);
-      this.items = res.items || [];
+      const req = window.apiFetch(url);
+      this._inFlight[month] = req;
+      const res = await req;
+      const rows = res?.items || [];
+      this.items = rows;
       this.loadedMonth = month;
+      this.writeCachedMonth(month, rows);
     } catch (err) {
-      window.AppNotifications.showToast("Load Error", err.message, "danger");
+      if (!background) {
+        window.AppNotifications.showToast("Load Error", err.message, "danger");
+      }
     } finally {
+      delete this._inFlight[month];
       this.loading = false;
       if (window.AppState.activeTab === "showcase") {
         this.renderDomOnly();
@@ -94,13 +163,25 @@ window.AppShowcase = {
   },
 
   render() {
-    window.AppState.showcaseFilters.month = window.AppState.month || "2026-12";
-    if (this._lastGlobalMonth !== window.AppState.showcaseFilters.month) {
-      this._lastGlobalMonth = window.AppState.showcaseFilters.month;
+    const month = window.AppState.month || "2026-12";
+    window.AppState.showcaseFilters.month = month;
+    if (this._lastGlobalMonth !== month) {
+      this._lastGlobalMonth = month;
       window.AppState.showcaseFilters.entryDate = "";
     }
-    this.renderDomOnly();
-    this.loadItems(false);
+    const cached = this.readCachedMonth(month);
+    if (cached) {
+      this.items = cached;
+      this.loadedMonth = month;
+      this.loading = false;
+      this.renderDomOnly();
+      this.loadItems(true, true);
+    } else {
+      this.items = [];
+      this.loading = true;
+      this.renderDomOnly();
+      this.loadItems(true, false);
+    }
   },
 
   renderDomOnly() {
@@ -283,6 +364,8 @@ window.AppShowcase = {
     const periodLabel = periodRaw.charAt(0).toUpperCase() + periodRaw.slice(1);
     const periodTextCls = periodRaw === "monthly" ? "text-primary" : periodRaw === "weekly" ? "text-warning" : "text-accent";
     const subtitle = item.description ? item.description : item.category;
+    const primaryUrl = window.AppUtils.getPreviewUrl(item.view_url);
+    const fallbackUrl = item.fallback_url || "";
 
     return `
       <div class="glass-card glass-card-hover sc-gallery-card d-flex flex-column justify-content-between">
@@ -290,34 +373,34 @@ window.AppShowcase = {
           <div class="sc-thumb-box sc-open-preview mb-2" data-idx="${idx}">
             ${
               isPdf
-                ? `<div class="w-100 h-100 d-flex flex-column align-items-center justify-content-center glass-inset">
-                    <i class="bi bi-file-earmark-pdf-fill text-danger fs-2"></i>
-                    <span class="fw-bold text-secondary mt-1" style="font-size:10.5px;">PDF Report</span>
+                ? `<div class="w-100 h-100 d-flex flex-column align-items-center justify-content-center" style="background:rgba(15,23,42,0.04);">
+                    <i class="bi bi-file-earmark-pdf-fill text-danger fs-3"></i>
+                    <span class="fw-bold text-secondary mt-1" style="font-size:10px;">PDF</span>
                   </div>`
-                : `<img src="${window.AppUtils.escapeHtml(window.AppUtils.getPreviewUrl(item.view_url))}" alt="${window.AppUtils.escapeHtml(item.title)}" style="width:100%;height:100%;object-fit:cover;display:block;" onerror="this.src='/assets/samples/receipt-sample.svg'" />`
+                : `<img src="${window.AppUtils.escapeHtml(primaryUrl)}" data-fallback="${window.AppUtils.escapeHtml(fallbackUrl)}" alt="${window.AppUtils.escapeHtml(item.title)}" loading="lazy" decoding="async" style="width:100%;height:100%;object-fit:cover;display:block;" onerror="if(!this.dataset.fb && this.dataset.fallback){this.dataset.fb='1';this.src=this.dataset.fallback;}else{this.src='/assets/samples/receipt-sample.svg';}" />`
             }
             <span class="sc-overlay-pill ${periodTextCls}">${window.AppUtils.escapeHtml(periodLabel)}</span>
             <span class="sc-overlay-date mono-num">${window.AppUtils.escapeHtml(window.AppUtils.formatDate(item.entry_date))}</span>
           </div>
 
-          <div class="d-flex align-items-center justify-content-between gap-2">
-            <div class="fw-bold text-truncate" style="font-size:12.5px;line-height:1.3;">${window.AppUtils.escapeHtml(item.title)}</div>
-            ${sizeLabel ? `<span class="text-muted mono-num flex-shrink-0" style="font-size:10.5px;">${sizeLabel}</span>` : ""}
+          <div class="d-flex align-items-center justify-content-between gap-1">
+            <div class="fw-bold text-truncate" style="font-size:12px;line-height:1.25;">${window.AppUtils.escapeHtml(item.title)}</div>
+            ${sizeLabel ? `<span class="text-muted mono-num flex-shrink-0" style="font-size:9.5px;">${sizeLabel}</span>` : ""}
           </div>
-          <div class="text-secondary text-truncate mt-1" style="font-size:11px;line-height:1.3;">${window.AppUtils.escapeHtml(subtitle || "-")}</div>
+          <div class="text-secondary text-truncate" style="font-size:10.5px;line-height:1.25;margin-top:2px;">${window.AppUtils.escapeHtml(subtitle || "-")}</div>
         </div>
 
-        <div class="d-flex align-items-center gap-1 mt-2 pt-2 border-top border-secondary-subtle">
-          <button type="button" class="btn btn-glass-soft btn-sm flex-grow-1 sc-open-preview text-nowrap" data-idx="${idx}" style="font-size:11px;padding:4px 6px;">
+        <div class="d-flex align-items-center gap-1 mt-2 pt-1 border-top border-secondary-subtle">
+          <button type="button" class="btn btn-glass-soft btn-sm flex-grow-1 sc-open-preview text-nowrap" data-idx="${idx}" style="font-size:10.5px;padding:3px 6px;">
             <i class="bi bi-eye me-1"></i>Preview
           </button>
-          <a href="${window.AppUtils.escapeHtml(item.download_url)}" class="btn btn-glass-soft btn-sm flex-grow-1 text-nowrap" style="font-size:11px;padding:4px 6px;" title="Download">
-            <i class="bi bi-download me-1"></i>Download
+          <a href="${window.AppUtils.escapeHtml(item.download_url)}" class="btn btn-glass-soft btn-sm px-2 text-nowrap flex-shrink-0" style="font-size:10.5px;padding:3px 6px;" title="Download">
+            <i class="bi bi-download"></i><span class="d-none d-sm-inline ms-1">Save</span>
           </a>
           ${
             isAdmin
-              ? `<button type="button" class="btn btn-glass-soft btn-sm px-2 sc-edit-item-btn flex-shrink-0" data-id="${item.id}" style="padding:4px 6px;" title="Edit Details"><i class="bi bi-pencil-square text-primary"></i></button>
-                 <button type="button" class="btn btn-glass-soft btn-sm px-2 sc-del-item-btn flex-shrink-0" data-id="${item.id}" style="padding:4px 6px;" title="Delete"><i class="bi bi-trash3-fill text-danger"></i></button>`
+              ? `<button type="button" class="btn btn-glass-soft btn-sm px-1 sc-edit-item-btn flex-shrink-0" data-id="${item.id}" style="padding:3px 5px;font-size:10.5px;" title="Edit"><i class="bi bi-pencil-square text-primary"></i></button>
+                 <button type="button" class="btn btn-glass-soft btn-sm px-1 sc-del-item-btn flex-shrink-0" data-id="${item.id}" style="padding:3px 5px;font-size:10.5px;" title="Delete"><i class="bi bi-trash3-fill text-danger"></i></button>`
               : ""
           }
         </div>
@@ -453,7 +536,7 @@ window.AppShowcase = {
           <div class="col-12">
             <label class="form-label small fw-bold mb-1">Select Photos or PDF Reports *</label>
             <input type="file" id="sc_files" class="form-control form-control-sm glass-input" accept="image/*,.pdf" multiple required />
-            <div class="text-muted mt-1" style="font-size:10px;">Max 4 MB per file (JPG, PNG, WEBP, GIF, PDF). Stored safely in Supabase Storage.</div>
+            <div class="text-muted mt-1" style="font-size:10px;">Max 200 KB per image/PDF (JPG, PNG, WEBP, GIF, PDF). Stored safely in Supabase Storage.</div>
           </div>
 
           <div class="col-6">
@@ -506,6 +589,15 @@ window.AppShowcase = {
       </div>
     `);
 
+    document.getElementById("sc_files")?.addEventListener("change", (e) => {
+      const inp = e.target;
+      const files = Array.from(inp.files || []);
+      for (const file of files) {
+        const check = window.AppUtils.validateUploadFile(file, inp, true);
+        if (!check.ok) return;
+      }
+    });
+
     document.getElementById("sc_date")?.addEventListener("change", (e) => {
       const val = e.target.value;
       if (/^\d{4}-\d{2}-\d{2}$/.test(val)) {
@@ -519,8 +611,13 @@ window.AppShowcase = {
 
     document.getElementById("scUploadForm")?.addEventListener("submit", async (e) => {
       e.preventDefault();
-      const files = Array.from(document.getElementById("sc_files").files || []);
+      const filesInp = document.getElementById("sc_files");
+      const files = Array.from(filesInp?.files || []);
       if (!files.length) return;
+      for (const f of files) {
+        const check = window.AppUtils.validateUploadFile(f, filesInp, true);
+        if (!check.ok) return;
+      }
 
       const btn = document.getElementById("scUploadSubmitBtn");
       btn.disabled = true;
@@ -690,37 +787,44 @@ window.AppShowcase = {
       if (!item) return;
       const isPdf = item.media_type === "pdf";
       const weekNum = item.entry_date ? this.computeWeek(item.entry_date) : Number(item.week_number || 1);
+      const sizeLabel = this.formatSize(item.size_bytes);
+      const primaryUrl = window.AppUtils.getPreviewUrl(item.view_url);
+      const fallbackUrl = item.fallback_url || "";
 
       window.AppModal.open(`
         <div class="p-3">
-          <div class="d-flex align-items-start justify-content-between gap-2 mb-2">
-            <div class="min-w-0 flex-grow-1">
-              <div class="d-flex align-items-center gap-1 flex-wrap mb-1">
-                <span class="pill-badge ${this.getBadgeForPeriod(item.period_type)}" style="font-size:10px;padding:2px 7px;">${window.AppUtils.escapeHtml(String(item.period_type || "daily").toUpperCase())}</span>
-                <span class="pill-badge pill-amber" style="font-size:10px;padding:2px 7px;">Week ${weekNum}</span>
-                <span class="pill-badge pill-indigo" style="font-size:10px;padding:2px 7px;">${window.AppUtils.escapeHtml(window.AppUtils.formatDate(item.entry_date))}</span>
-                <span class="text-accent fw-semibold" style="font-size:10.5px;">${window.AppUtils.escapeHtml(item.category || "")}</span>
-              </div>
-              <h6 class="fw-bold mb-1" style="word-break:break-word;line-height:1.3;">${window.AppUtils.escapeHtml(item.title)}</h6>
+          <div class="d-flex align-items-center justify-content-between gap-2 mb-2">
+            <div class="d-flex align-items-center gap-2 small fw-bold text-secondary">
+              <i class="bi ${isPdf ? "bi-file-earmark-pdf-fill text-danger" : "bi-image-fill text-accent"}"></i>
+              <span>${isPdf ? "PDF Preview" : "Photo Preview"}</span>
+              ${sizeLabel ? `<span class="pill-badge pill-indigo mono-num" style="font-size:10px;padding:1px 7px;">${sizeLabel}</span>` : ""}
             </div>
-            <button type="button" class="btn btn-glass-soft btn-sm px-2 flex-shrink-0" data-close-modal="1"><i class="bi bi-x-lg"></i></button>
+            <button type="button" class="btn btn-glass-soft btn-sm px-2 py-1" data-close-modal="1"><i class="bi bi-x-lg"></i></button>
           </div>
 
-          <div class="glass-card p-2 text-center mb-2">
+          <div class="rounded-4 overflow-hidden mb-2 text-center" style="background:rgba(15,23,42,0.05);border:1px solid rgba(15,23,42,0.08);">
             ${
               isPdf
-                ? `<iframe src="${window.AppUtils.escapeHtml(item.view_url)}" class="w-100 rounded-3 border" style="height:290px;" title="${window.AppUtils.escapeHtml(item.title)}"></iframe>`
-                : `<img src="${window.AppUtils.escapeHtml(window.AppUtils.getPreviewUrl(item.view_url))}" class="img-fluid rounded-3" style="max-height:280px;width:100%;object-fit:contain;" onerror="this.src='/assets/samples/receipt-sample.svg'" />`
+                ? `<iframe src="${window.AppUtils.escapeHtml(primaryUrl)}" class="w-100 border-0" style="height:min(44dvh,300px);display:block;" title="${window.AppUtils.escapeHtml(item.title)}"></iframe>`
+                : `<img src="${window.AppUtils.escapeHtml(primaryUrl)}" data-fallback="${window.AppUtils.escapeHtml(fallbackUrl)}" style="max-height:min(44dvh,300px);width:100%;object-fit:contain;display:block;margin:0 auto;" onerror="if(!this.dataset.fb && this.dataset.fallback){this.dataset.fb='1';this.src=this.dataset.fallback;}else{this.src='/assets/samples/receipt-sample.svg';}" />`
             }
+          </div>
+
+          <h6 class="fw-bold mb-1" style="word-break:break-word;line-height:1.3;font-size:14px;">${window.AppUtils.escapeHtml(item.title)}</h6>
+          <div class="d-flex align-items-center gap-1 flex-wrap mb-2">
+            <span class="pill-badge ${this.getBadgeForPeriod(item.period_type)}" style="font-size:10px;padding:2px 7px;">${window.AppUtils.escapeHtml(String(item.period_type || "daily").toUpperCase())}</span>
+            <span class="pill-badge pill-emerald" style="font-size:10px;padding:2px 7px;">${window.AppUtils.escapeHtml(item.category || "")}</span>
+            <span class="pill-badge pill-amber" style="font-size:10px;padding:2px 7px;">Week ${weekNum}</span>
+            <span class="pill-badge pill-indigo" style="font-size:10px;padding:2px 7px;">${window.AppUtils.escapeHtml(window.AppUtils.formatDate(item.entry_date))}</span>
           </div>
 
           ${
             item.description
-              ? `<div class="glass-inset p-2 mb-2 text-secondary" style="font-size:11.5px;max-height:76px;overflow-y:auto;white-space:pre-wrap;word-break:break-word;line-height:1.35;">${window.AppUtils.escapeHtml(item.description)}</div>`
+              ? `<div class="glass-inset p-2 mb-2 text-secondary" style="font-size:12px;max-height:82px;overflow-y:auto;white-space:pre-wrap;word-break:break-word;line-height:1.4;">${window.AppUtils.escapeHtml(item.description)}</div>`
               : ""
           }
 
-          <div class="d-flex align-items-center justify-content-between gap-2 flex-wrap">
+          <div class="d-flex align-items-center justify-content-between gap-2 flex-wrap pt-1 border-top border-secondary-subtle">
             <div class="d-flex gap-1">
               <button type="button" id="scPrevSlideBtn" class="btn btn-glass-soft btn-sm px-2 py-1" style="font-size:11px;" ${idx <= 0 ? "disabled" : ""}>
                 <i class="bi bi-chevron-left me-1"></i>Prev
@@ -730,7 +834,7 @@ window.AppShowcase = {
               </button>
             </div>
             <div class="d-flex gap-1">
-              <a href="${window.AppUtils.escapeHtml(item.view_url)}" target="_blank" class="btn btn-glass-soft btn-sm px-2 py-1" style="font-size:11px;">
+              <a href="${window.AppUtils.escapeHtml(primaryUrl)}" target="_blank" rel="noopener" class="btn btn-glass-soft btn-sm px-2 py-1" style="font-size:11px;">
                 <i class="bi bi-box-arrow-up-right me-1"></i>Open Full
               </a>
               <a href="${window.AppUtils.escapeHtml(item.download_url)}" class="btn btn-glass-emerald btn-sm px-2 py-1" style="font-size:11px;">

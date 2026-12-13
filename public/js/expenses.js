@@ -2332,7 +2332,9 @@ window.AppExpenses = {
       </div>
     `);
 
-    const uploadFileToStorage = async (file, onDoneUrl) => {
+    const uploadFileToStorage = async (file, onDoneUrl, inputEl = null) => {
+      const check = window.AppUtils.validateUploadFile(file, inputEl, true);
+      if (!check.ok) return;
       try {
         window.AppNotifications.showToast("Uploading...", `Uploading ${file.name}...`, "dark");
         const base64Data = await new Promise((resolve, reject) => {
@@ -2381,7 +2383,7 @@ window.AppExpenses = {
               (el) => el.dataset.bill === targetLabel
             );
             if (urlInp) urlInp.value = url;
-          });
+          }, picker);
         });
       });
 
@@ -2489,7 +2491,7 @@ window.AppExpenses = {
       if (!file) return;
       await uploadFileToStorage(file, (url) => {
         document.getElementById("ef_receipt").value = url;
-      });
+      }, e.target);
     });
 
     document.getElementById("expenseEntryForm")?.addEventListener("submit", async (e) => {

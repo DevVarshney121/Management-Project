@@ -1136,10 +1136,8 @@ window.AppProfiles = {
         const file = e.target.files?.[0];
         if (!file) return;
         const targetEl = document.getElementById(input.dataset.target);
-        if (file.size > 3.5 * 1024 * 1024) {
-          window.AppNotifications.showToast("File Too Large", "Please choose an Image or PDF under 3.5 MB.", "warning");
-          return;
-        }
+        const check = window.AppUtils.validateUploadFile(file, input, true);
+        if (!check.ok) return;
         try {
           window.AppNotifications.showToast("Uploading...", `Uploading ${file.name} securely...`, "dark");
           const base64Data = await new Promise((resolve, reject) => {
