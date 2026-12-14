@@ -86,11 +86,12 @@ module.exports = async function handler(req, res) {
       let reply = verified.reply;
       let containsEstimate = verified.containsEstimate;
 
-      // For simple conversational greetings ("hi", "hello", "thanks"), give crisp instant reply without wasting LLM quota
+      // For simple greetings OR empty-month "Data does not exist" guard, reply directly from verified SQL analytics
       const isSimpleGreeting =
         /^\s*(hi+|hy+|hey+|hlo+|hello+|namaste|namaskar|thanks|thank\s*you|shukriya|ok+|okay|kaise\s*ho|how\s*are\s*you)\b[\s!?.]*$/i.test(message);
+      const isMissingMonthGuard = verified.reply.startsWith("❌ **Data does not exist");
 
-      if (!isSimpleGreeting && snap.providerStatus?.configured) {
+      if (!isSimpleGreeting && !isMissingMonthGuard && snap.providerStatus?.configured) {
         const llm = await callExternalLlm(message, history, snap, session.role);
         if (llm.ok) {
           mode = "llm";
@@ -111,6 +112,7 @@ module.exports = async function handler(req, res) {
         role: "assistant",
         text: reply,
         suggestedActions: verified.suggestedActions || [],
+        reportSpec: verified.reportSpec || null,
         mode,
         providerStatus,
         providerError,
@@ -168,6 +170,7 @@ module.exports = async function handler(req, res) {
         provider: safeProvider,
         reply,
         suggestedActions: verified.suggestedActions,
+        reportSpec: verified.reportSpec || null,
         containsEstimate,
         focusMonth: snap.focusMonth,
         focusMonthLabel: snap.focusMonthLabel,

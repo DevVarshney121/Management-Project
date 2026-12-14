@@ -1,10 +1,9 @@
 /* ==========================================================================
-   ELITEMIND AI — CHATGPT / GEMINI CLEAN INTERFACE
-   - Left Sidebar: New Chat + History grouped by Today / Kal / Parso / Older + Clear Last 5 Old Chats
-   - Clean Main Feed: Simple centered greeting when empty + uncluttered chat bubbles
-   - Just Above Writing Box: Infinite two-way sliding PG Question Pills (24 practical questions)
-   - Clear Controls: Clear Last 5 Messages + Clear Last 5 Chats + New Chat
-   - On-Demand Modal: AI Reports (Data PDF / Chart PNG) & Live Supabase Free Storage Manager
+   ELITEMIND AI — CLEAN CHATGPT/GEMINI UI + ALL-MODULE PG ANALYST
+   - History Sidebar starts CLOSED on desktop & mobile; opens/closes only on click
+   - Top & Bottom Infinite Random-Shuffled PG Question Marquees (50 Business Qs)
+   - Toggle button to Hide/Stop Top Questions while Bottom Questions stay visible
+   - Output Mode: Text (default), PDF Report, or Visual Chart PNG per query/answer
    ========================================================================== */
 
 window.AppAiChat = {
@@ -14,32 +13,95 @@ window.AppAiChat = {
   activeChatId: null,
   messages: [],
   storageTab: "active",
-  sidebarCollapsed: typeof window !== "undefined" ? window.innerWidth < 768 : true,
+  sidebarCollapsed: true,
+  showTopQuestions: true,
+  outputFormat: "text", // "text" | "pdf" | "png"
   showClearMenu: false,
   sending: false,
-  _marqueeRaf: null,
+  _marqueeRafs: {},
   _marqueePaused: false,
+  _shuffledOrder: null,
 
   SLIDER_QUESTIONS: [
-    { adminOnly: false, label: "Dec se May tak complete hisab batao", text: "Dec 2026 se May 2027 tak all months ka complete data batao" },
-    { adminOnly: true, label: "Feb 2027 ka total kitna amount hai?", text: "Feb 2027 ka total kitna amount hai?" },
-    { adminOnly: true, label: "Jan 2027 ka rent aur expenses kitne hain?", text: "Jan 2027 ka rent collection aur expenses kitna hai?" },
-    { adminOnly: true, label: "March 2027 status kya hai?", text: "March 2027 ka kitna payment record hua hai?" },
-    { adminOnly: true, label: "April aur May 2027 forecast [Estimate]", text: "April aur May 2027 ka estimated forecast batao" },
-    { adminOnly: true, label: "Kis kis student ka rent pending hai?", text: "Kis kis student ka rent pending ya unpaid hai?" },
-    { adminOnly: true, label: "Paid students list & collected rent", text: "Kitne students ne rent pay kar diya aur total rent collected kitna hai?" },
-    { adminOnly: true, label: "Security Deposit vs Monthly Rent alag dikhao", text: "Security deposit aur booking amount ko ordinary monthly rent se alag dikhao" },
-    { adminOnly: false, label: "Single / Double / Triple room rent", text: "Single, Two sharing aur Three sharing se kitna rent aa raha hai?" },
-    { adminOnly: false, label: "Kitne beds aur rooms khali hain?", text: "PG me total kitne rooms active hain aur kitni seats khali hain?" },
-    { adminOnly: true, label: "Is month ka total expenses aur profit", text: "Is month ka total kharcha (expenses) aur net profit surplus kitna hai?" },
-    { adminOnly: true, label: "Top expense categories ka breakdown", text: "Expenses me sabse zyada kharcha kis category par hua hai?" },
-    { adminOnly: true, label: "Booking aur Registration fees total", text: "Booking amount aur registration fee total kitni collect hui hai?" },
-    { adminOnly: true, label: "Next month rent estimate batao", text: "Next month rent aur profit ka estimate projection batao" },
-    { adminOnly: true, label: "Supabase me kitna free storage bacha hai?", text: "Supabase me kitna free storage aur database space bacha hai?" },
-    { adminOnly: true, label: "December 2026 executive PDF report banao", text: "December 2026 ka executive PDF report banao" },
-    { adminOnly: true, label: "Financial bar chart PNG image banao", text: "PG financial aur room sharing chart PNG image banao" },
-    { adminOnly: false, label: "PG me total students aur employees kitne hain?", text: "Is month kitne students aur kitne employees reh rahe hain?" },
+    // Expense Management & Analysis (1–12)
+    { adminOnly: true, label: "Dec 2026 se latest month expense compare", text: "December 2026 se lekar latest month tak sabhi months ka total expense comparison dikhao." },
+    { adminOnly: true, label: "Highest & lowest expense month + reason", text: "Kis month mein sabse zyada aur sabse kam expense hua? Reason batao." },
+    { adminOnly: true, label: "Prev vs current month expenses % change", text: "Pichhle month aur current month ke total expenses compare karo. Kitna increase ya decrease hua?" },
+    { adminOnly: true, label: "Highest spending expense category?", text: "Sabhi months mein sabse zyada paisa kis expense category par spend hua hai?" },
+    { adminOnly: true, label: "Vegetables, Grocery & Food monthly compare", text: "Vegetables, Grocery, Food aur Other Expenses ka month-wise comparison karo." },
+    { adminOnly: true, label: "Electricity, Water, Internet & Property Rent", text: "Electricity, Water, Internet aur Property Rent ka monthly expense comparison dikhao." },
+    { adminOnly: true, label: "Continuously increasing expenses kaun se?", text: "Kaun se expenses har month continuously badh rahe hain?" },
+    { adminOnly: true, label: "Weekly expenses & peak spend week", text: "December se latest month tak weekly expenses ka comparison karo. Kis week mein sabse zyada kharcha hua?" },
+    { adminOnly: true, label: "Unnecessary spending areas identify karo", text: "Kis expense category mein unnecessary spending hone ki possibility hai?" },
+    { adminOnly: true, label: "Last 3 months top increased expenses", text: "Pichhle 3 months mein kaun se expenses sabse zyada increase hue hain?" },
+    { adminOnly: true, label: "Weekly vs Monthly expenses percentage %", text: "Total expenses mein se kitna percentage weekly expenses aur kitna monthly expenses ka hai?" },
+    { adminOnly: true, label: "Top 5 areas to control expenses next month", text: "Owner ko agle month expenses control karne ke liye top 5 areas kaun se hone chahiye?" },
+
+    // Staff Salary & Employee Analysis (13–22)
+    { adminOnly: true, label: "Total staff, salary & monthly expenditure", text: "Total employees kitne hain, unki individual salary aur total monthly salary expenditure batao." },
+    { adminOnly: true, label: "Total salary generated vs actual paid", text: "December 2026 se latest month tak total kitni salary generate hui aur actual kitni pay ki gayi?" },
+    { adminOnly: true, label: "Highest & lowest salary employee", text: "Kis employee ki salary sabse zyada hai aur kiski sabse kam?" },
+    { adminOnly: true, label: "Employee-wise paid & remaining dues", text: "Har employee ki total salary paid aur remaining dues ki report dikhao." },
+    { adminOnly: true, label: "Highest staff salary expenditure month", text: "Kis month mein staff salary expenditure sabse zyada raha?" },
+    { adminOnly: true, label: "Employee salary revisions & increases", text: "Kya kisi employee ki salary increase hui hai? Previous salary aur new salary compare karo." },
+    { adminOnly: true, label: "Extra payments, bonus & deductions", text: "Total extra payments, bonuses, overtime aur deductions ka month-wise comparison karo." },
+    { adminOnly: true, label: "Employee advance given & recovered", text: "Kis employee ko kitna advance diya gaya aur kitna recover ho chuka hai?" },
+    { adminOnly: true, label: "Staff joining & leaving month-wise", text: "Employees ki joining aur leaving ka month-wise comparison dikhao." },
+    { adminOnly: true, label: "Complete staff financial history", text: "Sabhi employees ki complete financial history dikhao, joining se lekar latest month tak." },
+
+    // Visitor Enquiry & Admission Analysis (23–32)
+    { adminOnly: false, label: "Dec 2026 se total visitor enquiries", text: "December 2026 se latest month tak total kitni visitor enquiries receive hui hain?" },
+    { adminOnly: false, label: "Highest & lowest visitor enquiry month", text: "Kis month mein sabse zyada aur sabse kam enquiries aayi hain?" },
+    { adminOnly: false, label: "Visitors status: New, Follow-up, Joined", text: "Kitne visitors New, Follow-up, Visited aur Joined status mein hain?" },
+    { adminOnly: false, label: "Total enquiries vs actual admissions", text: "Total enquiries mein se kitne visitors actual admission mein convert hue?" },
+    { adminOnly: false, label: "Visitor conversion rate month-wise", text: "Visitor enquiry conversion rate month-wise calculate karo." },
+    { adminOnly: false, label: "Google, Instagram, Maps & Friend enquiries", text: "Google, Instagram, Google Maps aur Friend Reference mein se sabse zyada enquiries kis source se aayi hain?" },
+    { adminOnly: false, label: "Best converting marketing source?", text: "Kis marketing source se sabse achhe admission conversions mile hain?" },
+    { adminOnly: true, label: "Pending follow-up visitors & contact list", text: "Abhi kitni enquiries pending follow-up hain? Unke names aur contact details dikhao." },
+    { adminOnly: false, label: "Prev vs current month enquiries compare", text: "Pichhle month aur current month ki enquiries aur admissions compare karo." },
+    { adminOnly: false, label: "Top 5 suggestions to grow admissions", text: "Agle month admissions badhane ke liye data ke basis par top 5 suggestions do." },
+
+    // PG Gallery & Reports Analysis (33–38)
+    { adminOnly: false, label: "PG Gallery total photos & PDFs", text: "PG Gallery mein total kitni photos aur reports upload hui hain?" },
+    { adminOnly: false, label: "Daily, Weekly & Monthly uploads compare", text: "Daily, Weekly aur Monthly uploads ka comparison dikhao." },
+    { adminOnly: false, label: "Highest PG Gallery upload month", text: "Kis month mein sabse zyada gallery reports upload hui hain?" },
+    { adminOnly: false, label: "Latest month PG Gallery date-wise list", text: "Latest month mein kaun-kaun si reports upload hui hain? Date-wise list dikhao." },
+    { adminOnly: false, label: "Any missing Daily/Weekly/Monthly report?", text: "Kya kisi month ki daily, weekly ya monthly report missing hai?" },
+    { adminOnly: false, label: "Complete PG Gallery upload history", text: "December 2026 se latest month tak complete PG Gallery upload history dikhao." },
+
+    // Complete Business Intelligence & Rent/Storage (39–50)
+    { adminOnly: true, label: "Complete financial summary (Dec -> Latest)", text: "December 2026 se latest month tak PG ka complete financial summary dikhao." },
+    { adminOnly: true, label: "Old month vs New month performance", text: "Old month vs new month comparison karke batao ki business performance improve hui hai ya decline." },
+    { adminOnly: true, label: "Top 5 increased expenses with %", text: "Kaun se 5 expenses sabse zyada increase hue hain? Percentage ke saath batao." },
+    { adminOnly: true, label: "Reduced expenses & total savings", text: "Kaun se expenses reduce hue hain aur kitni savings hui hai?" },
+    { adminOnly: true, label: "Staff Salary + PG Expenses combined", text: "Staff salary aur PG expenses ko combine karke total monthly expenditure dikhao." },
+    { adminOnly: true, label: "Monthly income vs expenses profit/loss", text: "Monthly income aur expenses compare karke batao ki PG ko kitna profit ya loss hua." },
+    { adminOnly: true, label: "Enquiries, admissions & expenses growth", text: "Visitor enquiries, admissions aur expenses ko compare karke business growth analyse karo." },
+    { adminOnly: true, label: "Owner monthly performance report", text: "Owner ke liye monthly performance report banao jisme positive aur negative changes dono hon." },
+    { adminOnly: true, label: "Where can PG save money?", text: "PG ke financial records analyse karke batao ki paisa kahan save kiya ja sakta hai." },
+    { adminOnly: true, label: "Next month expense & salary budget [Est]", text: "Agle month ke liye expected expenses aur salary budget suggest karo, historical data ke basis par." },
+    { adminOnly: true, label: "Owner Top 5 Priorities & Action Plan", text: "Main PG owner hoon. Mere complete database ko analyse karo aur top 5 cheezon aur next month actions batao." },
+    { adminOnly: false, label: "March 2027 data check (Exist or Not)", text: "March 2027 ka complete data aur status check karke batao." },
+    { adminOnly: true, label: "Pending / Unpaid rent students list", text: "Kis kis student ka rent pending ya unpaid hai?" },
+    { adminOnly: true, label: "Security Deposit vs Monthly Rent", text: "Security deposit aur booking amount ko ordinary monthly rent se alag dikhao." },
+    { adminOnly: true, label: "Supabase free storage remaining MB", text: "Supabase me kitna free storage aur database space bacha hai?" },
   ],
+
+  getShuffledQuestions(isAdmin, forceReshuffle = false) {
+    const allowed = this.SLIDER_QUESTIONS.filter((q) => isAdmin || !q.adminOnly);
+    if (!forceReshuffle && Array.isArray(this._shuffledOrder) && this._shuffledOrder.length === allowed.length) {
+      return this._shuffledOrder;
+    }
+    const copy = [...allowed];
+    for (let i = copy.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      const tmp = copy[i];
+      copy[i] = copy[j];
+      copy[j] = tmp;
+    }
+    this._shuffledOrder = copy;
+    return copy;
+  },
 
   formatReplyHtml(text) {
     let safe = window.AppUtils.escapeHtml(String(text || ""));
@@ -86,6 +148,7 @@ window.AppAiChat = {
       if (stRes?.ok) {
         this.storageData = stRes;
       }
+      this.getShuffledQuestions(isAdmin, true);
       if (!silent) {
         window.AppNotifications.showToast("Synced", "Latest PG database & chat history loaded.", "success");
       }
@@ -117,8 +180,12 @@ window.AppAiChat = {
     const isAdmin = window.AppState.role === "admin";
     const prov = this.snapshot?.providerStatus || window.AppState.settings?.ai_provider_status || {};
     const grouped = this.groupChatsByDay(this.chats);
-    const questions = this.SLIDER_QUESTIONS.filter((q) => isAdmin || !q.adminOnly);
-    const sliderTrackItems = [...questions, ...questions]; // Seamless infinite loop
+    const questions = this.getShuffledQuestions(isAdmin, false);
+    const bottomTrackItems = [...questions, ...questions];
+    // Reverse half offset on top slider so top & bottom show different random questions simultaneously
+    const mid = Math.floor(questions.length / 2);
+    const topOrdered = [...questions.slice(mid), ...questions.slice(0, mid)];
+    const topTrackItems = [...topOrdered, ...topOrdered];
 
     const sidebarHtml = Object.entries(grouped)
       .filter(([, list]) => list.length > 0)
@@ -143,13 +210,13 @@ window.AppAiChat = {
 
     container.innerHTML = `
       <div class="ai-chatgpt-shell ${this.sidebarCollapsed ? "sidebar-collapsed" : ""}">
-        <!-- Left Sidebar (New Chat + Today / Kal / Parso / Older) -->
+        <!-- Left Sidebar (Starts closed; opens/closes only when toggled by user/admin) -->
         <aside class="ai-sidebar">
           <div class="p-2 border-bottom border-secondary-subtle d-flex align-items-center justify-content-between gap-1">
             <button type="button" id="aiSidebarNewChatBtn" class="btn btn-glass-soft btn-sm flex-grow-1 text-start py-1 px-2" style="font-size:11.5px;">
               <i class="bi bi-pencil-square me-1"></i>New Chat
             </button>
-            <button type="button" id="aiSidebarCloseBtn" class="btn btn-glass-soft btn-sm py-1 px-2 d-md-none" title="Close History">
+            <button type="button" id="aiSidebarCloseBtn" class="btn btn-glass-soft btn-sm py-1 px-2" title="Close History">
               <i class="bi bi-x-lg"></i>
             </button>
           </div>
@@ -158,7 +225,7 @@ window.AppAiChat = {
             ${
               sidebarHtml ||
               `<div class="text-center text-muted small py-4 px-2" style="font-size:11px;">
-                Aapke Today / Kal / Parso ke chats yahan automatically save honge.
+                Aapke Today / Kal / Parso ke chats yahan save honge.
               </div>`
             }
           </div>
@@ -181,21 +248,24 @@ window.AppAiChat = {
           </div>
         </aside>
 
-        <!-- Clean ChatGPT-style Right Conversation Canvas -->
+        <!-- Clean Right Conversation Canvas -->
         <section class="ai-main">
           <!-- Minimal Top Header -->
           <div class="ai-topbar">
             <div class="d-flex align-items-center gap-2 min-w-0">
-              <button type="button" id="aiToggleSidebarBtn" class="btn btn-glass-soft btn-sm px-2 py-1" title="Chat History (Kal / Parso)">
+              <button type="button" id="aiToggleSidebarBtn" class="btn btn-glass-soft btn-sm px-2 py-1" title="Open / Close Chat History">
                 <i class="bi bi-layout-sidebar"></i>
               </button>
               <span class="fw-bold small text-truncate">EliteMind AI</span>
               <span class="pill-badge ${prov.configured ? "pill-emerald" : "pill-indigo"} d-none d-sm-inline-flex" style="font-size:9.5px;padding:2px 7px;">
-                ${prov.configured ? window.AppUtils.escapeHtml(prov.provider?.toUpperCase()) : "Verified PG DB"}
+                ${prov.configured ? window.AppUtils.escapeHtml(prov.provider?.toUpperCase()) : "All PG Modules"}
               </span>
             </div>
 
             <div class="d-flex align-items-center gap-1 position-relative">
+              <button type="button" id="aiToggleTopQsBtn" class="btn btn-glass-soft btn-sm px-2 py-1" style="font-size:11px;" title="Hide or Show Top Questions Bar">
+                <i class="bi ${this.showTopQuestions ? "bi-eye-slash" : "bi-eye"} me-1"></i>${this.showTopQuestions ? "Hide Top Qs" : "Top Qs"}
+              </button>
               ${
                 isAdmin
                   ? `<button type="button" id="aiTopFilesBtn" class="btn btn-glass-soft btn-sm px-2 py-1" style="font-size:11px;" title="Generate PDF / Chart PNG &amp; Check Free Storage">
@@ -203,7 +273,7 @@ window.AppAiChat = {
                     </button>`
                   : ""
               }
-              <button type="button" id="aiClearMenuBtn" class="btn btn-glass-soft btn-sm px-2 py-1" style="font-size:11px;" title="Clear Last 5 Messages or Chats">
+              <button type="button" id="aiClearMenuBtn" class="btn btn-glass-soft btn-sm px-2 py-1" style="font-size:11px;" title="Clear Messages or Chats">
                 <i class="bi bi-eraser me-1"></i>Clear
               </button>
               <button type="button" id="aiTopNewChatBtn" class="btn btn-glass-soft btn-sm px-2 py-1" style="font-size:11px;" title="Start New Chat">
@@ -228,22 +298,51 @@ window.AppAiChat = {
             </div>
           </div>
 
+          <!-- Top Running Questions Bar (Below Files/PDF & Clear; hides when stopped/toggled off) -->
+          ${
+            this.showTopQuestions
+              ? `<div id="aiTopSliderBar" class="ai-top-slider-bar">
+                  <div class="ai-slider-wrap mb-0">
+                    <button type="button" id="aiTopSlideLeftBtn" class="ai-slider-arrow" title="Slide Left">
+                      <i class="bi bi-chevron-left"></i>
+                    </button>
+                    <div id="aiTopQuestionMarquee" class="ai-marquee-scroller">
+                      <div class="ai-marquee-track">
+                        ${topTrackItems
+                          .map(
+                            (q) => `
+                          <button type="button" class="ai-slider-chip" data-prompt="${window.AppUtils.escapeHtml(q.text)}">
+                            ${window.AppUtils.escapeHtml(q.label)}
+                          </button>
+                        `
+                          )
+                          .join("")}
+                      </div>
+                    </div>
+                    <button type="button" id="aiTopSlideRightBtn" class="ai-slider-arrow" title="Slide Right">
+                      <i class="bi bi-chevron-right"></i>
+                    </button>
+                  </div>
+                </div>`
+              : ""
+          }
+
           <!-- Scrollable Chat Feed -->
           <div id="aiChatFeed" class="ai-chat-feed">
             ${
               this.messages.length === 0 && !this.sending
                 ? `<div class="ai-empty-hero">
-                    <div class="glass-inset d-flex align-items-center justify-content-center mb-3" style="width:52px;height:52px;border-radius:18px;">
+                    <div class="glass-inset d-flex align-items-center justify-content-center mb-3" style="width:50px;height:50px;border-radius:16px;">
                       <i class="bi bi-stars fs-4 text-accent"></i>
                     </div>
                     <h5 class="fw-bold mb-1">Ask EliteMind AI</h5>
-                    <p class="small text-secondary mb-0" style="max-width:340px;">
-                      Hi, Hello ya Dec 2026 – May 2027 rent, pending dues, deposits, room sharing &amp; free storage ke baare me kuch bhi poochein.
+                    <p class="small text-secondary mb-0" style="max-width:360px;">
+                      Expense, Staff Salary, Visitor Enquiry, PG Gallery, Rent &amp; Business Analytics — Text, PDF ya Chart Image me answer paayein.
                     </p>
                   </div>`
                 : this.messages
                     .map(
-                      (msg) => `
+                      (msg, idx) => `
                     <div class="ai-msg-row ${msg.role === "user" ? "user" : "assistant"}">
                       <div class="${msg.role === "user" ? "chat-bubble-user" : "chat-bubble-ai"}">
                         <div>${this.formatReplyHtml(msg.text)}</div>
@@ -255,12 +354,14 @@ window.AppAiChat = {
                             : ""
                         }
                         ${
-                          isAdmin && Array.isArray(msg.suggestedActions) && msg.suggestedActions.length > 0
+                          msg.role === "assistant" &&
+                          Array.isArray(msg.suggestedActions) &&
+                          msg.suggestedActions.length > 0
                             ? `<div class="d-flex flex-wrap gap-1 mt-2 pt-1 border-top border-secondary-subtle">
                                 ${msg.suggestedActions
                                   .map(
                                     (act) => `
-                                  <button type="button" class="btn ${act.type === "generate_pdf" ? "btn-glass-dark" : "btn-glass-emerald"} btn-sm py-1 px-2 ai-action-btn" data-action="${act.type}" style="font-size:10.5px;">
+                                  <button type="button" class="btn ${act.type === "generate_pdf" ? "btn-glass-dark" : "btn-glass-emerald"} btn-sm py-1 px-2 ai-action-btn" data-action="${act.type}" data-msg-idx="${idx}" style="font-size:10.5px;">
                                     <i class="bi ${act.type === "generate_pdf" ? "bi-file-earmark-pdf-fill" : "bi-image-fill"} me-1"></i>${window.AppUtils.escapeHtml(act.label)}
                                   </button>
                                 `
@@ -279,14 +380,14 @@ window.AppAiChat = {
               this.sending
                 ? `<div class="ai-msg-row assistant">
                     <div class="chat-bubble-ai">
-                      <span class="spinner-border spinner-border-sm me-1 text-accent"></span>Thinking with live PG data...
+                      <span class="spinner-border spinner-border-sm me-1 text-accent"></span>Analyzing live PG database...
                     </div>
                   </div>`
                 : ""
             }
           </div>
 
-          <!-- Bottom Sticky Area: Infinite Question Slider JUST ABOVE Rounded Writing Box -->
+          <!-- Bottom Sticky Area: ALWAYS-VISIBLE Infinite Question Slider + Format Switcher + Composer -->
           <div class="ai-composer-area">
             <div class="ai-slider-wrap">
               <button type="button" id="aiSlideLeftBtn" class="ai-slider-arrow" title="Slide Left">
@@ -294,7 +395,7 @@ window.AppAiChat = {
               </button>
               <div id="aiQuestionMarquee" class="ai-marquee-scroller">
                 <div class="ai-marquee-track">
-                  ${sliderTrackItems
+                  ${bottomTrackItems
                     .map(
                       (q) => `
                     <button type="button" class="ai-slider-chip" data-prompt="${window.AppUtils.escapeHtml(q.text)}">
@@ -308,15 +409,23 @@ window.AppAiChat = {
               <button type="button" id="aiSlideRightBtn" class="ai-slider-arrow" title="Slide Right">
                 <i class="bi bi-chevron-right"></i>
               </button>
+              <button type="button" id="aiShuffleQsBtn" class="ai-slider-arrow" title="Shuffle Questions">
+                <i class="bi bi-shuffle"></i>
+              </button>
             </div>
 
             <form id="aiChatForm" class="ai-composer-pill">
+              <div class="ai-format-pill-group" title="Output Format">
+                <button type="button" class="ai-format-pill-btn ${this.outputFormat === "text" ? "active" : ""}" data-out-fmt="text">Text</button>
+                <button type="button" class="ai-format-pill-btn ${this.outputFormat === "pdf" ? "active" : ""}" data-out-fmt="pdf">PDF</button>
+                <button type="button" class="ai-format-pill-btn ${this.outputFormat === "png" ? "active" : ""}" data-out-fmt="png">Image</button>
+              </div>
               <input
                 type="text"
                 id="aiPromptInput"
                 class="ai-composer-input"
                 maxlength="1500"
-                placeholder="Ask anything (Hi, Feb amount, Dec–May rent, pending list...)"
+                placeholder="Ask Expense, Staff Salary, Visitors, Gallery or any month..."
                 ${this.sending ? "disabled" : ""}
                 required
               />
@@ -335,18 +444,18 @@ window.AppAiChat = {
     }
 
     this.bindEvents();
-    this.initInfiniteQuestionSlider();
+    this.initAllInfiniteSliders();
   },
 
   stopMarquee() {
-    if (this._marqueeRaf) {
-      cancelAnimationFrame(this._marqueeRaf);
-      this._marqueeRaf = null;
+    for (const id of Object.values(this._marqueeRafs || {})) {
+      cancelAnimationFrame(id);
     }
+    this._marqueeRafs = {};
   },
 
-  initInfiniteQuestionSlider() {
-    const scroller = document.getElementById("aiQuestionMarquee");
+  attachMarqueeLoop(scrollerId, leftBtnId, rightBtnId, initialDir = 0.55, initialOffset = 24) {
+    const scroller = document.getElementById(scrollerId);
     if (!scroller) return;
 
     const wrapLoop = () => {
@@ -356,22 +465,21 @@ window.AppAiChat = {
       else if (scroller.scrollLeft <= 1) scroller.scrollLeft += half;
     };
 
-    // Start slightly inside so immediate left-scroll OR right-scroll both wrap infinitely
     setTimeout(() => {
       const half = scroller.scrollWidth / 2;
-      if (half > 20 && scroller.scrollLeft < 10) scroller.scrollLeft = 24;
+      if (half > 20 && scroller.scrollLeft < 10) scroller.scrollLeft = Math.min(half - 10, initialOffset);
     }, 50);
 
-    let glideDir = 0.55; // Gentle continuous auto-slide
+    let glideDir = initialDir;
     const step = () => {
       if (!document.body?.contains?.(scroller)) return;
       if (!this._marqueePaused) {
         scroller.scrollLeft += glideDir;
         wrapLoop();
       }
-      this._marqueeRaf = requestAnimationFrame(step);
+      this._marqueeRafs[scrollerId] = requestAnimationFrame(step);
     };
-    this._marqueeRaf = requestAnimationFrame(step);
+    this._marqueeRafs[scrollerId] = requestAnimationFrame(step);
 
     scroller.addEventListener("mouseenter", () => { this._marqueePaused = true; });
     scroller.addEventListener("mouseleave", () => { this._marqueePaused = false; });
@@ -379,7 +487,6 @@ window.AppAiChat = {
     scroller.addEventListener("touchend", () => { setTimeout(() => { this._marqueePaused = false; }, 1200); }, { passive: true });
     scroller.addEventListener("scroll", wrapLoop, { passive: true });
 
-    // Drag to slide Left <-> Right cleanly on desktop too
     let isDragging = false;
     let startX = 0;
     let startScroll = 0;
@@ -404,18 +511,18 @@ window.AppAiChat = {
     scroller.addEventListener("pointerup", endDrag);
     scroller.addEventListener("pointercancel", endDrag);
 
-    document.getElementById("aiSlideLeftBtn")?.addEventListener("click", () => {
-      glideDir = -0.55;
-      scroller.scrollLeft -= 200;
+    document.getElementById(leftBtnId)?.addEventListener("click", () => {
+      glideDir = -Math.abs(initialDir);
+      scroller.scrollLeft -= 210;
       wrapLoop();
     });
-    document.getElementById("aiSlideRightBtn")?.addEventListener("click", () => {
-      glideDir = 0.55;
-      scroller.scrollLeft += 200;
+    document.getElementById(rightBtnId)?.addEventListener("click", () => {
+      glideDir = Math.abs(initialDir);
+      scroller.scrollLeft += 210;
       wrapLoop();
     });
 
-    document.querySelectorAll(".ai-slider-chip").forEach((chip) => {
+    scroller.querySelectorAll(".ai-slider-chip").forEach((chip) => {
       chip.addEventListener("click", () => {
         if (movedDist > 8) return;
         const prompt = chip.getAttribute("data-prompt");
@@ -424,12 +531,18 @@ window.AppAiChat = {
     });
   },
 
+  initAllInfiniteSliders() {
+    this.attachMarqueeLoop("aiQuestionMarquee", "aiSlideLeftBtn", "aiSlideRightBtn", 0.55, 24);
+    if (this.showTopQuestions) {
+      this.attachMarqueeLoop("aiTopQuestionMarquee", "aiTopSlideLeftBtn", "aiTopSlideRightBtn", -0.45, 320);
+    }
+  },
+
   bindEvents() {
     const startNewChat = () => {
       this.activeChatId = null;
       this.messages = [];
       this.showClearMenu = false;
-      if (window.innerWidth < 768) this.sidebarCollapsed = true;
       this.renderDomOnly();
     };
 
@@ -441,6 +554,21 @@ window.AppAiChat = {
       this.sidebarCollapsed = true;
       this.renderDomOnly();
     });
+    document.getElementById("aiToggleTopQsBtn")?.addEventListener("click", () => {
+      this.showTopQuestions = !this.showTopQuestions;
+      this.renderDomOnly();
+    });
+    document.getElementById("aiShuffleQsBtn")?.addEventListener("click", () => {
+      this.getShuffledQuestions(window.AppState.role === "admin", true);
+      this.renderDomOnly();
+    });
+    document.querySelectorAll("[data-out-fmt]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        this.outputFormat = btn.getAttribute("data-out-fmt") || "text";
+        this.renderDomOnly();
+      });
+    });
+
     document.getElementById("aiSidebarNewChatBtn")?.addEventListener("click", startNewChat);
     document.getElementById("aiTopNewChatBtn")?.addEventListener("click", startNewChat);
 
@@ -504,7 +632,7 @@ window.AppAiChat = {
           this.activeChatId = found.id;
           this.messages = Array.isArray(found.messages) ? [...found.messages] : [];
           this.showClearMenu = false;
-          if (window.innerWidth < 768) this.sidebarCollapsed = true;
+          this.sidebarCollapsed = true;
           this.renderDomOnly();
         }
       });
@@ -539,8 +667,10 @@ window.AppAiChat = {
 
     document.querySelectorAll(".ai-action-btn").forEach((b) => {
       b.addEventListener("click", () => {
-        if (b.dataset.action === "generate_pdf") this.generateAndSavePdf();
-        else if (b.dataset.action === "generate_png") this.generateAndSaveChartPng();
+        const idx = Number(b.dataset.msgIdx);
+        const msg = Number.isInteger(idx) ? this.messages[idx] : null;
+        if (b.dataset.action === "generate_pdf") this.generateAnswerPdf(msg);
+        else if (b.dataset.action === "generate_png") this.generateAnswerPng(msg);
       });
     });
   },
@@ -683,6 +813,7 @@ window.AppAiChat = {
   async sendMessage(text) {
     if (this.sending) return;
     this.showClearMenu = false;
+    const requestedFormat = this.outputFormat || "text";
     this.messages.push({ role: "user", text });
     this.sending = true;
     this.renderDomOnly();
@@ -698,12 +829,14 @@ window.AppAiChat = {
         }),
       });
 
-      this.messages.push({
+      const assistantMsg = {
         role: "assistant",
         text: res.reply,
         providerError: res.mode === "fallback_after_error" ? `Fallback used (${res.providerError})` : "",
         suggestedActions: res.suggestedActions || [],
-      });
+        reportSpec: res.reportSpec || null,
+      };
+      this.messages.push(assistantMsg);
 
       if (res.chat?.id) {
         this.activeChatId = res.chat.id;
@@ -711,11 +844,267 @@ window.AppAiChat = {
         if (idx !== -1) this.chats[idx] = res.chat;
         else this.chats.unshift(res.chat);
       }
+
+      if (requestedFormat === "pdf" && assistantMsg.suggestedActions.length > 0) {
+        await this.generateAnswerPdf(assistantMsg);
+      } else if (requestedFormat === "png" && assistantMsg.suggestedActions.length > 0) {
+        await this.generateAnswerPng(assistantMsg);
+      }
     } catch (err) {
       this.messages.push({ role: "assistant", text: `⚠️ **Error:** ${err.message}` });
     } finally {
       this.sending = false;
       this.renderDomOnly();
+    }
+  },
+
+  async generateAnswerPdf(msg) {
+    if (!msg || !msg.reportSpec) {
+      return this.generateAnswerTextPdfOrExecutive(msg);
+    }
+    try {
+      const spec = msg.reportSpec;
+      const { jsPDF } = window.jspdf;
+      const doc = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
+      doc.setFillColor(11, 44, 94);
+      doc.roundedRect(12, 10, 186, 22, 4, 4, "F");
+      doc.setTextColor(255, 255, 255);
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(13);
+      doc.text(String(spec.title || "EliteMind AI Report").slice(0, 72), 16, 19);
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(8.5);
+      doc.text(`${spec.subtitle || "The Elite Stay PG"} | Live Database Verified`, 16, 27);
+
+      let y = 38;
+      if (Array.isArray(spec.kpis) && spec.kpis.length > 0) {
+        const cardW = (186 - (spec.kpis.length - 1) * 4) / spec.kpis.length;
+        spec.kpis.forEach((k, i) => {
+          const x = 12 + i * (cardW + 4);
+          doc.setFillColor(244, 247, 251);
+          doc.roundedRect(x, y, cardW, 16, 2, 2, "F");
+          doc.setTextColor(71, 85, 105);
+          doc.setFontSize(7.5);
+          doc.text(String(k.label || "").slice(0, 22), x + 3, y + 6);
+          doc.setTextColor(11, 44, 94);
+          doc.setFont("helvetica", "bold");
+          doc.setFontSize(10);
+          doc.text(String(k.val || "-").replace(/₹/g, "Rs. ").slice(0, 20), x + 3, y + 13);
+          doc.setFont("helvetica", "normal");
+        });
+        y += 22;
+      }
+
+      if (Array.isArray(spec.rows) && spec.rows.length > 0 && Array.isArray(spec.headers)) {
+        doc.autoTable({
+          startY: y,
+          head: [spec.headers],
+          body: spec.rows.map((r) => r.map((c) => String(c || "").replace(/₹/g, "Rs. "))),
+          styles: { fontSize: 8.2, cellPadding: 2.3 },
+          headStyles: { fillColor: [11, 44, 94], textColor: 255 },
+          margin: { left: 12, right: 12 },
+        });
+        y = (doc.lastAutoTable?.finalY || y + 40) + 8;
+      }
+
+      const plainSummary = String(msg.text || "")
+        .replace(/\*\*/g, "")
+        .replace(/₹/g, "Rs. ")
+        .split("\n")
+        .slice(0, 28);
+      doc.setTextColor(30, 41, 59);
+      doc.setFontSize(8.5);
+      const wrapped = doc.splitTextToSize(plainSummary.join("\n"), 184);
+      doc.text(wrapped, 12, Math.min(265, y));
+
+      const safeSlug = String(spec.title || "ai-report").toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 32);
+      const fileName = `EliteStay-${safeSlug}.pdf`;
+      doc.save(fileName);
+
+      if (window.AppState.role === "admin") {
+        await window.apiFetch("/api/storage", {
+          method: "POST",
+          body: JSON.stringify({
+            billingMonth: window.AppState.month || "2026-12",
+            title: String(spec.title || "EliteMind AI Report"),
+            fileName,
+            fileType: "pdf",
+            base64Data: doc.output("datauristring"),
+          }),
+        }).catch(() => {});
+        await this.refreshLiveData(true);
+      }
+      window.AppNotifications.showToast("PDF Ready!", `${fileName} downloaded.`, "success");
+    } catch (err) {
+      window.AppNotifications.showToast("PDF Error", err.message, "danger");
+    }
+  },
+
+  async generateAnswerTextPdfOrExecutive(msg) {
+    if (!msg?.text && window.AppState.role === "admin") {
+      return this.generateAndSavePdf();
+    }
+    try {
+      const { jsPDF } = window.jspdf;
+      const doc = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
+      doc.setFillColor(11, 44, 94);
+      doc.roundedRect(12, 10, 186, 22, 4, 4, "F");
+      doc.setTextColor(255, 255, 255);
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(13);
+      doc.text("The Elite Stay PG — EliteMind AI Response", 16, 19);
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(8.5);
+      doc.text(`Month: ${window.AppState.month || "2026-12"} | Verified Live DB`, 16, 27);
+
+      const cleanText = String(msg?.text || "").replace(/\*\*/g, "").replace(/₹/g, "Rs. ");
+      doc.setTextColor(15, 23, 42);
+      doc.setFontSize(9.5);
+      const lines = doc.splitTextToSize(cleanText, 182);
+      doc.text(lines, 14, 42);
+
+      const fileName = `EliteStay-AI-${window.AppState.month || "2026-12"}.pdf`;
+      doc.save(fileName);
+      window.AppNotifications.showToast("PDF Downloaded", fileName, "success");
+    } catch (err) {
+      window.AppNotifications.showToast("PDF Error", err.message, "danger");
+    }
+  },
+
+  async generateAnswerPng(msg) {
+    if (!msg?.reportSpec && window.AppState.role === "admin") {
+      return this.generateAndSaveChartPng();
+    }
+    try {
+      const spec = msg?.reportSpec || {
+        title: "The Elite Stay PG — AI Answer Summary",
+        subtitle: `Month: ${window.AppState.month || "2026-12"}`,
+        kpis: [],
+        headers: [],
+        rows: [],
+        bars: [],
+      };
+      const W = 1600;
+      const H = 920;
+      const canvas = document.createElement("canvas");
+      canvas.width = W;
+      canvas.height = H;
+      const ctx = canvas.getContext("2d");
+
+      ctx.fillStyle = "#f4f7fb";
+      ctx.fillRect(0, 0, W, H);
+      ctx.fillStyle = "#0b2c5e";
+      ctx.fillRect(0, 0, W, 114);
+      ctx.fillStyle = "#ffffff";
+      ctx.font = "bold 34px sans-serif";
+      ctx.fillText(String(spec.title || "EliteMind AI Visual").slice(0, 62), 46, 54);
+      ctx.fillStyle = "#cbd5e1";
+      ctx.font = "20px sans-serif";
+      ctx.fillText(`${spec.subtitle || "The Elite Stay PG"} • Verified Live Data`, 46, 90);
+
+      if (Array.isArray(spec.kpis) && spec.kpis.length > 0) {
+        const kw = Math.floor((W - 92 - (spec.kpis.length - 1) * 20) / spec.kpis.length);
+        spec.kpis.forEach((k, i) => {
+          const kx = 46 + i * (kw + 20);
+          ctx.fillStyle = "#ffffff";
+          ctx.strokeStyle = "#cbd5e1";
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.roundRect(kx, 140, kw, 126, 16);
+          ctx.fill();
+          ctx.stroke();
+          ctx.fillStyle = "#475569";
+          ctx.font = "bold 16px sans-serif";
+          ctx.fillText(String(k.label || "").toUpperCase(), kx + 20, 174);
+          ctx.fillStyle = "#0f8a5f";
+          ctx.font = "bold 32px sans-serif";
+          ctx.fillText(String(k.val || "-"), kx + 20, 228);
+        });
+      }
+
+      const contentTop = spec.kpis?.length ? 294 : 146;
+      const hasBars = Array.isArray(spec.bars) && spec.bars.length > 0;
+      const leftWidth = hasBars ? 760 : 1508;
+
+      ctx.fillStyle = "#ffffff";
+      ctx.beginPath();
+      ctx.roundRect(46, contentTop, leftWidth, H - contentTop - 46, 18);
+      ctx.fill();
+      ctx.fillStyle = "#0b2c5e";
+      ctx.font = "bold 22px sans-serif";
+      ctx.fillText("Summary Insights", 74, contentTop + 42);
+
+      const cleanLines = String(msg?.text || "")
+        .replace(/\*\*/g, "")
+        .split("\n")
+        .filter((l) => l.trim())
+        .slice(0, 15);
+      ctx.fillStyle = "#1e293b";
+      ctx.font = "19px sans-serif";
+      cleanLines.forEach((line, idx) => {
+        ctx.fillText(line.slice(0, hasBars ? 62 : 112), 74, contentTop + 82 + idx * 32);
+      });
+
+      if (hasBars) {
+        ctx.fillStyle = "#ffffff";
+        ctx.beginPath();
+        ctx.roundRect(834, contentTop, 720, H - contentTop - 46, 18);
+        ctx.fill();
+        ctx.fillStyle = "#0b2c5e";
+        ctx.font = "bold 22px sans-serif";
+        ctx.fillText("Visual Breakdown", 862, contentTop + 42);
+        const bars = spec.bars.slice(0, 6);
+        const maxVal = Math.max(1, ...bars.map((b) => Number(b.value || 0)));
+        const barSlot = Math.floor(640 / bars.length);
+        const baseBottom = H - 108;
+        bars.forEach((b, i) => {
+          const val = Number(b.value || 0);
+          const bx = 874 + i * barSlot;
+          const bw = Math.min(78, barSlot - 22);
+          const bh = Math.max(8, Math.round((val / maxVal) * 320));
+          const by = baseBottom - bh;
+          ctx.fillStyle = b.color || "#0f8a5f";
+          ctx.beginPath();
+          ctx.roundRect(bx, by, bw, bh, [8, 8, 0, 0]);
+          ctx.fill();
+          ctx.fillStyle = "#0f172a";
+          ctx.font = "bold 15px sans-serif";
+          ctx.textAlign = "center";
+          ctx.fillText(String(val.toLocaleString("en-IN")), bx + bw / 2, by - 10);
+          ctx.fillText(String(b.label || "").slice(0, 12), bx + bw / 2, baseBottom + 26);
+        });
+        ctx.textAlign = "left";
+      }
+
+      const safeSlug = String(spec.title || "ai-chart").toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 32);
+      const fileName = `EliteStay-${safeSlug}.png`;
+      const dataUrl = canvas.toDataURL("image/png");
+      canvas.toBlob((blob) => {
+        if (!blob) return;
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = fileName;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(url), 4000);
+      }, "image/png");
+
+      if (window.AppState.role === "admin") {
+        await window.apiFetch("/api/storage", {
+          method: "POST",
+          body: JSON.stringify({
+            billingMonth: window.AppState.month || "2026-12",
+            title: String(spec.title || "EliteMind AI Visual Chart"),
+            fileName,
+            fileType: "png",
+            base64Data: dataUrl,
+          }),
+        }).catch(() => {});
+        await this.refreshLiveData(true);
+      }
+      window.AppNotifications.showToast("Image Downloaded!", fileName, "success");
+    } catch (err) {
+      window.AppNotifications.showToast("Image Error", err.message, "danger");
     }
   },
 
@@ -885,7 +1274,6 @@ window.AppAiChat = {
         ctx.fillText(k.sub, kx + 22, ky + 124);
       });
 
-      // Left bar chart
       ctx.fillStyle = "#ffffff";
       ctx.beginPath();
       ctx.roundRect(46, 326, 735, 440, 20);
@@ -917,7 +1305,6 @@ window.AppAiChat = {
       });
       ctx.textAlign = "left";
 
-      // Right room sharing chart
       ctx.fillStyle = "#ffffff";
       ctx.beginPath();
       ctx.roundRect(819, 326, 735, 440, 20);
