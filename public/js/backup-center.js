@@ -283,12 +283,27 @@ window.AppBackupCenter = {
     };
 
     try {
-      setStatus("Fetching full database snapshot across all months...");
-      const dump = await window.apiFetch("/api/backup-full");
+      setStatus("Fetching complete source code, database tables & media...");
+      const dump = await window.apiFetch("/api/backup-full?includeCode=1");
       const profiles = dump.profiles || [];
       const zip = new JSZip();
 
-      // 1. Add Excel CSVs (Profiles + Expenses)
+      // 0. Pack complete Frontend + Backend + Supabase SQL Schema + Config source code
+      const sourceFiles = Array.isArray(dump.sourceFiles) ? dump.sourceFiles : [];
+      if (sourceFiles.length > 0) {
+        setStatus(`Packing source code (${sourceFiles.length} frontend/backend files)...`);
+        for (const sf of sourceFiles) {
+          if (!sf?.path || sf.content === undefined) continue;
+          if (sf.encoding === "base64") {
+            zip.file(`source-code/${sf.path}`, sf.content, { base64: true });
+          } else {
+            zip.file(`source-code/${sf.path}`, String(sf.content));
+          }
+        }
+      }
+
+      // 1. Add Excel CSVs for ALL modules inside database/excel/
+      zip.file("database/excel/residents-excel.csv", this.buildExcelCsv(profiles));
       zip.file("residents-excel.csv", this.buildExcelCsv(profiles));
       const expenses = dump.expenses || [];
       if (expenses.length > 0) {
@@ -308,7 +323,7 @@ window.AppBackupCenter = {
               .join(",")
           );
         }
-        zip.file("expenses-excel.csv", "\uFEFF" + expLines.join("\r\n"));
+        zip.file("database/excel/expenses-excel.csv", "\uFEFF" + expLines.join("\r\n"));
       }
 
       const payments = dump.payments || [];
@@ -327,35 +342,72 @@ window.AppBackupCenter = {
               py.billing_month, py.payment_timestamp, py.email, py.resident_type, py.full_name,
               py.mobile_number, py.room_number, py.room_type, py.fee_month_label, py.monthly_rent,
               py.amount_type, py.amount_paid, bal,
-              py.payment_status, py.payment_date, py.payment_mode, py.receipt_url, py.rating, JSON.stringify(py.custom_fields || {}), py.notes,
+              py.payment_status === "Overdue" ? "Unpaid" : py.payment_status, py.payment_date, py.payment_mode, py.receipt_url, py.rating, JSON.stringify(py.custom_fields || {}), py.notes,
             ]
               .map((v) => this.csvCell(v))
               .join(",")
           );
         }
-        zip.file("payments-excel.csv", "\uFEFF" + payLines.join("\r\n"));
+        zip.file("database/excel/payments-excel.csv", "\uFEFF" + payLines.join("\r\n"));
       }
 
-      // 2. Pack all Resident Uploaded Docs / IDs / Receipts offline into documents/
+      const visitors = dump.visitors || [];
+      if (visitors.length > 0) {
+        const vHeaders = ["Billing Month", "Timestamp", "Full Name", "Mobile", "Room Required", "Source", "Status", "Notes"];
+        const vLines = [vHeaders.map((h) => this.csvCell(h)).join(",")];
+        for (const v of visitors) {
+          vLines.push([v.billing_month, v.visit_timestamp, v.full_name, v.mobile_number, v.room_required, v.referral_source, v.visit_status, v.notes].map((c) => this.csvCell(c)).join(","));
+        }
+        zip.file("database/excel/visitors-excel.csv", "\uFEFF" + vLines.join("\r\n"));
+      }
+
+      const staffEmp = dump.staffEmployees || [];
+      if (staffEmp.length > 0) {
+        const sHeaders = ["Emp Code", "Full Name", "Role", "Mobile", "Joining Date", "Leaving Date", "Status", "Current Salary"];
+        const sLines = [sHeaders.map((h) => this.csvCell(h)).join(",")];
+        for (const e of staffEmp) {
+          sLines.push([e.emp_code, e.full_name, e.role, e.mobile_number, e.joining_date, e.leaving_date, e.employment_status, e.current_salary].map((c) => this.csvCell(c)).join(","));
+        }
+        zip.file("database/excel/staff-employees.csv", "\uFEFF" + sLines.join("\r\n"));
+      }
+
+      const showcaseItems = dump.showcaseItems || [];
+      if (showcaseItems.length > 0) {
+        const gHeaders = ["Month", "Date", "Period Type", "Media Type", "Category", "Title", "Description", "Storage Path"];
+        const gLines = [gHeaders.map((h) => this.csvCell(h)).join(",")];
+        for (const g of showcaseItems) {
+          gLines.push([g.billing_month, g.entry_date, g.period_type, g.media_type, g.category, g.title, g.description, g.storage_path].map((c) => this.csvCell(c)).join(","));
+        }
+        zip.file("database/excel/pg-gallery-items.csv", "\uFEFF" + gLines.join("\r\n"));
+      }
+
+      // 2. Pack ALL Uploaded Images & PDFs across Storage Bucket into media/ + Resident docs/
+      const bucketMedia = Array.isArray(dump.mediaFiles) ? dump.mediaFiles : [];
+      let mediaPackedCount = 0;
+      for (let mIdx = 0; mIdx < bucketMedia.length; mIdx++) {
+        const mf = bucketMedia[mIdx];
+        setStatus(`Downloading media/PDFs (${mIdx + 1}/${bucketMedia.length}): ${mf.name}...`);
+        const fileData = await this.fetchLocalDocBlob(mf.proxyUrl);
+        if (fileData) {
+          zip.file(`media/${mf.folder}/${mf.name}`, fileData.blob);
+          mediaPackedCount += 1;
+        }
+      }
+
       const docFields = [
         ["your_id_url", "Your_ID"],
         ["aadhaar_front_url", "Aadhaar_Front"],
         ["aadhaar_back_url", "Aadhaar_Back"],
         ["payment_receipt_url", "Payment_Receipt"],
       ];
-
       const enrichedProfiles = JSON.parse(JSON.stringify(profiles));
       let fetchedCount = 0;
-
       for (let i = 0; i < enrichedProfiles.length; i++) {
         const p = enrichedProfiles[i];
         const safeName = String(p.full_name || `Resident_${p.id}`).replace(/[^a-zA-Z0-9_-]/g, "_");
         const safeRoom = String(p.room_number || "NoRoom").replace(/[^a-zA-Z0-9_-]/g, "_");
         const folder = `documents/${p.billing_month || "other"}/${safeRoom}_${safeName}`;
         p._zipDocs = {};
-
-        setStatus(`Packing offline documents (${i + 1}/${enrichedProfiles.length}): ${p.full_name}...`);
-
         for (const [field, label] of docFields) {
           const url = p[field];
           if (!url) continue;
@@ -370,119 +422,44 @@ window.AppBackupCenter = {
         }
       }
 
-      // 3. Add Monthly Master PDFs per active month
-      const monthsMap = {};
-      for (const p of profiles) {
-        const m = p.billing_month || "2026-12";
-        if (!monthsMap[m]) monthsMap[m] = [];
-        monthsMap[m].push(p);
-      }
-
-      for (const m of Object.keys(monthsMap)) {
-        setStatus(`Generating Master PDF for ${window.AppUtils.getMonthLabel(m)}...`);
-        const { doc } = window.AppExport.buildMonthlyMasterPdf(
-          m,
-          monthsMap[m],
-          dump.settings?.pg_name || window.AppState.settings?.pg_name
-        );
-        const pdfBlob = doc.output("blob");
-        zip.file(`monthly-pdfs/EliteStay-Profiles-${m}.pdf`, pdfBlob);
-      }
-
-      // 3b. Add Expense Normal, Detailed & Column-Wise Excel Sheet PDFs per active expense month
-      const expMonthsMap = {};
-      for (const ex of expenses) {
-        const em = ex.billing_month || "2026-12";
-        if (!expMonthsMap[em]) expMonthsMap[em] = [];
-        expMonthsMap[em].push(ex);
-      }
-      for (const em of Object.keys(expMonthsMap)) {
-        setStatus(`Generating Expense Normal & Excel PDFs for ${window.AppUtils.getMonthLabel(em)}...`);
-        const pgLabel = dump.settings?.pg_name || window.AppState.settings?.pg_name;
-        const mLabel = `${window.AppUtils.getMonthLabel(em)} (Full Month)`;
-        const normDoc = window.AppExport.buildExpenseReportPdf(expMonthsMap[em], {
-          month: em,
-          pgName: pgLabel,
-          periodLabel: mLabel,
-        }).doc;
-        zip.file(`monthly-pdfs/EliteStay-Expenses-${em}.pdf`, normDoc.output("blob"));
-
-        const detDoc = window.AppExport.buildDetailedExpenseReportPdf(expMonthsMap[em], {
-          month: em,
-          pgName: pgLabel,
-          periodLabel: mLabel,
-          allMonthExpenses: expMonthsMap[em],
-        }).doc;
-        zip.file(`monthly-pdfs/EliteStay-Expenses-Detailed-${em}.pdf`, detDoc.output("blob"));
-
-        const xlDoc = window.AppExport.buildExpenseExcelPdf(expMonthsMap[em], {
-          month: em,
-          pgName: pgLabel,
-          periodLabel: mLabel,
-        }).doc;
-        zip.file(`monthly-pdfs/EliteStay-Expenses-ExcelSheet-${em}.pdf`, xlDoc.output("blob"));
-      }
-
-      // 3c. Add Payment Normal, Detailed & Excel Sheet PDFs per active payment month
-      const payMonthsMap = {};
-      for (const py of payments) {
-        const pm = py.billing_month || "2026-12";
-        if (!payMonthsMap[pm]) payMonthsMap[pm] = [];
-        payMonthsMap[pm].push(py);
-      }
-      for (const pm of Object.keys(payMonthsMap)) {
-        setStatus(`Generating Payment Normal & Excel PDFs for ${window.AppUtils.getMonthLabel(pm)}...`);
-        const pgLabel = dump.settings?.pg_name || window.AppState.settings?.pg_name;
-        const mLabel = `${window.AppUtils.getMonthLabel(pm)} (Payments)`;
-        const pNorm = window.AppExport.buildPaymentReportPdf(payMonthsMap[pm], { month: pm, pgName: pgLabel, periodLabel: mLabel }).doc;
-        zip.file(`monthly-pdfs/EliteStay-Payments-${pm}.pdf`, pNorm.output("blob"));
-
-        const pDet = window.AppExport.buildDetailedPaymentReportPdf(payMonthsMap[pm], {
-          month: pm,
-          pgName: pgLabel,
-          periodLabel: mLabel,
-          allMonthPayments: payMonthsMap[pm],
-        }).doc;
-        zip.file(`monthly-pdfs/EliteStay-Payments-Detailed-${pm}.pdf`, pDet.output("blob"));
-
-        const pXl = window.AppExport.buildPaymentExcelPdf(payMonthsMap[pm], { month: pm, pgName: pgLabel, periodLabel: mLabel }).doc;
-        zip.file(`monthly-pdfs/EliteStay-Payments-ExcelSheet-${pm}.pdf`, pXl.output("blob"));
-      }
-
-      // 4. Add machine-readable database-restore.json (with _zipDocs references)
+      // 3. Pack complete machine-readable Database JSON (for 1-Click Restore & AI Reconstruction)
+      const { sourceFiles: _omitSrc, mediaFiles: _omitMedia, ...dbTablesOnly } = dump;
       const fullRestorePayload = {
-        ...dump,
+        ...dbTablesOnly,
         profiles: enrichedProfiles,
       };
-      zip.file("database-restore.json", JSON.stringify(fullRestorePayload, null, 2));
+      const restoreJsonText = JSON.stringify(fullRestorePayload, null, 2);
+      zip.file("database-restore.json", restoreJsonText);
+      zip.file("database/database-restore.json", restoreJsonText);
 
-      // 5. Add plain guide
+      // 4. Add AI Rebuild + Disaster Recovery Guide
       zip.file(
-        "README-RESTORE.txt",
+        "AI-REBUILD-INSTRUCTIONS.md",
         [
-          "THE ELITE STAY PG — FULL RECOVERY BACKUP",
+          "# THE ELITE STAY PG — COMPLETE DISASTER RECOVERY & AI REBUILD ARCHIVE",
           `Exported At: ${new Date().toLocaleString("en-IN")}`,
-          `Total Resident Profiles: ${profiles.length}`,
-          `Offline Document Files Packed: ${fetchedCount}`,
           "",
-          "HOW TO RESTORE ON A NEW WEBSITE OR DATABASE:",
-          "1. Open the portal -> Settings -> Backup & Restore Center -> Restore tab.",
-          "2. Select this exact .ZIP file (or database-restore.json).",
-          "3. Click 'Restore Data Now' — all profiles, months, and offline IDs/Receipts",
-          "   will be uploaded and restored automatically!",
+          "## What Is Inside This ZIP",
+          `- **source-code/**: Complete Frontend (HTML/CSS/JS), Backend API routes (/api/*), Shared libraries (/lib/*), Database SQL schemas (supabase/*.sql), & Vercel/Node config (${sourceFiles.length} files).`,
+          `- **database/database-restore.json**: Live export of ALL tables (Profiles: ${profiles.length}, Expenses: ${expenses.length}, Payments: ${payments.length}, Staff: ${staffEmp.length}, Visitors: ${visitors.length}, PG Gallery: ${showcaseItems.length}).`,
+          "- **database/excel/*.csv**: Excel-ready CSV sheets for every module.",
+          `- **media/** & **documents/**: All uploaded images & PDFs from Supabase Storage (${mediaPackedCount} bucket files + ${fetchedCount} profile docs).`,
           "",
-          "You can also open 'residents-excel.csv' in Microsoft Excel / Google Sheets,",
-          "or open 'monthly-pdfs/' and 'documents/' directly without any internet.",
+          "## How To Rebuild Identical Website + New Database Using AI",
+          "1. Extract this ZIP into a project folder (`source-code/` has the full working app).",
+          "2. Create a new Supabase project and run the SQL files inside `source-code/supabase/` in SQL Editor.",
+          "3. Configure `.env` from `source-code/.env.example` with the new Supabase URL, anon/admin credentials, and deploy to Vercel.",
+          "4. Open the new portal -> Settings -> Backup & Restore -> upload `database-restore.json` (or this `.ZIP`) to restore all data & documents cleanly.",
         ].join("\n")
       );
 
-      setStatus("Compressing final .ZIP archive...");
+      setStatus("Compressing full code + DB + media .ZIP archive...");
       const zipBlob = await zip.generateAsync({ type: "blob" });
       const stamp = new Date().toISOString().slice(0, 10);
-      this.triggerBlobDownload(zipBlob, `EliteStay-Full-Backup-${stamp}.zip`);
+      this.triggerBlobDownload(zipBlob, `EliteStay-Complete-System-Backup-${stamp}.zip`);
 
-      setStatus(`Completed! Saved ${profiles.length} profiles & ${fetchedCount} offline documents.`);
-      window.AppNotifications.showToast("Full ZIP Downloaded!", `Saved ${profiles.length} profiles + ${fetchedCount} docs + PDFs.`, "success");
+      setStatus(`Completed! Code (${sourceFiles.length} files), DB (${profiles.length} profiles, ${expenses.length} expenses, ${staffEmp.length} staff, ${visitors.length} visitors, ${showcaseItems.length} gallery), ${mediaPackedCount} media files packed.`);
+      window.AppNotifications.showToast("Full Recovery ZIP Downloaded!", `Code + DB + ${mediaPackedCount} media files packed.`, "success");
     } catch (err) {
       setStatus(`Backup error: ${err.message}`);
       window.AppNotifications.showToast("ZIP Backup Failed", err.message, "danger");
@@ -537,10 +514,10 @@ window.AppBackupCenter = {
                 Downloads one single <strong>.ZIP</strong> file containing:
               </p>
               <ul class="small text-secondary mb-3 ps-3">
-                <li><strong>database-restore.json</strong> (1-Click restore into any new website/database)</li>
-                <li><strong>residents-excel.csv</strong> (Opens directly in Microsoft Excel &amp; Google Sheets)</li>
-                <li><strong>documents/</strong> (Original uploaded Aadhaar, ID &amp; Receipt photos/PDFs)</li>
-                <li><strong>monthly-pdfs/</strong> (Printable Master PDFs for every month)</li>
+                <li><strong>source-code/</strong> (Complete Frontend, Backend APIs, Libraries &amp; Supabase SQL schemas)</li>
+                <li><strong>database/</strong> (Full live JSON snapshot + Excel CSVs of ALL modules)</li>
+                <li><strong>media/ &amp; documents/</strong> (All uploaded Photos &amp; PDFs from Supabase Storage)</li>
+                <li><strong>AI-REBUILD-INSTRUCTIONS.md</strong> (Ready for any AI to rebuild website + new DB)</li>
               </ul>
               <div id="zipStatusBox" class="alert alert-info py-2 px-3 small rounded-4 d-none mb-2"></div>
               <button type="button" id="btnDownloadFullZip" class="btn btn-glass-emerald w-100 py-2">

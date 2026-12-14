@@ -88,11 +88,19 @@ window.AppAiChat = {
   ],
 
   getShuffledQuestions(isAdmin, forceReshuffle = false) {
-    const allowed = this.SLIDER_QUESTIONS.filter((q) => isAdmin || !q.adminOnly);
-    if (!forceReshuffle && Array.isArray(this._shuffledOrder) && this._shuffledOrder.length === allowed.length) {
+    const dyn = Array.isArray(this.snapshot?.dynamicQuestions) ? this.snapshot.dynamicQuestions : [];
+    const seen = new Set();
+    const combined = [...dyn, ...this.SLIDER_QUESTIONS].filter((q) => {
+      if (!isAdmin && q.adminOnly) return false;
+      const k = String(q.text || "").toLowerCase();
+      if (seen.has(k)) return false;
+      seen.add(k);
+      return true;
+    });
+    if (!forceReshuffle && Array.isArray(this._shuffledOrder) && this._shuffledOrder.length === combined.length) {
       return this._shuffledOrder;
     }
-    const copy = [...allowed];
+    const copy = [...combined];
     for (let i = copy.length - 1; i > 0; i--) {
       const j = Math.floor(Math.random() * (i + 1));
       const tmp = copy[i];
@@ -252,31 +260,31 @@ window.AppAiChat = {
         <section class="ai-main">
           <!-- Minimal Top Header -->
           <div class="ai-topbar">
-            <div class="d-flex align-items-center gap-2 min-w-0">
+            <div class="d-flex align-items-center gap-1 gap-sm-2 min-w-0">
               <button type="button" id="aiToggleSidebarBtn" class="btn btn-glass-soft btn-sm px-2 py-1" title="Open / Close Chat History">
                 <i class="bi bi-layout-sidebar"></i>
               </button>
               <span class="fw-bold small text-truncate">EliteMind AI</span>
-              <span class="pill-badge ${prov.configured ? "pill-emerald" : "pill-indigo"} d-none d-sm-inline-flex" style="font-size:9.5px;padding:2px 7px;">
+              <span class="pill-badge ${prov.configured ? "pill-emerald" : "pill-indigo"} d-none d-md-inline-flex" style="font-size:9.5px;padding:2px 7px;">
                 ${prov.configured ? window.AppUtils.escapeHtml(prov.provider?.toUpperCase()) : "All PG Modules"}
               </span>
             </div>
 
-            <div class="d-flex align-items-center gap-1 position-relative">
-              <button type="button" id="aiToggleTopQsBtn" class="btn btn-glass-soft btn-sm px-2 py-1" style="font-size:11px;" title="Hide or Show Top Questions Bar">
-                <i class="bi ${this.showTopQuestions ? "bi-eye-slash" : "bi-eye"} me-1"></i>${this.showTopQuestions ? "Hide Top Qs" : "Top Qs"}
+            <div class="d-flex align-items-center flex-wrap gap-1 position-relative justify-content-end">
+              <button type="button" id="aiToggleTopQsBtn" class="btn btn-glass-soft btn-sm px-2 py-1" style="font-size:10.5px;" title="Hide or Show Top Questions Bar">
+                <i class="bi ${this.showTopQuestions ? "bi-eye-slash" : "bi-eye"} me-1"></i>${this.showTopQuestions ? "Hide Qs" : "Show Qs"}
               </button>
               ${
                 isAdmin
-                  ? `<button type="button" id="aiTopFilesBtn" class="btn btn-glass-soft btn-sm px-2 py-1" style="font-size:11px;" title="Generate PDF / Chart PNG &amp; Check Free Storage">
-                      <i class="bi bi-file-earmark-bar-graph text-accent me-1"></i>Files / PDF
+                  ? `<button type="button" id="aiTopFilesBtn" class="btn btn-glass-soft btn-sm px-2 py-1" style="font-size:10.5px;" title="Supabase Free Storage &amp; PDF/PNG Export">
+                      <i class="bi bi-hdd-stack text-accent me-1"></i>Storage / PDF
                     </button>`
                   : ""
               }
-              <button type="button" id="aiClearMenuBtn" class="btn btn-glass-soft btn-sm px-2 py-1" style="font-size:11px;" title="Clear Messages or Chats">
+              <button type="button" id="aiClearMenuBtn" class="btn btn-glass-soft btn-sm px-2 py-1" style="font-size:10.5px;" title="Clear Messages or Chats">
                 <i class="bi bi-eraser me-1"></i>Clear
               </button>
-              <button type="button" id="aiTopNewChatBtn" class="btn btn-glass-soft btn-sm px-2 py-1" style="font-size:11px;" title="Start New Chat">
+              <button type="button" id="aiTopNewChatBtn" class="btn btn-glass-soft btn-sm px-2 py-1" style="font-size:10.5px;" title="Start New Chat">
                 <i class="bi bi-plus-lg"></i>
               </button>
 
@@ -546,13 +554,20 @@ window.AppAiChat = {
       this.renderDomOnly();
     };
 
-    document.getElementById("aiToggleSidebarBtn")?.addEventListener("click", () => {
+    document.getElementById("aiToggleSidebarBtn")?.addEventListener("click", (e) => {
+      e.stopPropagation();
       this.sidebarCollapsed = !this.sidebarCollapsed;
       this.renderDomOnly();
     });
     document.getElementById("aiSidebarCloseBtn")?.addEventListener("click", () => {
       this.sidebarCollapsed = true;
       this.renderDomOnly();
+    });
+    document.getElementById("aiChatFeed")?.addEventListener("click", () => {
+      if (!this.sidebarCollapsed) {
+        this.sidebarCollapsed = true;
+        this.renderDomOnly();
+      }
     });
     document.getElementById("aiToggleTopQsBtn")?.addEventListener("click", () => {
       this.showTopQuestions = !this.showTopQuestions;
@@ -920,20 +935,6 @@ window.AppAiChat = {
       const safeSlug = String(spec.title || "ai-report").toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 32);
       const fileName = `EliteStay-${safeSlug}.pdf`;
       doc.save(fileName);
-
-      if (window.AppState.role === "admin") {
-        await window.apiFetch("/api/storage", {
-          method: "POST",
-          body: JSON.stringify({
-            billingMonth: window.AppState.month || "2026-12",
-            title: String(spec.title || "EliteMind AI Report"),
-            fileName,
-            fileType: "pdf",
-            base64Data: doc.output("datauristring"),
-          }),
-        }).catch(() => {});
-        await this.refreshLiveData(true);
-      }
       window.AppNotifications.showToast("PDF Ready!", `${fileName} downloaded.`, "success");
     } catch (err) {
       window.AppNotifications.showToast("PDF Error", err.message, "danger");
@@ -1078,7 +1079,6 @@ window.AppAiChat = {
 
       const safeSlug = String(spec.title || "ai-chart").toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 32);
       const fileName = `EliteStay-${safeSlug}.png`;
-      const dataUrl = canvas.toDataURL("image/png");
       canvas.toBlob((blob) => {
         if (!blob) return;
         const url = URL.createObjectURL(blob);
@@ -1088,20 +1088,6 @@ window.AppAiChat = {
         a.click();
         setTimeout(() => URL.revokeObjectURL(url), 4000);
       }, "image/png");
-
-      if (window.AppState.role === "admin") {
-        await window.apiFetch("/api/storage", {
-          method: "POST",
-          body: JSON.stringify({
-            billingMonth: window.AppState.month || "2026-12",
-            title: String(spec.title || "EliteMind AI Visual Chart"),
-            fileName,
-            fileType: "png",
-            base64Data: dataUrl,
-          }),
-        }).catch(() => {});
-        await this.refreshLiveData(true);
-      }
       window.AppNotifications.showToast("Image Downloaded!", fileName, "success");
     } catch (err) {
       window.AppNotifications.showToast("Image Error", err.message, "danger");
@@ -1197,19 +1183,7 @@ window.AppAiChat = {
 
       const fileName = `EliteStay-AI-Report-${am.month}.pdf`;
       doc.save(fileName);
-
-      await window.apiFetch("/api/storage", {
-        method: "POST",
-        body: JSON.stringify({
-          billingMonth: am.month,
-          title: `EliteMind AI Executive Report (${am.monthLabel})`,
-          fileName,
-          fileType: "pdf",
-          base64Data: doc.output("datauristring"),
-        }),
-      });
-      await this.refreshLiveData(true);
-      window.AppNotifications.showToast("PDF Saved!", "Downloaded & stored in Supabase Storage.", "success");
+      window.AppNotifications.showToast("PDF Downloaded!", `${fileName} saved to your device.`, "success");
     } catch (err) {
       window.AppNotifications.showToast("PDF Error", err.message, "danger");
     } finally {
@@ -1341,7 +1315,6 @@ window.AppAiChat = {
       ctx.fillText(`[ESTIMATE / PROJECTION ONLY] ${proj.targetMonthLabel} Outlook: Est. Collection ${window.AppUtils.formatRs(proj.estimatedRentCollectionConservative)} | Est. Surplus ${window.AppUtils.formatRs(proj.estimatedNetSurplusConservative)}`, 74, 845);
 
       const fileName = `EliteStay-AI-Chart-${am.month}.png`;
-      const dataUrl = canvas.toDataURL("image/png");
       canvas.toBlob((blob) => {
         if (!blob) return;
         const url = URL.createObjectURL(blob);
@@ -1351,19 +1324,7 @@ window.AppAiChat = {
         a.click();
         setTimeout(() => URL.revokeObjectURL(url), 4000);
       }, "image/png");
-
-      await window.apiFetch("/api/storage", {
-        method: "POST",
-        body: JSON.stringify({
-          billingMonth: am.month,
-          title: `EliteMind AI Visual Chart (${am.monthLabel})`,
-          fileName,
-          fileType: "png",
-          base64Data: dataUrl,
-        }),
-      });
-      await this.refreshLiveData(true);
-      window.AppNotifications.showToast("Chart PNG Saved!", "Downloaded & stored in Supabase Storage.", "success");
+      window.AppNotifications.showToast("Chart PNG Downloaded!", `${fileName} saved to your device.`, "success");
     } catch (err) {
       window.AppNotifications.showToast("Chart Error", err.message, "danger");
     } finally {

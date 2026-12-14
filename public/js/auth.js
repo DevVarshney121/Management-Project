@@ -35,11 +35,10 @@ window.AppAuth = {
       lockBtn.addEventListener("click", () => this.logoutManual());
     }
 
-    // Re-check 15-min expiry immediately if phone screen wakes up or tab returns to foreground
     document.addEventListener("visibilitychange", () => {
       if (document.visibilityState === "visible" && window.AppState.authenticated) {
         if (Date.now() >= window.AppState.expiresAt) {
-          this.forceLock("15-minute security session expired. Please re-enter your password.");
+          this.forceLock("");
         }
       }
     });
@@ -113,7 +112,7 @@ window.AppAuth = {
     const checkExpiry = () => {
       const remainingMs = Math.max(0, (window.AppState.expiresAt || 0) - Date.now());
       if (remainingMs <= 0) {
-        this.forceLock("15-minute security session finished. Please enter your password.");
+        this.forceLock("");
       }
     };
 
@@ -134,7 +133,7 @@ window.AppAuth = {
     } catch {
       // ignore
     }
-    this.forceLock("Portal locked successfully.");
+    this.forceLock("");
   },
 
   forceLock(message) {

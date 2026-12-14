@@ -39,8 +39,8 @@ module.exports = async function handler(req, res) {
       return sendJson(res, 500, { error: settingsErr.message });
     }
 
-    const defaultAdminHash = hashSecret(process.env.ADMIN_PASSWORD || "admin123");
-    const defaultClientHash = hashSecret(process.env.CLIENT_PASSWORD || "client123");
+    const defaultAdminHash = hashSecret(process.env.ADMIN_PASSWORD || "Dev@551455");
+    const defaultClientHash = hashSecret(process.env.CLIENT_PASSWORD || "1Visha@");
     const defaultDobHash = hashSecret(process.env.OWNER_DOB || "05-06-2006");
 
     if (!settings) {

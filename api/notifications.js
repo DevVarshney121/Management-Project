@@ -1,4 +1,4 @@
-const { readJsonBody, sendJson } = require("../lib/http");
+const { getQuery, readJsonBody, sendJson } = require("../lib/http");
 const { cleanPhoneNumber, requireAuth } = require("../lib/auth");
 const { sendCloudWhatsAppMessage, signInStatelessAdmin } = require("../lib/supabase");
 
@@ -110,6 +110,49 @@ module.exports = async function handler(req, res) {
 
       if (error) return sendJson(res, 500, { error: error.message });
       return sendJson(res, 200, { ok: true });
+    }
+
+    if (req.method === "DELETE") {
+      const session = requireAuth(req, res, { adminOnly: true });
+      if (!session) return;
+
+      const query = getQuery(req);
+      const { supabase, userId } = await signInStatelessAdmin();
+
+      if (query.get("clear_last5") === "1") {
+        const { data: rows, error: fErr } = await supabase
+          .from("mgmt_notifications")
+          .select("id")
+          .eq("owner_id", userId)
+          .order("created_at", { ascending: false })
+          .limit(5);
+
+        if (fErr) return sendJson(res, 500, { error: fErr.message });
+        const ids = (rows || []).map((r) => r.id);
+        if (ids.length > 0) {
+          const { error: dErr } = await supabase
+            .from("mgmt_notifications")
+            .delete()
+            .eq("owner_id", userId)
+            .in("id", ids);
+          if (dErr) return sendJson(res, 500, { error: dErr.message });
+        }
+        return sendJson(res, 200, { ok: true, deletedIds: ids });
+      }
+
+      const id = Number(query.get("id"));
+      if (!id) {
+        return sendJson(res, 400, { error: "Missing notification id." });
+      }
+
+      const { error: dErr } = await supabase
+        .from("mgmt_notifications")
+        .delete()
+        .eq("id", id)
+        .eq("owner_id", userId);
+
+      if (dErr) return sendJson(res, 500, { error: dErr.message });
+      return sendJson(res, 200, { ok: true, deletedId: id });
     }
 
     return sendJson(res, 405, { error: "Method not allowed." });

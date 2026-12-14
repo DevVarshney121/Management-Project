@@ -25,7 +25,44 @@ window.AppModal = {
 };
 
 window.AppMain = {
+  initSecurityHardening() {
+    // Disable browser zoom-in / zoom-out (keyboard Ctrl/Cmd +/-/0, wheel+Ctrl, mobile pinch/gesture)
+    document.addEventListener("keydown", (e) => {
+      const key = String(e.key || "").toLowerCase();
+      if ((e.ctrlKey || e.metaKey) && ["+", "-", "=", "_", "0"].includes(key)) {
+        e.preventDefault();
+        return;
+      }
+      // Block View Source (Ctrl+U / Cmd+U), Save (Ctrl+S), DevTools (F12, Ctrl/Cmd+Shift+I/J/C)
+      if (
+        key === "f12" ||
+        ((e.ctrlKey || e.metaKey) && (key === "u" || key === "s")) ||
+        ((e.ctrlKey || e.metaKey) && e.shiftKey && ["i", "j", "c"].includes(key))
+      ) {
+        e.preventDefault();
+      }
+    });
+    document.addEventListener(
+      "wheel",
+      (e) => {
+        if (e.ctrlKey || e.metaKey) e.preventDefault();
+      },
+      { passive: false }
+    );
+    document.addEventListener("gesturestart", (e) => e.preventDefault());
+    document.addEventListener("gesturechange", (e) => e.preventDefault());
+    document.addEventListener(
+      "touchmove",
+      (e) => {
+        if (e.touches && e.touches.length > 1) e.preventDefault();
+      },
+      { passive: false }
+    );
+    document.addEventListener("contextmenu", (e) => e.preventDefault());
+  },
+
   async init() {
+    this.initSecurityHardening();
     window.AppPreferences.init();
     this.initMonthDropdown();
     this.bindShellEvents();
@@ -292,43 +329,29 @@ window.AppMain = {
     const isAdmin = window.AppState.role === "admin";
     const s = window.AppState.settings || {};
     const curTheme = window.AppPreferences.theme;
-    const soundOn = window.AppPreferences.soundEnabled;
 
     return `
-      <!-- Theme & Sound Settings (Available to Both) -->
+      <!-- Clean Theme Picker -->
       <div class="glass-card p-3 mb-3">
-        <div class="fw-bold small mb-2"><i class="bi bi-palette-fill text-accent me-1"></i>App Theme (3 Styles)</div>
-        <div class="row g-2 mb-3">
+        <div class="fw-bold small mb-2"><i class="bi bi-palette-fill text-accent me-1"></i>Theme</div>
+        <div class="row g-2">
           <div class="col-4">
             <button type="button" class="theme-option-btn w-100 ${curTheme === "emerald" ? "active" : ""}" data-theme-pick="emerald">
               <div class="theme-swatch-dot" style="background:linear-gradient(135deg,#0f8a5f,#e9e5da);"></div>
               <div class="fw-bold" style="font-size:11px;">Emerald</div>
-              <div class="text-muted" style="font-size:9px;">Glass Ivory</div>
             </button>
           </div>
           <div class="col-4">
             <button type="button" class="theme-option-btn w-100 ${curTheme === "blue" ? "active" : ""}" data-theme-pick="blue">
               <div class="theme-swatch-dot" style="background:linear-gradient(135deg,#2563eb,#dbeafe);"></div>
               <div class="fw-bold" style="font-size:11px;">Ocean Blue</div>
-              <div class="text-muted" style="font-size:9px;">Ice Blue</div>
             </button>
           </div>
           <div class="col-4">
             <button type="button" class="theme-option-btn w-100 ${curTheme === "bw" ? "active" : ""}" data-theme-pick="bw">
               <div class="theme-swatch-dot" style="background:linear-gradient(135deg,#050914 50%,#2563eb 50%);"></div>
-              <div class="fw-bold" style="font-size:11px;">Black &amp; Blue</div>
-              <div class="text-muted" style="font-size:9px;">Midnight Glass</div>
+              <div class="fw-bold" style="font-size:11px;">Midnight</div>
             </button>
-          </div>
-        </div>
-
-        <div class="glass-inset p-2 px-3 d-flex align-items-center justify-content-between">
-          <div>
-            <div class="fw-bold small"><i class="bi bi-volume-up-fill text-accent me-1"></i>Button Click Sound</div>
-            <div class="text-muted" style="font-size:11px;">Play a gentle tap sound on button clicks</div>
-          </div>
-          <div class="form-check form-switch m-0">
-            <input class="form-check-input click-sound-switch" type="checkbox" role="switch" style="width:44px;height:24px;cursor:pointer;" ${soundOn ? "checked" : ""} />
           </div>
         </div>
       </div>
@@ -336,84 +359,58 @@ window.AppMain = {
       ${
         isAdmin
           ? `
-          <!-- Dedicated Card: Supabase Free Storage & Database Usage -->
+          <!-- Clean Supabase Free Storage & Media Counter Card -->
           <div id="settingsStorageCard" class="glass-card p-3 mb-3">
-            <div class="d-flex align-items-center justify-content-between gap-2 flex-wrap mb-2">
-              <div>
-                <div class="fw-bold small"><i class="bi bi-hdd-stack-fill text-accent me-1"></i>Supabase Free Storage &amp; Database</div>
-                <div class="text-muted" style="font-size:11px;">Live free-tier quota tracker (1 GB File Storage &amp; 500 MB Database)</div>
-              </div>
-              <div class="d-flex align-items-center gap-1">
-                <button type="button" class="btn btn-glass-soft btn-sm px-2 py-1 refresh-storage-settings-btn" style="font-size:11px;" title="Refresh live Supabase storage">
-                  <i class="bi bi-arrow-clockwise me-1"></i>Refresh
-                </button>
-                <button type="button" class="btn btn-glass-dark btn-sm px-2 py-1 open-ai-files-from-settings-btn" style="font-size:11px;">
-                  <i class="bi bi-folder2-open me-1"></i>AI Files
-                </button>
-              </div>
+            <div class="d-flex align-items-center justify-content-between gap-2 mb-2">
+              <div class="fw-bold small"><i class="bi bi-hdd-stack-fill text-accent me-1"></i>Supabase Storage &amp; Database</div>
+              <button type="button" class="btn btn-glass-soft btn-sm px-2 py-1 refresh-storage-settings-btn" style="font-size:11px;" title="Refresh Storage">
+                <i class="bi bi-arrow-clockwise me-1"></i>Refresh
+              </button>
             </div>
             <div class="settings-storage-body glass-inset p-2 small text-secondary">
-              <span class="spinner-border spinner-border-sm me-1"></span>Checking Supabase free storage quota...
+              <span class="spinner-border spinner-border-sm me-1"></span>Checking storage...
             </div>
           </div>
 
+          <!-- Clean Complete Full Backup ZIP Card (Frontend + Backend + DB + Media) -->
           <div class="glass-card p-3 mb-3">
-            <div class="d-flex align-items-center justify-content-between gap-2 flex-wrap">
-              <div>
-                <div class="fw-bold small"><i class="bi bi-cloud-check-fill text-accent me-1"></i>Full Backup &amp; Recovery Center</div>
-                <div class="text-muted" style="font-size:11px;">Download ZIP (JSON + Excel + Photos + PDFs), Restore, or Google Sheet Sync</div>
-              </div>
-              <button type="button" class="btn btn-glass-emerald btn-sm px-3 py-2 open-backup-center-settings-btn">
-                <i class="bi bi-file-earmark-zip-fill me-1"></i>Open Backup Center
+            <div class="fw-bold small mb-1"><i class="bi bi-file-earmark-zip-fill text-accent me-1"></i>Full Backup &amp; Recovery (.ZIP)</div>
+            <div class="text-muted mb-2" style="font-size:11px;">
+              Complete Frontend + Backend code, all Database tables &amp; uploaded Images/PDFs in one ZIP.
+            </div>
+            <div id="settingsZipStatusBox" class="alert alert-info py-1 px-2 small rounded-3 d-none mb-2" style="font-size:11px;"></div>
+            <div class="d-flex flex-wrap gap-2">
+              <button type="button" class="btn btn-glass-emerald btn-sm flex-grow-1 py-2 quick-full-zip-settings-btn">
+                <i class="bi bi-download me-1"></i>Download Complete ZIP
+              </button>
+              <button type="button" class="btn btn-glass-soft btn-sm px-3 py-2 open-backup-center-settings-btn">
+                <i class="bi bi-arrow-counterclockwise me-1"></i>Restore / Sync
               </button>
             </div>
           </div>
 
+          <!-- Simplified Important PG & Password Settings -->
           <div class="glass-card p-3 mb-3">
-            <h6 class="fw-bold mb-2"><i class="bi bi-sliders text-accent me-1"></i>Important PG, AI &amp; Security Settings</h6>
+            <div class="fw-bold small mb-2"><i class="bi bi-sliders text-accent me-1"></i>PG &amp; Password Settings</div>
             <form class="settings-admin-form row g-2">
               <div class="col-12">
-                <label class="form-label small fw-bold mb-1">Hostel / PG Name</label>
+                <label class="form-label small fw-bold mb-1">PG Name</label>
                 <input type="text" name="pg_name" class="form-control form-control-sm glass-input" value="${window.AppUtils.escapeHtml(s.pg_name || "The Elite Stay PG")}" />
               </div>
               <div class="col-12 col-sm-6">
-                <label class="form-label small fw-bold mb-1">Admin WhatsApp &amp; OTP Number</label>
+                <label class="form-label small fw-bold mb-1">Admin WhatsApp No.</label>
                 <input type="text" name="owner_phone" class="form-control form-control-sm glass-input" value="${window.AppUtils.escapeHtml(s.owner_phone || "918006234586")}" />
               </div>
               <div class="col-12 col-sm-6">
-                <label class="form-label small fw-bold mb-1">Client WhatsApp Number</label>
-                <input type="text" name="client_phone" class="form-control form-control-sm glass-input" value="${window.AppUtils.escapeHtml(s.client_phone || "")}" placeholder="e.g. 9198XXXXXXXX" />
+                <label class="form-label small fw-bold mb-1">Client WhatsApp No.</label>
+                <input type="text" name="client_phone" class="form-control form-control-sm glass-input" value="${window.AppUtils.escapeHtml(s.client_phone || "")}" placeholder="9198XXXXXXXX" />
               </div>
-              <div class="col-12 col-sm-6">
-                <label class="form-label small fw-bold mb-1">WhatsApp Launch Mode</label>
+              <div class="col-12">
+                <label class="form-label small fw-bold mb-1">WhatsApp Mode</label>
                 <select name="whatsapp_mode" class="form-select form-select-sm glass-input">
-                  <option value="web" ${s.whatsapp_mode !== "desktop" ? "selected" : ""}>WhatsApp Web / Mobile App (wa.me)</option>
-                  <option value="desktop" ${s.whatsapp_mode === "desktop" ? "selected" : ""}>WhatsApp Desktop App</option>
+                  <option value="web" ${s.whatsapp_mode !== "desktop" ? "selected" : ""}>WhatsApp Web / Mobile (wa.me)</option>
+                  <option value="desktop" ${s.whatsapp_mode === "desktop" ? "selected" : ""}>WhatsApp Desktop</option>
                 </select>
-              </div>
-              <div class="col-12 col-sm-6">
-                <label class="form-label small fw-bold mb-1">AI Storage Delete Policy</label>
-                <select name="ai_storage_retention" class="form-select form-select-sm glass-input">
-                  <option value="immediate" ${s.ai_storage_retention !== "trash_7d" ? "selected" : ""}>Immediate Delete (Frees Space Instantly)</option>
-                  <option value="trash_7d" ${s.ai_storage_retention === "trash_7d" ? "selected" : ""}>Soft Trash (Keep in Trash until Purged)</option>
-                </select>
-              </div>
-              <div class="col-12 col-sm-6">
-                <label class="form-label small fw-bold mb-1">
-                  EliteMind AI Provider
-                  <span class="badge ${s.ai_configured ? "bg-success" : "bg-secondary"} ms-1" style="font-size:9px;">${s.ai_configured ? "Connected" : "Built-in DB"}</span>
-                </label>
-                <select name="ai_provider" class="form-select form-select-sm glass-input">
-                  <option value="auto" ${!s.ai_provider || s.ai_provider === "auto" ? "selected" : ""}>Auto Detect (Gemini / Groq / OpenAI)</option>
-                  <option value="gemini" ${s.ai_provider === "gemini" ? "selected" : ""}>Google Gemini (Free Tier)</option>
-                  <option value="groq" ${s.ai_provider === "groq" ? "selected" : ""}>Groq Cloud (Free Tier)</option>
-                  <option value="openai" ${s.ai_provider === "openai" ? "selected" : ""}>OpenAI</option>
-                  <option value="builtin" ${s.ai_provider === "builtin" ? "selected" : ""}>Built-in Analytics Only</option>
-                </select>
-              </div>
-              <div class="col-12 col-sm-6">
-                <label class="form-label small fw-bold mb-1">AI API Key (Optional Free Key)</label>
-                <input type="password" name="ai_api_key" class="form-control form-control-sm glass-input" placeholder="${s.ai_configured ? "Saved securely (leave blank to keep)" : "Paste Gemini AIza... or Groq gsk_... key"}" />
               </div>
               <div class="col-12 col-sm-6">
                 <label class="form-label small fw-bold mb-1">New Admin Password</label>
@@ -425,7 +422,7 @@ window.AppMain = {
               </div>
               <div class="col-12 mt-2">
                 <button type="submit" class="btn btn-glass-emerald w-100 py-2">
-                  <i class="bi bi-check2-circle me-1"></i>Save Important Settings
+                  <i class="bi bi-check2-circle me-1"></i>Save Settings
                 </button>
               </div>
             </form>
@@ -437,11 +434,11 @@ window.AppMain = {
       <div class="glass-card p-3">
         <div class="d-flex align-items-center justify-content-between gap-2">
           <div>
-            <div class="fw-bold small">Security Lock</div>
-            <div class="text-muted" style="font-size:11px;">Lock the portal anytime or automatically after 15 mins</div>
+            <div class="fw-bold small">Lock Portal</div>
+            <div class="text-muted" style="font-size:11px;">Lock access anytime</div>
           </div>
           <button type="button" class="btn btn-glass-dark btn-sm px-3 py-2 trigger-lock-btn">
-            <i class="bi bi-lock-fill me-1"></i>Lock Now
+            <i class="bi bi-lock-fill me-1"></i>Lock
           </button>
         </div>
       </div>
@@ -455,18 +452,16 @@ window.AppMain = {
         rootEl.querySelectorAll("[data-theme-pick]").forEach((b) => {
           b.classList.toggle("active", b.dataset.themePick === btn.dataset.themePick);
         });
-        window.AppNotifications.showToast("Theme Updated", `Applied ${btn.querySelector(".fw-bold")?.textContent || "new"} theme.`, "success");
+        window.AppNotifications.showToast("Theme Updated", "Theme applied.", "success");
       });
     });
 
-    rootEl.querySelectorAll(".click-sound-switch").forEach((sw) => {
-      sw.addEventListener("change", () => {
-        window.AppPreferences.setSoundEnabled(sw.checked);
-        window.AppNotifications.showToast(
-          sw.checked ? "Click Sound ON" : "Click Sound OFF",
-          sw.checked ? "Button tap sound enabled." : "Button tap sound muted.",
-          "dark"
-        );
+    rootEl.querySelectorAll(".quick-full-zip-settings-btn").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        btn.disabled = true;
+        const stBox = rootEl.querySelector("#settingsZipStatusBox");
+        await window.AppBackupCenter.downloadFullZip(stBox);
+        btn.disabled = false;
       });
     });
 
@@ -485,7 +480,7 @@ window.AppMain = {
     const renderStorageBox = async () => {
       const box = rootEl.querySelector(".settings-storage-body");
       if (!box || window.AppState.role !== "admin") return;
-      box.innerHTML = `<span class="spinner-border spinner-border-sm me-1"></span>Checking live Supabase free storage...`;
+      box.innerHTML = `<span class="spinner-border spinner-border-sm me-1"></span>Checking Supabase storage...`;
       try {
         const res = await window.apiFetch("/api/storage");
         const fs = res.storageStats?.fileStorage;
@@ -502,21 +497,25 @@ window.AppMain = {
         box.innerHTML = `
           <div class="mb-2">
             <div class="d-flex justify-content-between align-items-center mb-1">
-              <span class="fw-bold text-dark" style="font-size:11px;">File Storage (Free Plan: 1,024 MB / 1 GB)</span>
-              <span class="mono-num fw-bold text-accent" style="font-size:11px;">${fs.freeMb} MB Free Bacha Hai</span>
+              <span class="fw-bold text-dark" style="font-size:11px;">File Storage (1,024 MB Free)</span>
+              <span class="mono-num fw-bold text-accent" style="font-size:11px;">${fs.freeMb} MB Free</span>
             </div>
-            <div class="progress rounded-pill mb-1" style="height:8px;background:rgba(15,23,42,0.08);">
+            <div class="progress rounded-pill mb-2" style="height:8px;background:rgba(15,23,42,0.08);">
               <div class="progress-bar ${fileBarColor}" style="width:${Math.max(2, fs.usedPercent)}%"></div>
             </div>
-            <div class="text-muted" style="font-size:10px;">
-              Used: <strong>${fs.usedMb} MB</strong> (${fs.usedPercent}%) • Files: <strong>${fs.totalFiles}</strong> • Remaining: <strong>${fs.freeMb} MB</strong>
+            <div class="d-flex flex-wrap gap-1 mb-1">
+              <span class="pill-badge pill-emerald" style="font-size:10px;padding:2px 8px;">Used: ${fs.usedMb} MB (${fs.usedPercent}%)</span>
+              <span class="pill-badge pill-indigo" style="font-size:10px;padding:2px 8px;">Free: ${fs.freeMb} MB</span>
+              <span class="pill-badge pill-amber" style="font-size:10px;padding:2px 8px;">Images: ${fs.imageCount ?? 0}</span>
+              <span class="pill-badge pill-rose" style="font-size:10px;padding:2px 8px;">PDFs: ${fs.pdfCount ?? 0}</span>
+              <span class="pill-badge pill-indigo" style="font-size:10px;padding:2px 8px;">Total Files: ${fs.totalFiles}</span>
             </div>
             ${folderHtml ? `<div class="d-flex flex-wrap gap-1 mt-1">${folderHtml}</div>` : ""}
           </div>
           <div class="pt-2 border-top border-secondary-subtle">
             <div class="d-flex justify-content-between align-items-center mb-1">
-              <span class="fw-bold text-dark" style="font-size:11px;">Postgres Database (Free Plan: 500 MB)</span>
-              <span class="mono-num fw-bold text-primary" style="font-size:11px;">${db.freeMb} MB Free Bacha Hai</span>
+              <span class="fw-bold text-dark" style="font-size:11px;">Postgres Database (500 MB Free)</span>
+              <span class="mono-num fw-bold text-primary" style="font-size:11px;">${db.freeMb} MB Free</span>
             </div>
             <div class="progress rounded-pill mb-1" style="height:8px;background:rgba(15,23,42,0.08);">
               <div class="progress-bar ${dbBarColor}" style="width:${Math.max(2, db.usedPercent)}%"></div>
@@ -536,13 +535,6 @@ window.AppMain = {
       rootEl.querySelectorAll(".refresh-storage-settings-btn").forEach((b) => {
         b.addEventListener("click", () => renderStorageBox());
       });
-      rootEl.querySelectorAll(".open-ai-files-from-settings-btn").forEach((b) => {
-        b.addEventListener("click", async () => {
-          this.switchTab("ai");
-          await window.AppAiChat?.refreshLiveData?.(true);
-          window.AppAiChat?.openStorageReportsModal?.();
-        });
-      });
     }
 
     rootEl.querySelectorAll(".settings-admin-form").forEach((form) => {
@@ -557,16 +549,13 @@ window.AppMain = {
               owner_phone: String(fd.get("owner_phone") || "").trim(),
               client_phone: String(fd.get("client_phone") || "").trim(),
               whatsapp_mode: String(fd.get("whatsapp_mode") || "web"),
-              ai_storage_retention: String(fd.get("ai_storage_retention") || "immediate"),
-              ai_provider: String(fd.get("ai_provider") || "auto"),
-              ai_api_key: String(fd.get("ai_api_key") || "").trim() || undefined,
               new_admin_password: String(fd.get("new_admin_password") || "").trim() || undefined,
               new_client_password: String(fd.get("new_client_password") || "").trim() || undefined,
             }),
           });
           window.AppState.settings = res.settings;
           document.getElementById("headerPgName").textContent = res.settings.pg_name;
-          window.AppNotifications.showToast("Settings Saved!", "Configuration & AI settings updated in Supabase.", "success");
+          window.AppNotifications.showToast("Settings Saved!", "Settings updated in Supabase.", "success");
           if (isModal) window.AppModal.close();
           else this.renderMoreTab();
         } catch (err) {
@@ -581,8 +570,8 @@ window.AppMain = {
       <div class="p-3 p-sm-4">
         <div class="d-flex align-items-center justify-content-between mb-3">
           <div>
-            <h5 class="fw-bold mb-0"><i class="bi bi-gear-fill text-accent me-2"></i>Portal Settings</h5>
-            <div class="small text-secondary">Themes, Sound Effects &amp; Configuration</div>
+            <h5 class="fw-bold mb-0"><i class="bi bi-gear-fill text-accent me-2"></i>Settings</h5>
+            <div class="small text-secondary">Theme, Storage &amp; Backup</div>
           </div>
           <button type="button" class="btn btn-glass-soft btn-sm px-2" data-close-modal="1">
             <i class="bi bi-x-lg"></i>
@@ -892,25 +881,6 @@ window.AppMain = {
             <span>Rooms: ${bedSum.totalRooms}</span>
             <span>Occupied: ${bedSum.occupiedBeds}/${bedSum.totalBeds}</span>
             <span>Empty: ${bedSum.emptyBeds}</span>
-          </div>
-        </div>
-
-        <!-- 4. EliteMind AI Assistant -->
-        <div class="glass-card glass-card-hover p-3 h-100 d-flex flex-column justify-content-between" style="cursor:pointer;" data-more-tab="ai">
-          <div>
-            <div class="d-flex align-items-start justify-content-between mb-2">
-              <div class="glass-inset d-flex align-items-center justify-content-center" style="width:44px;height:44px;border-radius:14px;">
-                <i class="bi bi-stars fs-5 text-accent"></i>
-              </div>
-              <span class="pill-badge pill-emerald">AI Live</span>
-            </div>
-            <h5 class="fw-bold mb-1">EliteMind AI</h5>
-            <p class="small text-secondary mb-2">
-              Ask PG data questions, forecasts &amp; generate PDF or chart reports.
-            </p>
-          </div>
-          <div class="d-flex align-items-center gap-3 small fw-bold text-accent pt-2 border-top border-secondary-subtle">
-            <span>Open AI Chat</span>
           </div>
         </div>
       </div>

@@ -128,32 +128,15 @@ window.AppState = {
  * Appearance Themes ("emerald" | "blue" | "bw") + Click Sound Toggle (Web Audio API)
  */
 window.AppPreferences = {
-  audioCtx: null,
   theme: "emerald",
-  soundEnabled: false,
 
   init() {
     try {
       const savedTheme = localStorage.getItem("elite_mgmt_theme") || "emerald";
-      const savedSound = localStorage.getItem("elite_mgmt_sound") === "true";
       this.setTheme(savedTheme, false);
-      this.soundEnabled = savedSound;
     } catch {
       this.setTheme("emerald", false);
     }
-
-    // Play a soft tactile click sound whenever user taps interactive controls (when ON)
-    document.addEventListener(
-      "pointerdown",
-      (e) => {
-        if (!this.soundEnabled) return;
-        const interactive = e.target.closest(
-          "button, a, select, .dock-btn, .view-mode-btn, [data-profile-card], .theme-option-btn"
-        );
-        if (interactive) this.playClickSound();
-      },
-      { passive: true }
-    );
   },
 
   setTheme(themeName, persist = true) {
@@ -196,48 +179,6 @@ window.AppPreferences = {
       );
     }
   },
-
-  setSoundEnabled(enabled) {
-    this.soundEnabled = Boolean(enabled);
-    try {
-      localStorage.setItem("elite_mgmt_sound", String(this.soundEnabled));
-    } catch {
-      // ignore
-    }
-    if (this.soundEnabled) {
-      this.playClickSound();
-    }
-  },
-
-  playClickSound() {
-    try {
-      const AudioContextClass = window.AudioContext || window.webkitAudioContext;
-      if (!AudioContextClass) return;
-      if (!this.audioCtx) {
-        this.audioCtx = new AudioContextClass();
-      }
-      if (this.audioCtx.state === "suspended") {
-        this.audioCtx.resume();
-      }
-      const now = this.audioCtx.currentTime;
-      const osc = this.audioCtx.createOscillator();
-      const gain = this.audioCtx.createGain();
-
-      osc.type = "sine";
-      osc.frequency.setValueAtTime(680, now);
-      osc.frequency.exponentialRampToValueAtTime(240, now + 0.045);
-
-      gain.gain.setValueAtTime(0.08, now);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.05);
-
-      osc.connect(gain);
-      gain.connect(this.audioCtx.destination);
-      osc.start(now);
-      osc.stop(now + 0.055);
-    } catch {
-      // ignore audio context errors
-    }
-  },
 };
 
 /**
@@ -264,7 +205,7 @@ window.apiFetch = async function apiFetch(url, options = {}) {
 
   if (res.status === 401 && !url.includes("/api/auth/")) {
     if (window.AppAuth) {
-      window.AppAuth.forceLock("15-minute security session expired. Please enter your password.");
+      window.AppAuth.forceLock("");
     }
     throw new Error("Session locked. Please log in again.");
   }

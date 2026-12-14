@@ -161,36 +161,10 @@ window.AppExport = {
   },
 
   /**
-   * Auto-uploads Monthly Complete PDF Snapshot to Supabase Storage after any add/edit/delete!
+   * Generated report PDFs download directly to the user's device only (never auto-saved into Supabase Storage).
    */
-  async syncMonthlyPdfBackup(month, profiles, pgName, triggerEvent = "auto_sync") {
-    if (window.AppState.role !== "admin") return null;
-    try {
-      const { doc, totalRent } = this.buildMonthlyMasterPdf(month, profiles, pgName);
-      const dataUri = doc.output("datauristring");
-
-      const res = await window.apiFetch("/api/backups", {
-        method: "POST",
-        body: JSON.stringify({
-          billingMonth: month,
-          recordCount: profiles.length,
-          totalMonthlyRent: totalRent,
-          triggerEvent,
-          base64Pdf: dataUri,
-        }),
-      });
-
-      if (res?.backup) {
-        window.AppState.backups = [
-          res.backup,
-          ...(window.AppState.backups || []).filter((b) => b.id !== res.backup.id),
-        ];
-      }
-      return res.backup;
-    } catch (err) {
-      console.warn("Auto PDF backup skipped:", err.message);
-      return null;
-    }
+  async syncMonthlyPdfBackup() {
+    return null;
   },
 
   /**
@@ -1066,64 +1040,10 @@ window.AppExport = {
   },
 
   /**
-   * Auto-saves BOTH Normal Report PDF AND Column-Wise Excel Sheet PDF into Supabase Storage
-   * so Admin always has dual cloud PDF recovery snapshots (Excel format + Normal format).
+   * Generated Expense PDFs download locally only (never auto-uploaded into Supabase Storage).
    */
-  async syncMonthlyExpensePdfBackup(month, allMonthExpenses, pgName, triggerEvent = "auto_sync") {
-    if (window.AppState.role !== "admin") return null;
-    try {
-      const mLabel = `${window.AppUtils.getMonthLabel(month)} (Full Month)`;
-      const { doc: normalDoc, totalAmount } = this.buildExpenseReportPdf(allMonthExpenses, {
-        month,
-        pgName,
-        periodLabel: mLabel,
-      });
-      const { doc: excelDoc } = this.buildExpenseExcelPdf(allMonthExpenses, {
-        month,
-        pgName,
-        periodLabel: mLabel,
-      });
-
-      const [resNormal, resExcel] = await Promise.all([
-        window.apiFetch("/api/backups", {
-          method: "POST",
-          body: JSON.stringify({
-            module: "expenses",
-            reportType: "normal",
-            billingMonth: month,
-            recordCount: allMonthExpenses.length,
-            totalMonthlyRent: totalAmount,
-            triggerEvent: `${triggerEvent}_normal`,
-            base64Pdf: normalDoc.output("datauristring"),
-          }),
-        }),
-        window.apiFetch("/api/backups", {
-          method: "POST",
-          body: JSON.stringify({
-            module: "expenses",
-            reportType: "excel",
-            billingMonth: month,
-            recordCount: allMonthExpenses.length,
-            totalMonthlyRent: totalAmount,
-            triggerEvent: `${triggerEvent}_excel`,
-            base64Pdf: excelDoc.output("datauristring"),
-          }),
-        }),
-      ]);
-
-      const added = [resExcel?.backup, resNormal?.backup].filter(Boolean);
-      if (added.length > 0) {
-        const addedIds = new Set(added.map((x) => x.id));
-        window.AppState.backups = [
-          ...added,
-          ...(window.AppState.backups || []).filter((b) => !addedIds.has(b.id)),
-        ];
-      }
-      return resNormal?.backup || resExcel?.backup || null;
-    } catch (err) {
-      console.warn("Expense PDF backup skipped:", err.message);
-      return null;
-    }
+  async syncMonthlyExpensePdfBackup() {
+    return null;
   },
 
   /**
@@ -1939,61 +1859,8 @@ window.AppExport = {
     window.AppNotifications.showToast("Excel Sheet PDF Saved", "Column-wise Payment Excel PDF downloaded.", "success");
   },
 
-  async syncMonthlyPaymentPdfBackup(month, allMonthPayments, pgName, triggerEvent = "auto_sync") {
-    if (window.AppState.role !== "admin") return null;
-    try {
-      const mLabel = `${window.AppUtils.getMonthLabel(month)} (Full Month)`;
-      const { doc: normalDoc, totalCollected } = this.buildPaymentReportPdf(allMonthPayments, {
-        month,
-        pgName,
-        periodLabel: mLabel,
-      });
-      const { doc: excelDoc } = this.buildPaymentExcelPdf(allMonthPayments, {
-        month,
-        pgName,
-        periodLabel: mLabel,
-      });
-
-      const [resNormal, resExcel] = await Promise.all([
-        window.apiFetch("/api/backups", {
-          method: "POST",
-          body: JSON.stringify({
-            module: "payments",
-            reportType: "normal",
-            billingMonth: month,
-            recordCount: allMonthPayments.length,
-            totalMonthlyRent: totalCollected,
-            triggerEvent: `${triggerEvent}_normal`,
-            base64Pdf: normalDoc.output("datauristring"),
-          }),
-        }),
-        window.apiFetch("/api/backups", {
-          method: "POST",
-          body: JSON.stringify({
-            module: "payments",
-            reportType: "excel",
-            billingMonth: month,
-            recordCount: allMonthPayments.length,
-            totalMonthlyRent: totalCollected,
-            triggerEvent: `${triggerEvent}_excel`,
-            base64Pdf: excelDoc.output("datauristring"),
-          }),
-        }),
-      ]);
-
-      const added = [resExcel?.backup, resNormal?.backup].filter(Boolean);
-      if (added.length > 0) {
-        const addedIds = new Set(added.map((x) => x.id));
-        window.AppState.backups = [
-          ...added,
-          ...(window.AppState.backups || []).filter((b) => !addedIds.has(b.id)),
-        ];
-      }
-      return resNormal?.backup || resExcel?.backup || null;
-    } catch (err) {
-      console.warn("Payment PDF backup skipped:", err.message);
-      return null;
-    }
+  async syncMonthlyPaymentPdfBackup() {
+    return null;
   },
 
   downloadPaymentReportImage(entries, meta = {}) {

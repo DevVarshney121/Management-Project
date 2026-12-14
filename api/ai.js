@@ -78,7 +78,7 @@ module.exports = async function handler(req, res) {
       const { supabase, userId } = await signInStatelessAdmin();
       const snap = await buildPgBusinessSnapshot(supabase, userId, month, session.role);
       const { _secretKey, ...safeProvider } = snap.providerStatus || {};
-      const verified = answerFromVerifiedData(message, snap, session.role);
+      const verified = answerFromVerifiedData(message, snap, session.role, history);
 
       let mode = "builtin_verified";
       let providerStatus = "not_configured";
