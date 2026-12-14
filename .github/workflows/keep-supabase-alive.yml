@@ -2,8 +2,8 @@ name: Keep Supabase Database Alive
 
 on:
   schedule:
-    # Runs every 3 days so Supabase stays active
-    - cron: "30 8 */3 * *"
+    # Runs daily at 08:30 UTC so Supabase Free Tier DB & Storage never go to sleep (7-day inactivity guard)
+    - cron: "30 8 * * *"
   workflow_dispatch:
 
 jobs:
@@ -11,11 +11,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Ping Management Project health endpoint
+        env:
+          APP_URL: ${{ vars.APP_URL }}
         run: |
-          TARGET_URL="${{ vars.APP_URL }}/api/health"
-          if [ -n "${{ vars.APP_URL }}" ]; then
-            echo "Pinging $TARGET_URL"
-            curl --fail --show-error --silent "$TARGET_URL"
-          else
-            echo "Set repository variable APP_URL after deploying to Vercel."
-          fi
+          BASE_URL="${APP_URL:-https://management-project-gold.vercel.app}"
+          TARGET_URL="${BASE_URL%/}/api/health"
+          echo "Pinging $TARGET_URL"
+          curl --fail --show-error --silent "$TARGET_URL"

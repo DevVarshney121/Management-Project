@@ -202,22 +202,21 @@ module.exports = async function handler(req, res) {
       });
     }
 
-    // All remaining endpoints require Admin role
-    const session = requireAuth(req, res, { adminOnly: true });
-    if (!session) return;
-
-    const { supabase, userId } = await signInStatelessAdmin();
-
-    const getSettingsRetention = async () => {
-      const { data } = await supabase
-        .from("mgmt_settings")
-        .select("ai_storage_retention")
-        .eq("owner_id", userId)
-        .maybeSingle();
-      return data?.ai_storage_retention === "trash_7d" ? "trash_7d" : "immediate";
-    };
-
+    // Storage GET stats readable by both Admin and Client (read-only); mutations below require Admin
     if (req.method === "GET") {
+      const session = requireAuth(req, res);
+      if (!session) return;
+
+      const { supabase, userId } = await signInStatelessAdmin();
+      const getSettingsRetention = async () => {
+        const { data } = await supabase
+          .from("mgmt_settings")
+          .select("ai_storage_retention")
+          .eq("owner_id", userId)
+          .maybeSingle();
+        return data?.ai_storage_retention === "trash_7d" ? "trash_7d" : "immediate";
+      };
+
       const [stats, filesRes, retentionPolicy] = await Promise.all([
         fetchStorageStatsSafe(supabase, userId),
         supabase
@@ -246,6 +245,21 @@ module.exports = async function handler(req, res) {
         aiFiles,
       });
     }
+
+    // All remaining endpoints (POST / PATCH / DELETE) require Admin role
+    const session = requireAuth(req, res, { adminOnly: true });
+    if (!session) return;
+
+    const { supabase, userId } = await signInStatelessAdmin();
+
+    const getSettingsRetention = async () => {
+      const { data } = await supabase
+        .from("mgmt_settings")
+        .select("ai_storage_retention")
+        .eq("owner_id", userId)
+        .maybeSingle();
+      return data?.ai_storage_retention === "trash_7d" ? "trash_7d" : "immediate";
+    };
 
     if (req.method === "POST") {
       const body = await readJsonBody(req);

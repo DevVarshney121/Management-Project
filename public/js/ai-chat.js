@@ -87,11 +87,10 @@ window.AppAiChat = {
     { adminOnly: true, label: "Supabase free storage remaining MB", text: "Supabase me kitna free storage aur database space bacha hai?" },
   ],
 
-  getShuffledQuestions(isAdmin, forceReshuffle = false) {
+  getShuffledQuestions(forceReshuffle = false) {
     const dyn = Array.isArray(this.snapshot?.dynamicQuestions) ? this.snapshot.dynamicQuestions : [];
     const seen = new Set();
     const combined = [...dyn, ...this.SLIDER_QUESTIONS].filter((q) => {
-      if (!isAdmin && q.adminOnly) return false;
       const k = String(q.text || "").toLowerCase();
       if (seen.has(k)) return false;
       seen.add(k);
@@ -147,7 +146,7 @@ window.AppAiChat = {
       const [aiRes, chatsRes, stRes] = await Promise.all([
         window.apiFetch(`/api/ai?month=${encodeURIComponent(month)}`),
         window.apiFetch("/api/ai?action=chats").catch(() => ({ chats: [] })),
-        isAdmin ? window.apiFetch("/api/storage").catch(() => null) : Promise.resolve(null),
+        window.apiFetch("/api/storage").catch(() => null),
       ]);
       this.snapshot = aiRes?.snapshot || null;
       if (Array.isArray(chatsRes?.chats)) {
@@ -156,7 +155,7 @@ window.AppAiChat = {
       if (stRes?.ok) {
         this.storageData = stRes;
       }
-      this.getShuffledQuestions(isAdmin, true);
+      this.getShuffledQuestions(true);
       if (!silent) {
         window.AppNotifications.showToast("Synced", "Latest PG database & chat history loaded.", "success");
       }
@@ -188,7 +187,7 @@ window.AppAiChat = {
     const isAdmin = window.AppState.role === "admin";
     const prov = this.snapshot?.providerStatus || window.AppState.settings?.ai_provider_status || {};
     const grouped = this.groupChatsByDay(this.chats);
-    const questions = this.getShuffledQuestions(isAdmin, false);
+    const questions = this.getShuffledQuestions(false);
     const bottomTrackItems = [...questions, ...questions];
     // Reverse half offset on top slider so top & bottom show different random questions simultaneously
     const mid = Math.floor(questions.length / 2);
@@ -274,13 +273,9 @@ window.AppAiChat = {
               <button type="button" id="aiToggleTopQsBtn" class="btn btn-glass-soft btn-sm px-2 py-1" style="font-size:10.5px;" title="Hide or Show Top Questions Bar">
                 <i class="bi ${this.showTopQuestions ? "bi-eye-slash" : "bi-eye"} me-1"></i>${this.showTopQuestions ? "Hide Qs" : "Show Qs"}
               </button>
-              ${
-                isAdmin
-                  ? `<button type="button" id="aiTopFilesBtn" class="btn btn-glass-soft btn-sm px-2 py-1" style="font-size:10.5px;" title="Supabase Free Storage &amp; PDF/PNG Export">
-                      <i class="bi bi-hdd-stack text-accent me-1"></i>Storage / PDF
-                    </button>`
-                  : ""
-              }
+              <button type="button" id="aiTopFilesBtn" class="btn btn-glass-soft btn-sm px-2 py-1" style="font-size:10.5px;" title="Supabase Free Storage &amp; PDF/PNG Export">
+                <i class="bi bi-hdd-stack text-accent me-1"></i>Storage / PDF
+              </button>
               <button type="button" id="aiClearMenuBtn" class="btn btn-glass-soft btn-sm px-2 py-1" style="font-size:10.5px;" title="Clear Messages or Chats">
                 <i class="bi bi-eraser me-1"></i>Clear
               </button>
@@ -574,7 +569,7 @@ window.AppAiChat = {
       this.renderDomOnly();
     });
     document.getElementById("aiShuffleQsBtn")?.addEventListener("click", () => {
-      this.getShuffledQuestions(window.AppState.role === "admin", true);
+      this.getShuffledQuestions(true);
       this.renderDomOnly();
     });
     document.querySelectorAll("[data-out-fmt]").forEach((btn) => {
@@ -691,8 +686,7 @@ window.AppAiChat = {
   },
 
   openStorageReportsModal() {
-    if (window.AppState.role !== "admin") return;
-
+    const isAdmin = window.AppState.role === "admin";
     const buildBody = () => {
       const fs = this.storageData?.storageStats?.fileStorage;
       const db = this.storageData?.storageStats?.databaseStorage;
@@ -753,7 +747,7 @@ window.AppAiChat = {
               </button>
             </div>
             ${
-              this.storageTab === "trash" && trashedFiles.length > 0
+              isAdmin && this.storageTab === "trash" && trashedFiles.length > 0
                 ? `<button type="button" id="aiEmptyTrashBtn" class="btn btn-glass-soft text-danger btn-sm py-1 px-2" style="font-size:11px;">
                     <i class="bi bi-trash3-fill me-1"></i>Empty Trash Forever
                   </button>`
@@ -764,7 +758,7 @@ window.AppAiChat = {
           <div style="max-height:260px;overflow-y:auto;">
             ${
               visibleFiles.length === 0
-                ? `<div class="glass-inset p-3 text-center small text-muted">${this.storageTab === "trash" ? "Trash is empty." : "No AI-generated files yet."}</div>`
+                ? `<div class="glass-inset p-3 text-center small text-muted">${this.storageTab === "trash" ? "Trash is empty." : "No saved files."}</div>`
                 : visibleFiles
                     .map(
                       (f) => `
@@ -783,9 +777,11 @@ window.AppAiChat = {
                         f.status === "active"
                           ? `<a href="${window.AppUtils.escapeHtml(f.view_url)}" target="_blank" class="btn btn-glass-soft btn-sm py-0 px-2" style="font-size:11px;">View</a>
                              <a href="${window.AppUtils.escapeHtml(f.download_url)}" class="btn btn-glass-soft btn-sm py-0 px-2 text-accent fw-bold" style="font-size:11px;">Download</a>
-                             <button type="button" class="btn btn-glass-soft btn-sm py-0 px-2 text-danger ai-file-del-btn" data-id="${f.id}" style="font-size:11px;"><i class="bi bi-trash3-fill"></i></button>`
-                          : `<button type="button" class="btn btn-glass-emerald btn-sm py-0 px-2 ai-file-restore-btn" data-id="${f.id}" style="font-size:11px;">Restore</button>
-                             <button type="button" class="btn btn-glass-soft text-danger btn-sm py-0 px-2 ai-file-purge-btn" data-id="${f.id}" style="font-size:11px;">Delete Forever</button>`
+                             ${isAdmin ? `<button type="button" class="btn btn-glass-soft btn-sm py-0 px-2 text-danger ai-file-del-btn" data-id="${f.id}" style="font-size:11px;"><i class="bi bi-trash3-fill"></i></button>` : ""}`
+                          : isAdmin
+                            ? `<button type="button" class="btn btn-glass-emerald btn-sm py-0 px-2 ai-file-restore-btn" data-id="${f.id}" style="font-size:11px;">Restore</button>
+                               <button type="button" class="btn btn-glass-soft text-danger btn-sm py-0 px-2 ai-file-purge-btn" data-id="${f.id}" style="font-size:11px;">Delete Forever</button>`
+                            : ""
                       }
                     </div>
                   </div>
@@ -942,7 +938,7 @@ window.AppAiChat = {
   },
 
   async generateAnswerTextPdfOrExecutive(msg) {
-    if (!msg?.text && window.AppState.role === "admin") {
+    if (!msg?.text) {
       return this.generateAndSavePdf();
     }
     try {
@@ -973,7 +969,7 @@ window.AppAiChat = {
   },
 
   async generateAnswerPng(msg) {
-    if (!msg?.reportSpec && window.AppState.role === "admin") {
+    if (!msg?.reportSpec) {
       return this.generateAndSaveChartPng();
     }
     try {
@@ -1113,7 +1109,6 @@ window.AppAiChat = {
   },
 
   async generateAndSavePdf() {
-    if (window.AppState.role !== "admin") return;
     const btn = document.getElementById("aiGenPdfBtn");
     if (btn) { btn.disabled = true; btn.innerHTML = `<span class="spinner-border spinner-border-sm me-1"></span>Generating...`; }
     try {
@@ -1192,7 +1187,6 @@ window.AppAiChat = {
   },
 
   async generateAndSaveChartPng() {
-    if (window.AppState.role !== "admin") return;
     const btn = document.getElementById("aiGenPngBtn");
     if (btn) { btn.disabled = true; btn.innerHTML = `<span class="spinner-border spinner-border-sm me-1"></span>Rendering...`; }
     try {
