@@ -837,6 +837,10 @@ body {
     gap: 12px;
   }
 
+  .app-shell:not(.phone-preview) .exp-week-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
   .app-shell:not(.phone-preview) .exp-cards-grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
@@ -888,6 +892,22 @@ body {
   .app-shell:not(.phone-preview) .exp-cards-grid {
     grid-template-columns: repeat(5, minmax(0, 1fr));
   }
+
+  .app-shell:not(.phone-preview) .exp-insights-grid {
+    grid-template-columns: 1.35fr 1fr;
+  }
+}
+
+.exp-week-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.exp-insights-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
 }
 
 .pill-badge {

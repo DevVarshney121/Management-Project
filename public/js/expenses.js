@@ -351,15 +351,13 @@ window.AppExpenses = {
               <span class="fw-bold small"><i class="bi bi-calendar2-week-fill text-accent me-1"></i>Weekly &amp; Monthly Summary (${window.AppUtils.escapeHtml(monthLabel)})</span>
               <span class="pill-badge pill-emerald" style="font-size:11px;">Month Total: <strong class="mono-num ms-1">${window.AppUtils.formatCurrency(monthTotal)}</strong></span>
             </div>
-            <div class="row g-2">
+            <div class="exp-week-grid">
               ${wkTotals
                 .map(
                   (wt) => `
-                <div class="col-6 col-sm-3">
-                  <div class="glass-inset px-2 py-2 d-flex align-items-center justify-content-between">
-                    <span class="small fw-semibold text-secondary">Week ${wt.w}</span>
-                    <strong class="mono-num text-accent small">${window.AppUtils.formatCurrency(wt.amt)}</strong>
-                  </div>
+                <div class="glass-inset px-2 py-2 d-flex align-items-center justify-content-between gap-1 flex-wrap" style="min-width:0;">
+                  <span class="small fw-semibold text-secondary text-nowrap">Week ${wt.w}</span>
+                  <strong class="mono-num text-accent small text-nowrap">${window.AppUtils.formatCurrency(wt.amt)}</strong>
                 </div>
               `
                 )
@@ -712,12 +710,12 @@ window.AppExpenses = {
         </div>
 
         <!-- B. Clean Category Breakdown & Submitted By -->
-        <div class="row g-2 mb-2">
-          <div class="col-12 col-lg-7">
+        <div class="exp-insights-grid mb-2">
+          <div>
             <div class="glass-inset p-3 h-100">
-              <div class="d-flex align-items-center justify-content-between mb-2">
+              <div class="d-flex align-items-center justify-content-between gap-2 mb-2">
                 <span class="fw-bold small"><i class="bi bi-tags-fill text-accent me-1"></i>Category-wise Total</span>
-                <span class="text-muted" style="font-size:10px;">${catSorted.length} Categories</span>
+                <span class="text-muted text-nowrap" style="font-size:10px;">${catSorted.length} Categories</span>
               </div>
               ${
                 catSorted.length === 0
@@ -727,9 +725,9 @@ window.AppExpenses = {
                         const pct = totalSpend > 0 ? Math.max(2, Math.round((amt / totalSpend) * 100)) : 0;
                         return `
                           <div class="mb-2">
-                            <div class="d-flex justify-content-between align-items-center" style="font-size:12px;">
+                            <div class="d-flex justify-content-between align-items-center gap-2 flex-wrap" style="font-size:12px;">
                               <span class="fw-semibold">${window.AppUtils.escapeHtml(cat)}</span>
-                              <span class="mono-num"><strong>${window.AppUtils.formatCurrency(amt)}</strong> <span class="text-muted">(${pct}%)</span></span>
+                              <span class="mono-num text-nowrap"><strong>${window.AppUtils.formatCurrency(amt)}</strong> <span class="text-muted">(${pct}%)</span></span>
                             </div>
                             <div class="progress rounded-pill mt-1" style="height:5px;background:rgba(15,23,42,0.08);">
                               <div class="progress-bar bg-success" style="width:${pct}%"></div>
@@ -742,11 +740,11 @@ window.AppExpenses = {
             </div>
           </div>
 
-          <div class="col-12 col-lg-5">
+          <div>
             <div class="glass-inset p-3 h-100">
-              <div class="d-flex align-items-center justify-content-between mb-2">
+              <div class="d-flex align-items-center justify-content-between gap-2 mb-2">
                 <span class="fw-bold small"><i class="bi bi-people-fill text-primary me-1"></i>Submitted By</span>
-                <span class="text-muted" style="font-size:10px;">${subSorted.length} ${subSorted.length === 1 ? "Member" : "Members"}</span>
+                <span class="text-muted text-nowrap" style="font-size:10px;">${subSorted.length} ${subSorted.length === 1 ? "Member" : "Members"}</span>
               </div>
               ${
                 subSorted.length === 0
@@ -757,9 +755,9 @@ window.AppExpenses = {
                         const cnt = filtered.filter((e) => (e.submitted_by || "Staff") === who && Number(e.total_amount || 0) > 0).length;
                         return `
                           <div class="mb-2">
-                            <div class="d-flex justify-content-between align-items-center" style="font-size:12px;">
+                            <div class="d-flex justify-content-between align-items-center gap-2 flex-wrap" style="font-size:12px;">
                               <span class="fw-bold">${window.AppUtils.escapeHtml(who)} <span class="text-muted fw-normal">(${cnt})</span></span>
-                              <span class="mono-num text-primary fw-bold">${window.AppUtils.formatCurrency(amt)} (${pct}%)</span>
+                              <span class="mono-num text-primary fw-bold text-nowrap">${window.AppUtils.formatCurrency(amt)} (${pct}%)</span>
                             </div>
                             <div class="progress rounded-pill mt-1" style="height:5px;background:rgba(15,23,42,0.08);">
                               <div class="progress-bar bg-primary" style="width:${pct}%"></div>
