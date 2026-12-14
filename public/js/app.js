@@ -405,9 +405,13 @@ window.AppMain = {
               </div>
               <div class="col-12 col-sm-6">
                 <label class="form-label small fw-bold mb-1">Client WhatsApp No.</label>
-                <input type="text" name="client_phone" class="form-control form-control-sm glass-input" value="${window.AppUtils.escapeHtml(s.client_phone || "")}" placeholder="9198XXXXXXXX" />
+                <input type="text" name="client_phone" class="form-control form-control-sm glass-input" value="${window.AppUtils.escapeHtml(s.client_phone || "919319800234")}" placeholder="919319800234" />
               </div>
-              <div class="col-12">
+              <div class="col-12 col-sm-6">
+                <label class="form-label small fw-bold mb-1">Notification Gmail</label>
+                <input type="email" name="mail_from_email" class="form-control form-control-sm glass-input" value="${window.AppUtils.escapeHtml(s.mail_from_email || "theelitestaypghostel@gmail.com")}" placeholder="theelitestaypghostel@gmail.com" />
+              </div>
+              <div class="col-12 col-sm-6">
                 <label class="form-label small fw-bold mb-1">WhatsApp Mode</label>
                 <select name="whatsapp_mode" class="form-select form-select-sm glass-input">
                   <option value="web" ${s.whatsapp_mode !== "desktop" ? "selected" : ""}>WhatsApp Web / Mobile (wa.me)</option>
@@ -550,6 +554,7 @@ window.AppMain = {
               pg_name: String(fd.get("pg_name") || "").trim(),
               owner_phone: String(fd.get("owner_phone") || "").trim(),
               client_phone: String(fd.get("client_phone") || "").trim(),
+              mail_from_email: String(fd.get("mail_from_email") || "").trim(),
               whatsapp_mode: String(fd.get("whatsapp_mode") || "web"),
               new_admin_password: String(fd.get("new_admin_password") || "").trim() || undefined,
               new_client_password: String(fd.get("new_client_password") || "").trim() || undefined,

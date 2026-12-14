@@ -1,5 +1,5 @@
 /* ==========================================================================
-   NOTIFICATIONS (CLEAN GLASS TOAST + COMPACT DRAWER + CLEAR 5 & PER-ITEM DELETE)
+   NOTIFICATIONS (CLEAN GLASS TOAST + COMPACT DRAWER + WHATSAPP & BRANDED EMAIL)
    ========================================================================== */
 
 window.AppNotifications = {
@@ -60,6 +60,8 @@ window.AppNotifications = {
     const isAdmin = window.AppState.role === "admin";
     const monthLabel = window.AppUtils.getMonthLabel(window.AppState.month);
     const s = window.AppState.settings || {};
+    const clientPhone = s.client_phone || "919319800234";
+    const clientEmail = s.mail_from_email || "theelitestaypghostel@gmail.com";
     let showComposer = false;
 
     window.apiFetch("/api/notifications", { method: "PATCH" })
@@ -86,7 +88,7 @@ window.AppNotifications = {
                 <div class="d-flex align-items-center gap-1 flex-shrink-0">
                   ${
                     n.billing_month
-                      ? `<span class="pill-badge ${n.category === "whatsapp" ? "pill-emerald" : "pill-indigo"}" style="font-size:9.5px;padding:1px 6px;">${window.AppUtils.escapeHtml(n.billing_month)}</span>`
+                      ? `<span class="pill-badge ${String(n.category || "").includes("email") ? "pill-emerald" : "pill-indigo"}" style="font-size:9.5px;padding:1px 6px;">${window.AppUtils.escapeHtml(n.billing_month)}</span>`
                       : ""
                   }
                   ${
@@ -99,8 +101,9 @@ window.AppNotifications = {
                 </div>
               </div>
               <p class="mb-1 text-secondary mt-1" style="font-size:11.5px;line-height:1.35;">${window.AppUtils.escapeHtml(n.message)}</p>
-              <div class="text-muted" style="font-size:10px;">
-                ${window.AppUtils.formatDateTime(n.created_at)}
+              <div class="d-flex align-items-center justify-content-between text-muted" style="font-size:10px;">
+                <span>${window.AppUtils.formatDateTime(n.created_at)}</span>
+                <span>${String(n.category || "").includes("email") ? "WhatsApp & Email" : "In-App / WhatsApp"}</span>
               </div>
             </div>
           `
@@ -111,16 +114,33 @@ window.AppNotifications = {
         isAdmin && showComposer
           ? `
         <div class="glass-inset p-3 mb-3">
-          <div class="fw-bold small mb-2"><i class="bi bi-whatsapp text-success me-1"></i>Send Alert (App + WhatsApp)</div>
-          <input type="text" id="notifTitleInput" class="form-control form-control-sm glass-input mb-2" value="Report Ready — ${window.AppUtils.escapeHtml(monthLabel)}" />
-          <textarea id="notifMsgInput" rows="2" class="form-control form-control-sm glass-input mb-2">Your ${window.AppUtils.escapeHtml(monthLabel)} PG report is updated and ready on The Elite Stay PG Portal.</textarea>
+          <div class="fw-bold small mb-2"><i class="bi bi-megaphone-fill text-success me-1"></i>Send Update Alert (WhatsApp + Email)</div>
+          <input type="text" id="notifTitleInput" class="form-control form-control-sm glass-input mb-2" value="Portal Update — ${window.AppUtils.escapeHtml(monthLabel)}" placeholder="Notification Title" />
+          <textarea id="notifMsgInput" rows="2" class="form-control form-control-sm glass-input mb-2" placeholder="Write update message for client...">Hello! ${window.AppUtils.escapeHtml(monthLabel)} ka PG report &amp; portal data update kar diya gaya hai. Kripya portal check karein.</textarea>
+
+          <div class="row g-2 align-items-center mb-2">
+            <div class="col-12 col-sm-5">
+              <div class="form-check form-switch mb-1">
+                <input class="form-check-input" type="checkbox" id="notifSendWaCheck" checked />
+                <label class="form-check-label small fw-bold" for="notifSendWaCheck">WhatsApp (+${window.AppUtils.escapeHtml(clientPhone)})</label>
+              </div>
+              <div class="form-check form-switch">
+                <input class="form-check-input" type="checkbox" id="notifSendEmailCheck" checked />
+                <label class="form-check-label small fw-bold" for="notifSendEmailCheck">Branded Email</label>
+              </div>
+            </div>
+            <div class="col-12 col-sm-7">
+              <label class="form-label mb-1 fw-bold" style="font-size:10.5px;">Client Notification Email</label>
+              <input type="email" id="notifEmailToInput" class="form-control form-control-sm glass-input" value="${window.AppUtils.escapeHtml(clientEmail)}" placeholder="theelitestaypghostel@gmail.com" />
+            </div>
+          </div>
+
           <div class="d-flex flex-wrap gap-2 align-items-center">
             <button type="button" id="sendDualAlertBtn" class="btn btn-glass-emerald btn-sm px-3 py-1">
-              <i class="bi bi-send-fill me-1"></i>Send Alert
+              <i class="bi bi-send-fill me-1"></i>Send Notification
             </button>
             <span class="text-muted" style="font-size:10.5px;">
-              Admin: +${window.AppUtils.escapeHtml(s.owner_phone || "918006234586")}
-              ${s.client_phone ? ` • Client: +${window.AppUtils.escapeHtml(s.client_phone)}` : ""}
+              Client: +${window.AppUtils.escapeHtml(clientPhone)} • Admin: +${window.AppUtils.escapeHtml(s.owner_phone || "918006234586")}
             </span>
           </div>
           <div id="waQuickLinksBox" class="mt-2 d-none"></div>
@@ -201,6 +221,9 @@ window.AppNotifications = {
         sendBtn.addEventListener("click", async () => {
           const title = document.getElementById("notifTitleInput").value.trim();
           const message = document.getElementById("notifMsgInput").value.trim();
+          const sendWhatsapp = Boolean(document.getElementById("notifSendWaCheck")?.checked);
+          const sendEmail = Boolean(document.getElementById("notifSendEmailCheck")?.checked);
+          const emailTo = String(document.getElementById("notifEmailToInput")?.value || "").trim();
           if (!message) return;
 
           sendBtn.disabled = true;
@@ -212,26 +235,49 @@ window.AppNotifications = {
                 title,
                 message,
                 billing_month: window.AppState.month,
+                send_whatsapp: sendWhatsapp,
+                send_email: sendEmail,
+                email_to: emailTo,
               }),
             });
             window.AppState.notifications.unshift(res.notification);
-            window.AppNotifications.showToast("Alert Sent!", "Notification saved.", "success");
+            const emailStatusMsg = res.emailResult?.requested
+              ? res.emailResult.sent
+                ? `Email sent to ${res.emailResult.to}!`
+                : `Email queued (${res.emailResult.reason || "use link below"}).`
+              : "App + WhatsApp alert saved.";
+            window.AppNotifications.showToast(
+              res.emailResult?.sent ? "Alert + Email Sent!" : "Alert Saved!",
+              emailStatusMsg,
+              "success"
+            );
 
             const box = document.getElementById("waQuickLinksBox");
-            if (box && res.whatsappLinks) {
+            if (box) {
               const links = [];
-              if (res.whatsappLinks.adminUrl) {
+              if (res.whatsappLinks?.clientUrl) {
                 links.push(
-                  `<a href="${res.whatsappLinks.adminUrl}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-success rounded-pill"><i class="bi bi-whatsapp me-1"></i>WhatsApp Admin</a>`
+                  `<a href="${res.whatsappLinks.clientUrl}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-success rounded-pill"><i class="bi bi-whatsapp me-1"></i>WhatsApp Client (+${window.AppUtils.escapeHtml(clientPhone)})</a>`
                 );
               }
-              if (res.whatsappLinks.clientUrl) {
+              if (res.whatsappLinks?.adminUrl) {
                 links.push(
-                  `<a href="${res.whatsappLinks.clientUrl}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-outline-success rounded-pill"><i class="bi bi-whatsapp me-1"></i>WhatsApp Client</a>`
+                  `<a href="${res.whatsappLinks.adminUrl}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-outline-success rounded-pill"><i class="bi bi-whatsapp me-1"></i>WhatsApp Admin</a>`
                 );
+              }
+              if (res.emailResult?.requested) {
+                if (res.emailResult.sent) {
+                  links.push(
+                    `<span class="pill-badge pill-emerald" style="font-size:11px;"><i class="bi bi-envelope-check-fill me-1"></i>Email Sent to ${window.AppUtils.escapeHtml(res.emailResult.to)} ✓</span>`
+                  );
+                } else if (res.emailResult.mailtoUrl) {
+                  links.push(
+                    `<a href="${res.emailResult.mailtoUrl}" class="btn btn-sm btn-primary rounded-pill"><i class="bi bi-envelope-fill me-1"></i>Send via Mail App</a>`
+                  );
+                }
               }
               if (links.length) {
-                box.innerHTML = `<div class="d-flex flex-wrap gap-2">${links.join("")}</div>`;
+                box.innerHTML = `<div class="d-flex flex-wrap gap-2 align-items-center">${links.join("")}</div>`;
                 box.classList.remove("d-none");
               }
             }
@@ -239,7 +285,7 @@ window.AppNotifications = {
             window.AppNotifications.showToast("Alert Failed", err.message, "danger");
           } finally {
             sendBtn.disabled = false;
-            sendBtn.innerHTML = `<i class="bi bi-send-fill me-1"></i>Send Alert`;
+            sendBtn.innerHTML = `<i class="bi bi-send-fill me-1"></i>Send Notification`;
           }
         });
       }

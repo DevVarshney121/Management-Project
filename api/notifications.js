@@ -1,6 +1,7 @@
 const { getQuery, readJsonBody, sendJson } = require("../lib/http");
 const { cleanPhoneNumber, requireAuth } = require("../lib/auth");
 const { sendCloudWhatsAppMessage, signInStatelessAdmin } = require("../lib/supabase");
+const { buildBrandedAlertEmail, isDummyOrInvalidEmail, sendBulkPaymentEmails } = require("../lib/mailer");
 
 function makeWhatsAppUrl(phone, text, mode = "web") {
   const cleaned = cleanPhoneNumber(phone);
@@ -52,20 +53,63 @@ module.exports = async function handler(req, res) {
       const { supabase, userId } = await signInStatelessAdmin();
       const { data: settings } = await supabase
         .from("mgmt_settings")
-        .select("pg_name, owner_phone, client_phone, whatsapp_mode")
+        .select("pg_name, owner_phone, client_phone, whatsapp_mode, google_backup_webhook, brevo_api_key, mail_from_email")
         .eq("owner_id", userId)
         .maybeSingle();
 
+      const pgName = settings?.pg_name || "The Elite Stay PG";
       const adminPhone = cleanPhoneNumber(settings?.owner_phone || "918006234586");
-      const clientPhone = cleanPhoneNumber(settings?.client_phone || "");
+      const clientPhone = cleanPhoneNumber(settings?.client_phone || "919319800234");
       const mode = settings?.whatsapp_mode || "web";
-      const fullText = `*${settings?.pg_name || "The Elite Stay PG"}*\n${title}\n\n${message}`;
+      const sendWhatsapp = body?.send_whatsapp !== false;
+      const sendEmail = Boolean(body?.send_email);
+      const targetEmail = String(body?.email_to || settings?.mail_from_email || "theelitestaypghostel@gmail.com").trim().toLowerCase();
 
-      const [adminRes, clientRes] = await Promise.all([
-        adminPhone ? sendCloudWhatsAppMessage(adminPhone, fullText) : Promise.resolve({ sent: false }),
-        clientPhone ? sendCloudWhatsAppMessage(clientPhone, fullText) : Promise.resolve({ sent: false }),
-      ]);
+      const fullText = `*${pgName}*\n${title}\n\n${message}`;
 
+      const [adminRes, clientRes] = sendWhatsapp
+        ? await Promise.all([
+            adminPhone ? sendCloudWhatsAppMessage(adminPhone, fullText) : Promise.resolve({ sent: false }),
+            clientPhone ? sendCloudWhatsAppMessage(clientPhone, fullText) : Promise.resolve({ sent: false }),
+          ])
+        : [{ sent: false }, { sent: false }];
+
+      let emailResult = { requested: sendEmail, sent: false, to: targetEmail, provider: "", reason: "", mailtoUrl: "" };
+      if (sendEmail) {
+        const emCheck = isDummyOrInvalidEmail(targetEmail);
+        if (emCheck.invalid || !emCheck.clean) {
+          emailResult.reason = "Invalid notification email address.";
+        } else {
+          const emailData = buildBrandedAlertEmail({
+            pgName,
+            title,
+            message,
+            billingMonth,
+            recipientEmail: emCheck.clean,
+          });
+          emailResult.mailtoUrl = emailData.mailtoUrl;
+          const bulk = await sendBulkPaymentEmails({
+            jobs: [
+              {
+                key: "client_notif",
+                to: emCheck.clean,
+                name: `${pgName} Client`,
+                subject: emailData.subject,
+                html: emailData.html,
+                text: emailData.text,
+              },
+            ],
+            settings,
+            pgName,
+          });
+          const outcome = bulk.outcomes.get("client_notif");
+          emailResult.sent = Boolean(outcome?.sent);
+          emailResult.provider = bulk.fallbackUsed || bulk.status?.provider || "";
+          emailResult.reason = outcome?.sent ? "sent" : (outcome?.reason || bulk.primaryError || "email_not_sent");
+        }
+      }
+
+      const categoryTag = sendEmail && sendWhatsapp ? "whatsapp+email" : sendEmail ? "email" : "whatsapp";
       const { data: saved, error } = await supabase
         .from("mgmt_notifications")
         .insert({
@@ -74,7 +118,7 @@ module.exports = async function handler(req, res) {
           title,
           message,
           target_role: "both",
-          category: "whatsapp",
+          category: categoryTag,
           whatsapp_sent_admin: adminRes.sent,
           whatsapp_sent_client: clientRes.sent,
         })
@@ -86,12 +130,15 @@ module.exports = async function handler(req, res) {
       return sendJson(res, 201, {
         ok: true,
         notification: saved,
-        whatsappLinks: {
-          adminUrl: adminPhone ? makeWhatsAppUrl(adminPhone, fullText, mode) : "",
-          clientUrl: clientPhone ? makeWhatsAppUrl(clientPhone, fullText, mode) : "",
-          cloudAdminSent: adminRes.sent,
-          cloudClientSent: clientRes.sent,
-        },
+        whatsappLinks: sendWhatsapp
+          ? {
+              adminUrl: adminPhone ? makeWhatsAppUrl(adminPhone, fullText, mode) : "",
+              clientUrl: clientPhone ? makeWhatsAppUrl(clientPhone, fullText, mode) : "",
+              cloudAdminSent: adminRes.sent,
+              cloudClientSent: clientRes.sent,
+            }
+          : null,
+        emailResult,
       });
     }
 
