@@ -346,74 +346,68 @@ window.AppStaff = {
   /* 1. OWNER DASHBOARD SUBTAB */
   renderOverviewTab(monthLabel) {
     const st = this.stats || {};
+    const fmt = (n) => window.AppUtils.formatRs(n || 0);
+    const shortM = (ym) => window.AppConfig?.MONTH_OPTIONS?.find((m) => m.value === ym)?.short || ym;
     return `
-      <div class="row g-2 mb-2">
-        <div class="col-12 col-lg-6">
-          <div class="glass-card p-3 h-100">
-            <div class="fw-bold small mb-2"><i class="bi bi-people-fill text-accent me-1"></i>Employee Overview (${window.AppUtils.escapeHtml(monthLabel)})</div>
-            <div class="row g-2 small">
-              ${[
-                ["Total Employees", st.totalEmployees ?? 0, ""],
-                ["Active", st.activeEmployees ?? 0, "text-accent"],
-                ["On Leave", st.onLeaveEmployees ?? 0, "text-warning"],
-                ["Left", st.leftEmployees ?? 0, "text-danger"],
-                ["New Joining", st.newJoiningThisMonth ?? 0, "text-primary"],
-                ["Leaving Month", st.leavingThisMonth ?? 0, "text-danger"],
-              ]
-                .map(
-                  ([lbl, val, cls]) => `
-                  <div class="col-4">
-                    <div class="glass-inset p-2 text-center">
-                      <div class="text-muted" style="font-size:10px;">${lbl}</div>
-                      <div class="fw-bold mono-num ${cls}" style="font-size:15px;">${val}</div>
-                    </div>
-                  </div>`
-                )
-                .join("")}
-            </div>
+      <div class="st-split-grid mb-2">
+        <div class="glass-card p-3">
+          <div class="fw-bold small mb-2"><i class="bi bi-people-fill text-accent me-1"></i>Employees (${window.AppUtils.escapeHtml(shortM(window.AppState.month || "2026-12"))})</div>
+          <div class="st-kpi-3grid">
+            ${[
+              ["Total", st.totalEmployees ?? 0, ""],
+              ["Active", st.activeEmployees ?? 0, "text-accent"],
+              ["Leave", st.onLeaveEmployees ?? 0, "text-warning"],
+              ["Left", st.leftEmployees ?? 0, "text-danger"],
+              ["Joined", st.newJoiningThisMonth ?? 0, "text-primary"],
+              ["Leaving", st.leavingThisMonth ?? 0, "text-danger"],
+            ]
+              .map(
+                ([lbl, val, cls]) => `
+                <div class="glass-inset p-2 text-center">
+                  <div class="text-muted" style="font-size:10px;">${lbl}</div>
+                  <div class="fw-bold mono-num ${cls}" style="font-size:15px;">${val}</div>
+                </div>`
+              )
+              .join("")}
           </div>
         </div>
 
-        <div class="col-12 col-lg-6">
-          <div class="glass-card p-3 h-100">
-            <div class="fw-bold small mb-2"><i class="bi bi-currency-rupee text-primary me-1"></i>Salary Overview</div>
-            <div class="row g-2 small">
-              ${[
-                ["Monthly Salary", window.AppUtils.formatRs(st.monthlySalaryDisplay || 0), "text-primary"],
-                ["Paid This Month", window.AppUtils.formatRs(st.paidTotal || 0), "text-accent"],
-                ["Pending Month", window.AppUtils.formatRs(st.pendingTotal || 0), "text-danger"],
-                ["Extra Payments", window.AppUtils.formatRs(st.totalExtraPayments || 0), "text-accent"],
-                ["Deductions", window.AppUtils.formatRs(st.totalDeductions || 0), "text-danger"],
-                ["Paid Till Date", window.AppUtils.formatRs(st.totalPaidTillDate || 0), "text-accent"],
-              ]
-                .map(
-                  ([lbl, val, cls]) => `
-                  <div class="col-6 col-sm-4">
-                    <div class="glass-inset p-2">
-                      <div class="text-muted text-truncate" style="font-size:10px;">${lbl}</div>
-                      <div class="fw-bold mono-num ${cls}" style="font-size:13px;">${val}</div>
-                    </div>
-                  </div>`
-                )
-                .join("")}
-            </div>
+        <div class="glass-card p-3">
+          <div class="fw-bold small mb-2"><i class="bi bi-currency-rupee text-primary me-1"></i>Salary</div>
+          <div class="st-kpi-3grid">
+            ${[
+              ["Monthly", fmt(st.monthlySalaryDisplay), "text-primary"],
+              ["Paid", fmt(st.paidTotal), "text-accent"],
+              ["Pending", fmt(st.pendingTotal), "text-danger"],
+              ["Extra", fmt(st.totalExtraPayments), "text-accent"],
+              ["Deduct", fmt(st.totalDeductions), "text-danger"],
+              ["Till Date", fmt(st.totalPaidTillDate), "text-accent"],
+            ]
+              .map(
+                ([lbl, val, cls]) => `
+                <div class="glass-inset p-2 text-center">
+                  <div class="text-muted" style="font-size:10px;">${lbl}</div>
+                  <div class="fw-bold mono-num ${cls}" style="font-size:12px;">${val}</div>
+                </div>`
+              )
+              .join("")}
           </div>
         </div>
       </div>
 
-      <div class="glass-card p-3 mb-3">
-        <div class="fw-bold small mb-2"><i class="bi bi-calendar-range text-accent me-1"></i>Monthly Activity Ledger</div>
+      <div class="glass-card p-2 p-sm-3 mb-3">
+        <div class="fw-bold small mb-2"><i class="bi bi-calendar-range text-accent me-1"></i>Monthly Activity</div>
         <div class="table-responsive">
-          <table class="table table-hover align-middle mb-0" style="font-size:12px;">
+          <table class="table table-sm table-hover align-middle mb-0" style="font-size:11px;">
             <thead>
-              <tr class="text-secondary" style="font-size:10.5px;">
+              <tr class="text-secondary" style="font-size:10px;">
                 <th>Month</th>
-                <th class="text-end">Joined</th>
+                <th class="text-end">Join</th>
                 <th class="text-end">Left</th>
-                <th class="text-end">Active End</th>
-                <th class="text-end">Payable (₹)</th>
-                <th class="text-end">Paid (₹)</th>
-                <th class="text-end">Pending (₹)</th>
+                <th class="text-end">Act</th>
+                <th class="text-end">Payable</th>
+                <th class="text-end">Paid</th>
+                <th class="text-end">Due</th>
               </tr>
             </thead>
             <tbody>
@@ -422,13 +416,13 @@ window.AppStaff = {
                   const isCur = row.month === window.AppState.month;
                   return `
                     <tr class="st-jump-month" data-month="${row.month}" style="cursor:pointer;${isCur ? "background:rgba(15,138,95,0.08);" : ""}">
-                      <td><strong>${window.AppUtils.escapeHtml(window.AppUtils.getMonthLabel(row.month))}</strong> ${isCur ? `<span class="pill-badge pill-emerald ms-1" style="font-size:9px;">Active</span>` : ""}</td>
+                      <td class="text-nowrap"><strong>${window.AppUtils.escapeHtml(shortM(row.month))}</strong></td>
                       <td class="text-end mono-num text-accent">${row.joinedCount || 0}</td>
                       <td class="text-end mono-num text-danger">${row.leftCount || 0}</td>
                       <td class="text-end mono-num">${row.activeAtEnd || 0}</td>
-                      <td class="text-end mono-num fw-bold">${row.entered > 0 ? window.AppUtils.formatRs(row.totalSalary) : "—"}</td>
-                      <td class="text-end mono-num text-accent">${window.AppUtils.formatRs(row.paidTotal || 0)}</td>
-                      <td class="text-end mono-num text-danger">${window.AppUtils.formatRs(row.pendingTotal || 0)}</td>
+                      <td class="text-end mono-num fw-bold text-nowrap">${row.entered > 0 ? fmt(row.totalSalary) : "—"}</td>
+                      <td class="text-end mono-num text-accent text-nowrap">${fmt(row.paidTotal)}</td>
+                      <td class="text-end mono-num text-danger text-nowrap">${fmt(row.pendingTotal)}</td>
                     </tr>`;
                 })
                 .join("")}
@@ -639,82 +633,79 @@ window.AppStaff = {
   /* 4. JOINING & LEAVING SUBTAB */
   renderJoinLeaveTab(isAdmin) {
     const leftEmps = this.employees.filter((e) => e.employment_status === "Left" || e.leaving_date);
+    const shortM = (ym) => window.AppConfig?.MONTH_OPTIONS?.find((m) => m.value === ym)?.short || ym;
     return `
-      <div class="row g-2 mb-3">
-        <div class="col-12 col-lg-6">
-          <div class="glass-card p-3 h-100">
-            <div class="fw-bold small mb-2"><i class="bi bi-person-plus-fill text-accent me-1"></i>Joining Records (${this.employees.length})</div>
-            <div class="table-responsive">
-              <table class="table table-sm align-middle mb-0" style="font-size:11.5px;">
-                <thead><tr class="text-secondary"><th>ID</th><th>Name</th><th>Role</th><th>Joining</th><th class="text-end">Salary</th><th>Status</th></tr></thead>
-                <tbody>
-                  ${this.employees
-                    .map(
-                      (e) => `
-                    <tr>
-                      <td class="mono-num fw-bold">${window.AppUtils.escapeHtml(e.emp_code)}</td>
-                      <td class="fw-bold">${window.AppUtils.escapeHtml(e.full_name)}</td>
-                      <td>${window.AppUtils.escapeHtml(e.role)}</td>
-                      <td class="mono-num">${e.joining_date ? window.AppUtils.formatDate(e.joining_date) : "—"}</td>
-                      <td class="text-end mono-num">${window.AppUtils.formatRs(e.current_salary)}</td>
-                      <td><span class="pill-badge ${this.empBadge(e.employment_status)}" style="font-size:9px;">${window.AppUtils.escapeHtml(e.employment_status)}</span></td>
-                    </tr>`
-                    )
-                    .join("")}
-                </tbody>
-              </table>
-            </div>
+      <div class="st-split-grid mb-2">
+        <div class="glass-card p-3">
+          <div class="fw-bold small mb-2"><i class="bi bi-person-plus-fill text-accent me-1"></i>Joining (${this.employees.length})</div>
+          <div class="table-responsive">
+            <table class="table table-sm align-middle mb-0" style="font-size:11px;">
+              <thead><tr class="text-secondary"><th>ID</th><th>Name</th><th>Role</th><th>Join</th><th class="text-end">Salary</th><th>Status</th></tr></thead>
+              <tbody>
+                ${this.employees
+                  .map(
+                    (e) => `
+                  <tr>
+                    <td class="mono-num fw-bold">${window.AppUtils.escapeHtml(e.emp_code)}</td>
+                    <td class="fw-bold text-nowrap">${window.AppUtils.escapeHtml(e.full_name)}</td>
+                    <td class="text-nowrap">${window.AppUtils.escapeHtml(e.role)}</td>
+                    <td class="mono-num text-nowrap">${e.joining_date ? window.AppUtils.formatDate(e.joining_date) : "—"}</td>
+                    <td class="text-end mono-num text-nowrap">${window.AppUtils.formatRs(e.current_salary)}</td>
+                    <td><span class="pill-badge ${this.empBadge(e.employment_status)}" style="font-size:9px;">${window.AppUtils.escapeHtml(e.employment_status)}</span></td>
+                  </tr>`
+                  )
+                  .join("")}
+              </tbody>
+            </table>
           </div>
         </div>
 
-        <div class="col-12 col-lg-6">
-          <div class="glass-card p-3 h-100">
-            <div class="fw-bold small mb-2"><i class="bi bi-person-dash-fill text-danger me-1"></i>Leaving Records (${leftEmps.length})</div>
-            ${
-              leftEmps.length === 0
-                ? `<div class="small text-muted py-3 text-center">No employees marked as Left yet.</div>`
-                : `<div class="table-responsive">
-                    <table class="table table-sm align-middle mb-0" style="font-size:11.5px;">
-                      <thead><tr class="text-secondary"><th>ID</th><th>Name</th><th>Left On</th><th>Reason</th><th>Settlement</th>${isAdmin ? `<th></th>` : ""}</tr></thead>
-                      <tbody>
-                        ${leftEmps
-                          .map((e) => {
-                            const fl = this.financialsByEmp[e.id] || {};
-                            return `
-                              <tr>
-                                <td class="mono-num fw-bold">${window.AppUtils.escapeHtml(e.emp_code)}</td>
-                                <td class="fw-bold">${window.AppUtils.escapeHtml(e.full_name)}</td>
-                                <td class="mono-num text-danger">${e.leaving_date ? window.AppUtils.formatDate(e.leaving_date) : "—"}</td>
-                                <td>${window.AppUtils.escapeHtml(e.leaving_reason || "—")}</td>
-                                <td><span class="pill-badge ${fl.settlementStatus === "Settled" ? "pill-emerald" : "pill-amber"}" style="font-size:9px;">${window.AppUtils.escapeHtml(fl.settlementStatus || "Pending")}</span></td>
-                                ${isAdmin ? `<td><button type="button" class="btn btn-glass-soft btn-sm py-0 px-2 st-open-settle" data-emp-id="${e.id}" style="font-size:10px;">Settle</button></td>` : ""}
-                              </tr>`;
-                          })
-                          .join("")}
-                      </tbody>
-                    </table>
-                  </div>`
-            }
-          </div>
+        <div class="glass-card p-3">
+          <div class="fw-bold small mb-2"><i class="bi bi-person-dash-fill text-danger me-1"></i>Leaving (${leftEmps.length})</div>
+          ${
+            leftEmps.length === 0
+              ? `<div class="small text-muted py-3 text-center">No left employees</div>`
+              : `<div class="table-responsive">
+                  <table class="table table-sm align-middle mb-0" style="font-size:11px;">
+                    <thead><tr class="text-secondary"><th>ID</th><th>Name</th><th>Left</th><th>Reason</th><th>Status</th>${isAdmin ? `<th></th>` : ""}</tr></thead>
+                    <tbody>
+                      ${leftEmps
+                        .map((e) => {
+                          const fl = this.financialsByEmp[e.id] || {};
+                          return `
+                            <tr>
+                              <td class="mono-num fw-bold">${window.AppUtils.escapeHtml(e.emp_code)}</td>
+                              <td class="fw-bold text-nowrap">${window.AppUtils.escapeHtml(e.full_name)}</td>
+                              <td class="mono-num text-danger text-nowrap">${e.leaving_date ? window.AppUtils.formatDate(e.leaving_date) : "—"}</td>
+                              <td>${window.AppUtils.escapeHtml(e.leaving_reason || "—")}</td>
+                              <td><span class="pill-badge ${fl.settlementStatus === "Settled" ? "pill-emerald" : "pill-amber"}" style="font-size:9px;">${window.AppUtils.escapeHtml(fl.settlementStatus || "Pending")}</span></td>
+                              ${isAdmin ? `<td><button type="button" class="btn btn-glass-soft btn-sm py-0 px-2 st-open-settle" data-emp-id="${e.id}" style="font-size:10px;">Settle</button></td>` : ""}
+                            </tr>`;
+                        })
+                        .join("")}
+                    </tbody>
+                  </table>
+                </div>`
+          }
         </div>
       </div>
 
-      <div class="glass-card p-3 mb-3">
-        <div class="fw-bold small mb-2">Month-wise Joining &amp; Leaving Report</div>
+      <div class="glass-card p-2 p-sm-3 mb-3">
+        <div class="fw-bold small mb-2">Monthly Report</div>
         <div class="table-responsive">
-          <table class="table table-sm align-middle mb-0" style="font-size:11.5px;">
-            <thead><tr class="text-secondary"><th>Month</th><th class="text-end">Joined</th><th>Joined Names</th><th class="text-end">Left</th><th>Left Names</th><th class="text-end">Settlement Payable</th></tr></thead>
+          <table class="table table-sm align-middle mb-0" style="font-size:11px;">
+            <thead><tr class="text-secondary"><th>Month</th><th class="text-end">Join</th><th>Joined</th><th class="text-end">Left</th><th>Left</th><th class="text-end">Settle</th></tr></thead>
             <tbody>
               ${this.monthComparison
                 .map(
                   (c) => `
                 <tr>
-                  <td class="fw-semibold">${window.AppUtils.getMonthLabel(c.month)}</td>
+                  <td class="fw-semibold text-nowrap">${window.AppUtils.escapeHtml(shortM(c.month))}</td>
                   <td class="text-end mono-num text-accent">${c.joinedCount}</td>
                   <td class="text-secondary">${window.AppUtils.escapeHtml((c.joinedNames || []).join(", ") || "—")}</td>
                   <td class="text-end mono-num text-danger">${c.leftCount}</td>
                   <td class="text-secondary">${window.AppUtils.escapeHtml((c.leftNames || []).join(", ") || "—")}</td>
-                  <td class="text-end mono-num">${window.AppUtils.formatRs(c.settlementPayable || 0)}</td>
+                  <td class="text-end mono-num text-nowrap">${window.AppUtils.formatRs(c.settlementPayable || 0)}</td>
                 </tr>`
                 )
                 .join("")}
@@ -725,22 +716,23 @@ window.AppStaff = {
     `;
   },
 
-  /* 5. ATTENDANCE SUBTAB */
+  /* 5. ATTENDANCE SUBTAB (Strictly Cal, Work, Pres, Abs, Half, PL, UL, WO, Hol, Payable) */
   renderAttendanceTab(isAdmin, month, monthLabel) {
     const sums = Object.values(this.attendanceSummaryByEmp || {});
     const selEmpId = window.AppState.staffFilters.attEmpId === "all" ? sums[0]?.employeeId : Number(window.AppState.staffFilters.attEmpId);
     const activeSum = sums.find((s) => Number(s.employeeId) === Number(selEmpId)) || sums[0];
+    const shortM = window.AppConfig?.MONTH_OPTIONS?.find((m) => m.value === month)?.short || monthLabel;
 
     return `
-      <div class="glass-card p-3 mb-2">
+      <div class="glass-card p-2 p-sm-3 mb-2">
         <div class="d-flex justify-content-between align-items-center gap-2 flex-wrap mb-2">
           <div class="d-flex align-items-center gap-2">
-            <span class="fw-bold small"><i class="bi bi-calendar-check text-accent me-1"></i>Attendance Calendar (${window.AppUtils.escapeHtml(monthLabel)})</span>
-            <select id="stAttEmpSelect" class="form-select form-select-sm glass-input" style="width:auto;font-size:11.5px;">
-              ${sums.map((s) => `<option value="${s.employeeId}" ${Number(s.employeeId) === Number(activeSum?.employeeId) ? "selected" : ""}>${window.AppUtils.escapeHtml(s.empCode)} — ${window.AppUtils.escapeHtml(s.fullName)}</option>`).join("")}
+            <span class="fw-bold small"><i class="bi bi-calendar-check text-accent me-1"></i>${window.AppUtils.escapeHtml(shortM)}</span>
+            <select id="stAttEmpSelect" class="form-select form-select-sm glass-input" style="width:auto;font-size:11px;">
+              ${sums.map((s) => `<option value="${s.employeeId}" ${Number(s.employeeId) === Number(activeSum?.employeeId) ? "selected" : ""}>${window.AppUtils.escapeHtml(s.empCode)} • ${window.AppUtils.escapeHtml(s.fullName)}</option>`).join("")}
             </select>
           </div>
-          ${isAdmin ? `<button type="button" id="stBulkAttBtn" class="btn btn-glass-emerald btn-sm px-2 py-1" style="font-size:10.5px;">Bulk Attendance</button>` : ""}
+          ${isAdmin ? `<button type="button" id="stBulkAttBtn" class="btn btn-glass-emerald btn-sm px-2 py-1" style="font-size:10.5px;">Bulk Mark</button>` : ""}
         </div>
 
         ${
@@ -763,14 +755,13 @@ window.AppStaff = {
                   .map((k) => `<span><strong style="color:${this.ATT_META[k].color};">${this.ATT_META[k].short}</strong>=${k}</span>`)
                   .join("")}
               </div>`
-            : `<div class="small text-muted">No eligible employees for ${window.AppUtils.escapeHtml(monthLabel)}.</div>`
+            : `<div class="small text-muted">No staff for ${window.AppUtils.escapeHtml(shortM)}</div>`
         }
       </div>
 
-      <div class="glass-card p-3 mb-3">
-        <div class="fw-bold small mb-2">Monthly Attendance Summary (${window.AppUtils.escapeHtml(monthLabel)})</div>
+      <div class="glass-card p-2 p-sm-3 mb-3">
         <div class="table-responsive">
-          <table class="table table-sm align-middle mb-0" style="font-size:11.5px;">
+          <table class="table table-sm align-middle mb-0" style="font-size:11px;">
             <thead><tr class="text-secondary"><th>ID</th><th>Name</th><th class="text-end">Cal</th><th class="text-end">Work</th><th class="text-end">Pres</th><th class="text-end">Abs</th><th class="text-end">Half</th><th class="text-end">PL</th><th class="text-end">UL</th><th class="text-end">WO</th><th class="text-end">Hol</th><th class="text-end">Payable</th></tr></thead>
             <tbody>
               ${sums
@@ -778,7 +769,7 @@ window.AppStaff = {
                   (a) => `
                 <tr>
                   <td class="mono-num fw-bold">${window.AppUtils.escapeHtml(a.empCode)}</td>
-                  <td class="fw-bold">${window.AppUtils.escapeHtml(a.fullName)}</td>
+                  <td class="fw-bold text-nowrap">${window.AppUtils.escapeHtml(a.fullName)}</td>
                   <td class="text-end mono-num">${a.totalCalendarDays}</td>
                   <td class="text-end mono-num">${a.workingDays}</td>
                   <td class="text-end mono-num text-accent">${a.presentDays}</td>
