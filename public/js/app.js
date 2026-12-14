@@ -134,7 +134,9 @@ window.AppMain = {
 
     document.getElementById("refreshBtn")?.addEventListener("click", async () => {
       await this.loadDashboard();
-      window.AppNotifications.showToast("Synced", "Latest data loaded from Supabase.", "success");
+      if (window.AppState.role === "admin") {
+        window.AppNotifications.showToast("Synced", "Latest data loaded from Supabase.", "success");
+      }
     });
 
     document.getElementById("expandLaptopBtn")?.addEventListener("click", () => {

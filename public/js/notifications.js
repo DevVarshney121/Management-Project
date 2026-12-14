@@ -4,6 +4,12 @@
 
 window.AppNotifications = {
   showToast(title, message, type = "dark") {
+    if (
+      window.AppState?.role !== "admin" &&
+      /supabase|synced/i.test(`${title || ""} ${message || ""}`)
+    ) {
+      return;
+    }
     const stack = document.getElementById("toastStack");
     if (!stack) return;
 

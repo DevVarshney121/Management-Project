@@ -331,7 +331,7 @@ window.AppShowcase = {
         this.loading
           ? `<div class="glass-card p-5 text-center mb-3">
               <div class="spinner-border text-accent mb-2"></div>
-              <div class="small text-secondary">Loading PG Photos &amp; Reports from Supabase Storage...</div>
+              <div class="small text-secondary">Loading PG Photos &amp; Reports...</div>
             </div>`
           : filtered.length === 0
           ? `<div class="glass-card p-5 text-center mb-3">

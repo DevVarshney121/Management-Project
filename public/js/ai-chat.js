@@ -84,13 +84,15 @@ window.AppAiChat = {
     { adminOnly: false, label: "March 2027 data check (Exist or Not)", text: "March 2027 ka complete data aur status check karke batao." },
     { adminOnly: true, label: "Pending / Unpaid rent students list", text: "Kis kis student ka rent pending ya unpaid hai?" },
     { adminOnly: true, label: "Security Deposit vs Monthly Rent", text: "Security deposit aur booking amount ko ordinary monthly rent se alag dikhao." },
-    { adminOnly: true, label: "Supabase free storage remaining MB", text: "Supabase me kitna free storage aur database space bacha hai?" },
+    { storageAdminOnly: true, label: "Supabase free storage remaining MB", text: "Supabase me kitna free storage aur database space bacha hai?" },
   ],
 
   getShuffledQuestions(forceReshuffle = false) {
+    const isAdmin = window.AppState.role === "admin";
     const dyn = Array.isArray(this.snapshot?.dynamicQuestions) ? this.snapshot.dynamicQuestions : [];
     const seen = new Set();
     const combined = [...dyn, ...this.SLIDER_QUESTIONS].filter((q) => {
+      if (!isAdmin && q.storageAdminOnly) return false;
       const k = String(q.text || "").toLowerCase();
       if (seen.has(k)) return false;
       seen.add(k);
@@ -273,8 +275,8 @@ window.AppAiChat = {
               <button type="button" id="aiToggleTopQsBtn" class="btn btn-glass-soft btn-sm px-2 py-1" style="font-size:10.5px;" title="Hide or Show Top Questions Bar">
                 <i class="bi ${this.showTopQuestions ? "bi-eye-slash" : "bi-eye"} me-1"></i>${this.showTopQuestions ? "Hide Qs" : "Show Qs"}
               </button>
-              <button type="button" id="aiTopFilesBtn" class="btn btn-glass-soft btn-sm px-2 py-1" style="font-size:10.5px;" title="Supabase Free Storage &amp; PDF/PNG Export">
-                <i class="bi bi-hdd-stack text-accent me-1"></i>Storage / PDF
+              <button type="button" id="aiTopFilesBtn" class="btn btn-glass-soft btn-sm px-2 py-1" style="font-size:10.5px;" title="${isAdmin ? "Supabase Free Storage & PDF/PNG Export" : "Download PDF / Chart Image"}">
+                <i class="bi bi-hdd-stack text-accent me-1"></i>${isAdmin ? "Storage / PDF" : "Reports / PDF"}
               </button>
               <button type="button" id="aiClearMenuBtn" class="btn btn-glass-soft btn-sm px-2 py-1" style="font-size:10.5px;" title="Clear Messages or Chats">
                 <i class="bi bi-eraser me-1"></i>Clear
@@ -700,8 +702,8 @@ window.AppAiChat = {
         <div class="p-3 p-sm-4">
           <div class="d-flex justify-content-between align-items-center mb-3">
             <div>
-              <h5 class="fw-bold mb-0"><i class="bi bi-cloud-check-fill text-accent me-1"></i>AI Reports &amp; Supabase Free Storage</h5>
-              <div class="small text-secondary">Generate Data PDF / Chart PNG &amp; manage Supabase bucket files</div>
+              <h5 class="fw-bold mb-0"><i class="bi bi-cloud-check-fill text-accent me-1"></i>${isAdmin ? "AI Reports &amp; Supabase Free Storage" : "AI Reports &amp; Charts"}</h5>
+              <div class="small text-secondary">${isAdmin ? "Generate Data PDF / Chart PNG &amp; manage Supabase bucket files" : "Download Data PDF &amp; Chart PNG reports"}</div>
             </div>
             <button type="button" class="btn btn-glass-soft btn-sm px-2" data-close-modal="1"><i class="bi bi-x-lg"></i></button>
           </div>
@@ -716,7 +718,7 @@ window.AppAiChat = {
           </div>
 
           ${
-            fs
+            isAdmin && fs
               ? `<div class="glass-inset p-3 mb-3">
                   <div class="d-flex justify-content-between align-items-center mb-1" style="font-size:11.5px;">
                     <span><strong>File Storage (1,024 MB Free):</strong> ${fs.usedMb} MB (${fs.totalFiles} files)</span>
@@ -1129,7 +1131,7 @@ window.AppAiChat = {
       doc.text(`${snap.pgName} — EliteMind AI Executive Report`, 18, 19);
       doc.setFont("helvetica", "normal");
       doc.setFontSize(8.5);
-      doc.text(`Month: ${am.monthLabel} | Verified Live Supabase Data`, 18, 28);
+      doc.text(`Month: ${am.monthLabel} | Verified Live PG Data`, 18, 28);
 
       doc.setTextColor(11, 44, 94);
       doc.setFont("helvetica", "bold");
