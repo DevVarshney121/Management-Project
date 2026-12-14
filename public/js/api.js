@@ -113,7 +113,7 @@ window.AppState = {
     favoritesOnly: false,
   },
   staffFilters: {
-    subTab: "payroll", // "overview" | "payroll" | "employees" | "joinleave" | "attendance" | "leaves" | "changes" | "financials" | "settlement" | "reports" | "policy"
+    subTab: "payroll", // "payroll" | "overview" | "roster" | "joinleave" | "attendance" | "changes"
     payrollViewMode: "cards", // "cards" | "table"
     search: "",
     paymentStatus: "all",
@@ -121,8 +121,6 @@ window.AppState = {
     empStatus: "all",
     changeFilter: "all",
     attEmpId: "all",
-    leaveStatus: "all",
-    reportType: "monthly_salary",
   },
 };
 

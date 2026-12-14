@@ -375,37 +375,30 @@ module.exports = async function handler(req, res) {
         return sendJson(res, 201, { ok: true, employee: emp, payrollRow });
       }
 
-      // 2. Prepare / Initialize Month Payroll (Carries forward eligible active/on-leave employees ONLY; blank extra/deductions & Pending status)
+      // 2. Prepare / Initialize Month Payroll (Base salary copied cleanly without attendance salary deduction)
       if (body.action === "prepare_month") {
         const billingMonth = clampMonth(body.billing_month, "2027-01");
         const mode = body.mode === "blank" ? "blank" : "copy_current";
 
-        const [empRes, existingPayRes, attRes, leavesRes, polRes] = await Promise.all([
+        const [empRes, existingPayRes] = await Promise.all([
           supabase.from("mgmt_staff_employees").select("*").eq("owner_id", userId).order("emp_code", { ascending: true }),
           supabase.from("mgmt_staff_payroll").select("*").eq("owner_id", userId).eq("billing_month", billingMonth),
-          supabase.from("mgmt_staff_attendance").select("*").eq("owner_id", userId).eq("billing_month", billingMonth),
-          supabase.from("mgmt_staff_leaves").select("*").eq("owner_id", userId).eq("approval_status", "Approved"),
-          supabase.from("mgmt_staff_policy").select("*").eq("owner_id", userId).maybeSingle(),
         ]);
 
         if (empRes.error || existingPayRes.error) {
           return sendJson(res, 500, { error: (empRes.error || existingPayRes.error).message });
         }
 
-        const policy = normalizePolicy(polRes.data || {});
         const existingByEmp = new Map((existingPayRes.data || []).map((r) => [r.employee_id, r]));
         const eligibleEmployees = (empRes.data || []).filter((e) => isEmployeeInMonth(e, billingMonth));
 
         const upserts = [];
         for (const emp of eligibleEmployees) {
           const ex = existingByEmp.get(emp.id);
-          if (ex && ex.base_salary !== null) continue; // never overwrite existing payroll or copy prior month payment status!
-
-          const attSum = computeAttendanceSummary(emp, billingMonth, attRes.data || [], leavesRes.data || [], policy);
+          if (ex && ex.base_salary !== null) continue;
 
           if (mode === "copy_current") {
             const base = Math.max(0, Number(emp.current_salary || 0));
-            const eligBase = computeEligibleBase(base, attSum);
             upserts.push({
               owner_id: userId,
               employee_id: emp.id,
@@ -415,14 +408,12 @@ module.exports = async function handler(req, res) {
               full_name: emp.full_name,
               role: emp.role,
               base_salary: base,
-              eligible_base_salary: eligBase,
+              eligible_base_salary: base,
               extra_payment: null,
               deduction: null,
-              final_salary: eligBase,
+              final_salary: base,
               paid_amount: 0,
-              pending_amount: eligBase,
-              payable_days: attSum.payableDays,
-              calendar_days: attSum.totalCalendarDays,
+              pending_amount: base,
               payment_status: "Pending",
               payment_date: null,
               notes: ex?.notes || "",
@@ -462,11 +453,10 @@ module.exports = async function handler(req, res) {
         return sendJson(res, 200, { ok: true, count: upserts.length, mode, billingMonth });
       }
 
-      // 3. Mark Daily or Bulk Attendance
+      // 3. Mark Daily or Bulk Attendance (Standalone tracking ONLY — does NOT alter payroll/salary)
       if (body.action === "mark_attendance") {
         const entries = Array.isArray(body.entries) ? body.entries : [body];
         const rows = [];
-        const touchedPairs = new Set();
 
         for (const item of entries) {
           const empId = Number(item.employee_id);
@@ -483,7 +473,6 @@ module.exports = async function handler(req, res) {
             notes: String(item.notes || "").trim().slice(0, 200),
             updated_at: new Date().toISOString(),
           });
-          touchedPairs.add(`${empId}|${bMonth}`);
         }
 
         if (rows.length === 0) {
@@ -494,11 +483,6 @@ module.exports = async function handler(req, res) {
           .from("mgmt_staff_attendance")
           .upsert(rows, { onConflict: "owner_id,employee_id,attendance_date" });
         if (attErr) return sendJson(res, 500, { error: attErr.message });
-
-        for (const pair of touchedPairs) {
-          const [empIdStr, mStr] = pair.split("|");
-          await recalculateEmployeeMonthPayroll(supabase, userId, Number(empIdStr), mStr);
-        }
 
         return sendJson(res, 200, { ok: true, saved: rows.length });
       }
@@ -875,42 +859,6 @@ module.exports = async function handler(req, res) {
             .gt("billing_month", leaveMonth)
             .in("payment_status", ["Pending Entry", "Pending", "Not Paid"])
             .eq("paid_amount", 0);
-
-          // Recalculate leaving month pro-rata if payroll exists
-          await recalculateEmployeeMonthPayroll(supabase, userId, employeeId, leaveMonth);
-
-          // Ensure draft Final Settlement record exists for admin review
-          const { data: existingSettle } = await supabase
-            .from("mgmt_staff_settlements")
-            .select("id")
-            .eq("owner_id", userId)
-            .eq("employee_id", employeeId)
-            .maybeSingle();
-
-          if (!existingSettle) {
-            const { data: unpaidRows } = await supabase
-              .from("mgmt_staff_payroll")
-              .select("final_salary, paid_amount, payment_status, pending_amount")
-              .eq("owner_id", userId)
-              .eq("employee_id", employeeId)
-              .neq("payment_status", "Paid");
-
-            const pendingSum = (unpaidRows || [])
-              .filter((r) => r.final_salary !== null)
-              .reduce((s, r) => s + Math.max(0, Number(r.pending_amount ?? Number(r.final_salary || 0) - Number(r.paid_amount || 0))), 0);
-
-            await supabase.from("mgmt_staff_settlements").insert({
-              owner_id: userId,
-              employee_id: employeeId,
-              last_working_date: leavingDate,
-              pending_salary: Math.round(pendingSum * 100) / 100,
-              final_payable: Math.round(pendingSum * 100) / 100,
-              remaining_amount: Math.round(pendingSum * 100) / 100,
-              settlement_status: "Pending",
-              confirmed_by_admin: false,
-              notes: leavingReason,
-            });
-          }
         }
 
         return sendJson(res, 200, { ok: true, employee: updated });
@@ -1016,7 +964,7 @@ module.exports = async function handler(req, res) {
         return sendJson(res, 200, { ok: true, leave: updatedLeave });
       }
 
-      // 5. Update Payroll Breakdown (Extra Payments, Deductions, Audit Log, or Record Full Pay)
+      // 5. Update Simple Payroll Cell (Final Salary = Base + Extra - Deduction; 1-click Paid / Pending)
       if (body.action === "update_payroll") {
         const payrollId = Number(body.payroll_id || body.id);
         const { data: existing } = await supabase
@@ -1028,118 +976,72 @@ module.exports = async function handler(req, res) {
 
         if (!existing) return sendJson(res, 404, { error: "Payroll row not found." });
 
-        const [{ data: emp }, { data: attRows }, { data: leaves }, { data: polRow }] = await Promise.all([
-          supabase.from("mgmt_staff_employees").select("*").eq("owner_id", userId).eq("id", existing.employee_id).maybeSingle(),
-          supabase
-            .from("mgmt_staff_attendance")
-            .select("*")
-            .eq("owner_id", userId)
-            .eq("employee_id", existing.employee_id)
-            .eq("billing_month", existing.billing_month),
-          supabase
-            .from("mgmt_staff_leaves")
-            .select("*")
-            .eq("owner_id", userId)
-            .eq("employee_id", existing.employee_id)
-            .eq("approval_status", "Approved"),
-          supabase.from("mgmt_staff_policy").select("*").eq("owner_id", userId).maybeSingle(),
-        ]);
-
-        const base =
+        const isClear = body.payment_status === "Pending Entry" && body.base_salary === null;
+        let base =
           body.base_salary !== undefined
             ? parseNullableAmount(body.base_salary)
             : existing.base_salary;
 
-        const extraBreakdown =
-          body.extra_breakdown && typeof body.extra_breakdown === "object"
-            ? body.extra_breakdown
-            : existing.extra_breakdown || {};
-        const dedBreakdown =
-          body.deduction_breakdown && typeof body.deduction_breakdown === "object"
-            ? body.deduction_breakdown
-            : existing.deduction_breakdown || {};
+        if (base === null && !isClear && (body.payment_status === "Paid" || body.payment_status === "Pending")) {
+          const { data: empRow } = await supabase
+            .from("mgmt_staff_employees")
+            .select("current_salary")
+            .eq("owner_id", userId)
+            .eq("id", existing.employee_id)
+            .maybeSingle();
+          base = Math.max(0, Number(empRow?.current_salary || 0));
+        }
 
-        const extraFromBreak = sumBreakdown(extraBreakdown);
-        const dedFromBreak = sumBreakdown(dedBreakdown);
         const extra =
           base === null
             ? null
             : body.extra_payment !== undefined
             ? parseNullableAmount(body.extra_payment)
-            : extraFromBreak > 0
-            ? extraFromBreak
             : existing.extra_payment;
         const ded =
           base === null
             ? null
             : body.deduction !== undefined
             ? parseNullableAmount(body.deduction)
-            : dedFromBreak > 0
-            ? dedFromBreak
             : existing.deduction;
 
-        const attSum = emp ? computeAttendanceSummary(emp, existing.billing_month, attRows || [], leaves || [], normalizePolicy(polRow || {})) : null;
-        const eligibleBase =
+        const fin =
           base === null
             ? null
-            : body.respect_attendance === false
-            ? base
-            : computeEligibleBase(base, attSum);
+            : Math.max(0, Math.round((base + Number(extra || 0) - Number(ded || 0)) * 100) / 100);
 
-        const fin = base === null ? null : Math.max(0, Math.round((eligibleBase + Number(extra || 0) - Number(ded || 0)) * 100) / 100);
-
-        let paidAmt = Number(existing.paid_amount || 0);
-        let payDate = existing.payment_date;
-
-        if (body.payment_status === "Paid" && paidAmt < Number(fin || 0)) {
-          const deltaPay = Math.round((Number(fin || 0) - paidAmt) * 100) / 100;
-          payDate = /^\d{4}-\d{2}-\d{2}$/.test(String(body.payment_date || ""))
-            ? String(body.payment_date)
-            : new Date().toISOString().slice(0, 10);
-          if (deltaPay > 0) {
-            await supabase.from("mgmt_staff_payments").insert({
-              owner_id: userId,
-              employee_id: existing.employee_id,
-              payroll_id: existing.id,
-              billing_month: existing.billing_month,
-              payment_type: "Salary",
-              amount: deltaPay,
-              payment_date: payDate,
-              payment_mode: String(body.payment_mode || "Bank/UPI"),
-              notes: String(body.notes || "Full payroll settlement").trim().slice(0, 200),
-            });
-          }
-          paidAmt = Number(fin || 0);
-        } else if (body.payment_status === "Pending" || body.payment_status === "Not Paid") {
-          // Explicit revert clears payment rows for this payroll entry
-          await supabase.from("mgmt_staff_payments").delete().eq("owner_id", userId).eq("payroll_id", existing.id);
-          paidAmt = 0;
-          payDate = null;
+        let nextStatus = existing.payment_status;
+        if (base === null) {
+          nextStatus = "Pending Entry";
+        } else if (VALID_PAY_STATUS.has(body.payment_status) && body.payment_status !== "Pending Entry") {
+          nextStatus = body.payment_status === "Not Paid" ? "Pending" : body.payment_status;
+        } else if (existing.payment_status === "Pending Entry" || existing.payment_status === "Not Paid") {
+          nextStatus = "Pending";
         }
 
-        const pState = derivePayrollPaymentState(fin, paidAmt, base !== null);
-        const audit = Array.isArray(existing.audit_log) ? [...existing.audit_log] : [];
-        audit.push({ at: new Date().toISOString(), action: `Updated payroll -> Final ₹${fin ?? 0} (${pState.paymentStatus})` });
+        const paidAmt = nextStatus === "Paid" ? Number(fin || 0) : 0;
+        const pendAmt = nextStatus === "Paid" ? 0 : Number(fin || 0);
+        const payDate =
+          nextStatus === "Paid"
+            ? /^\d{4}-\d{2}-\d{2}$/.test(String(body.payment_date || ""))
+              ? String(body.payment_date)
+              : existing.payment_date || new Date().toISOString().slice(0, 10)
+            : null;
 
         const { data: updated, error: updErr } = await supabase
           .from("mgmt_staff_payroll")
           .update({
             payroll_month_date: base === null ? null : `${existing.billing_month}-01`,
             base_salary: base,
-            eligible_base_salary: eligibleBase,
+            eligible_base_salary: base,
             extra_payment: extra,
             deduction: ded,
-            extra_breakdown: extraBreakdown,
-            deduction_breakdown: dedBreakdown,
             final_salary: fin,
-            paid_amount: pState.paidAmount,
-            pending_amount: pState.pendingAmount,
-            payable_days: attSum ? attSum.payableDays : existing.payable_days,
-            calendar_days: attSum ? attSum.totalCalendarDays : existing.calendar_days,
-            payment_status: pState.paymentStatus,
-            payment_date: pState.paidAmount > 0 ? payDate : null,
+            paid_amount: paidAmt,
+            pending_amount: pendAmt,
+            payment_status: nextStatus,
+            payment_date: payDate,
             notes: body.notes !== undefined ? String(body.notes || "").trim().slice(0, 300) : existing.notes,
-            audit_log: audit.slice(-20),
             updated_at: new Date().toISOString(),
           })
           .eq("owner_id", userId)
