@@ -590,9 +590,7 @@ window.AppVisitors = {
           : `<div class="vis-list-grid mb-3">
               ${filtered
                 .map((v) => {
-                  const waText = encodeURIComponent(
-                    `Namaste ${v.full_name}! Thanks for enquiring at The Elite Stay PG (${v.room_required}).`
-                  );
+                  const waText = encodeURIComponent(this.buildVisitorWhatsAppText(v));
                   const cleanDigits = String(v.mobile_number || "").replace(/\D+/g, "");
                   const waNum = cleanDigits.length === 10 ? `91${cleanDigits}` : cleanDigits;
                   const shortDate = window.AppUtils.formatDate(v.visit_timestamp);
@@ -916,13 +914,33 @@ window.AppVisitors = {
     }
   },
 
+  buildVisitorWhatsAppText(v) {
+    const name = String(v?.full_name || "").trim();
+    const room = String(v?.room_required || "").trim();
+    const greeting = name
+      ? `Namaste ${name}! Thanks for enquiring at The Elite Stay PG${room ? ` (${room})` : ""}.\n\n`
+      : "";
+    return `${greeting}Looking for the best & affordable PG / Hostel in Greater Noida near Pari Chowk & Jagat Farm? 🏠✨
+
+Welcome to The Elite Stay PG & Hostel – Beta 1, Greater Noida!
+✅ 1, 2, 3 & 4 Seater Rooms Available
+✅ Affordable Price & Student-Friendly Environment
+✅ Near Pari Chowk, Jagat Farm & Knowledge Park Colleges
+✅ Best Location for Sharda, Galgotias, GL Bajaj, NIET, GNIOT & Lloyd Students
+
+📍 Address: The Elite Stay PG & Hostel, A-6, Beta 1 Block A Rd, Near Gate No 1, Near Jagat Farm, Beta I, Greater Noida, Uttar Pradesh 201310
+🌐 Book a Visit / Contact Us: https://theelitestay.vercel.app/contact.html
+
+DM or visit our website today for room details & pricing! 📩`;
+  },
+
   openDetailModal(v) {
     const isAdmin = window.AppState.role === "admin";
     const disc = this.getDiscussionText(v) || "Pending";
     const resp = this.getResponseText(v);
     const cleanDigits = String(v.mobile_number || "").replace(/\D+/g, "");
     const waNum = cleanDigits.length === 10 ? `91${cleanDigits}` : cleanDigits;
-    const waText = encodeURIComponent(`Namaste ${v.full_name}! Thanks for enquiring at The Elite Stay PG (${v.room_required}).`);
+    const waText = encodeURIComponent(this.buildVisitorWhatsAppText(v));
     const isJoined = Boolean(v.converted_profile_id) || v.visit_status === "Converted";
 
     window.AppModal.open(`
